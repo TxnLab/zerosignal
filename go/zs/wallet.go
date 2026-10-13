@@ -15,6 +15,7 @@ import (
 	"math/bits"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/algorand/go-algorand-sdk/v2/types"
 
@@ -49,6 +50,13 @@ type Wallet struct {
 	// skips the per-request chain read.
 	depositMu    sync.Mutex
 	depositReady bool
+	// optInBy is set while a deposit of ours that opts the payer in may be
+	// unconfirmed, to when PrepareDeposit stops waiting for it. It belongs to
+	// the wallet and not to the request that deposited, which can leave during
+	// the wait: the next one must neither reserve early on depositReady, set
+	// when the deposit is only submitted, nor send a second opt-in deposit,
+	// which algod refuses.
+	optInBy atomic.Pointer[time.Time]
 
 	// quotaBoxKnown latches once the payer's free-quota box is confirmed to
 	// exist. Only `true` is cacheable — the contract never deletes a quota box,
@@ -316,6 +324,11 @@ func (w *Wallet) open(ctx context.Context, tk *ticket.Ticket, op Operator, presi
 	// failure here is an underfunded-open error (402), same as the USDC leg.
 	if err := w.ensureDepositForServe(ctx); err != nil {
 		return nil, fmt.Errorf("wallet: ensure MBR deposit: %w", err)
+	}
+	// A deposit's submit outlives the request, so the caller may be gone by
+	// now, and completing the group for a node makes no call that would notice.
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("wallet: open: %w", err)
 	}
 
 	signer := algo.SignWithAccountForATC(w.keystore, w.payerAddr)
@@ -1112,12 +1125,12 @@ var ErrDepositBelowTarget = errors.New("wallet: prepaid MBR pool funded below th
 func (w *Wallet) ensureDepositForServe(ctx context.Context) error {
 	w.depositMu.Lock()
 	defer w.depositMu.Unlock()
-	if w.depositReady {
+	if w.depositReady || w.optInPending() {
 		return nil
 	}
 	// w.depositSlots is the configured working set (zs.concurrent_slots);
 	// EnsureDeposit treats 0 as DefaultDepositSlots.
-	_, _, err := w.EnsureDeposit(ctx, w.depositSlots)
+	f, err := w.fundPool(ctx, w.depositSlots)
 	if err == nil {
 		w.depositReady = true
 		return nil
@@ -1136,13 +1149,20 @@ func (w *Wallet) ensureDepositForServe(ctx context.Context) error {
 	// deposit recheck) when the node does. Any other failure (chain read
 	// error, unrelated) stays fatal.
 	//
-	// ErrDepositBelowTarget takes the same branch, and that is the whole reason
+	// ErrDepositBelowTarget is treated the same, and that is the whole reason
 	// it isn't a nil error: a partial deposit (some slots, or the quota term
 	// alone) leaves the pool under target exactly like an unaffordable one, so
 	// it must reach the serving path the same way — usable now, re-attempted
 	// next request — rather than latching depositReady and freezing the pool
-	// where it stands.
-	if errors.Is(err, ErrDepositUnaffordable) || errors.Is(err, ErrDepositBelowTarget) {
+	// where it stands. Its free slots come from the pass itself: read back now,
+	// the pool wouldn't show the deposit, and a new wallet that could afford
+	// some slots would be told it had none.
+	switch {
+	case errors.Is(err, ErrDepositBelowTarget):
+		if f.freeSlots >= 1 {
+			return nil
+		}
+	case errors.Is(err, ErrDepositUnaffordable):
 		if free, ferr := w.freeDepositSlots(ctx); ferr == nil && free >= 1 {
 			return nil
 		}
@@ -1155,11 +1175,17 @@ func (w *Wallet) ensureDepositForServe(ctx context.Context) error {
 // isn't opted in. Topping up an opted-in pool short of its working set is left
 // to Open: such a pool never latches depositReady, so doing it here too would
 // repeat the whole funding pass on every request. Once the pool is ready it
-// reads nothing.
+// reads nothing. While a deposit that opts the payer in is unconfirmed, this
+// request's or another's, it waits for the opt-in to show (awaitOptIn).
 func (w *Wallet) PrepareDeposit(ctx context.Context) error {
 	w.depositMu.Lock()
 	ready := w.depositReady
 	w.depositMu.Unlock()
+	// Read after the lock: a funding pass that held it sets this first.
+	if w.optInPending() {
+		w.awaitOptIn(ctx)
+		return nil
+	}
 	if ready {
 		return nil
 	}
@@ -1170,7 +1196,19 @@ func (w *Wallet) PrepareDeposit(ctx context.Context) error {
 	if optedIn {
 		return nil
 	}
-	return w.ensureDepositForServe(ctx)
+	if err := w.ensureDepositForServe(ctx); err != nil {
+		return err
+	}
+	// Outside depositMu, so RecheckDeposit for a request refused meanwhile
+	// isn't held behind it.
+	w.awaitOptIn(ctx)
+	return nil
+}
+
+// optInPending is whether an opt-in deposit of ours may still be unconfirmed.
+func (w *Wallet) optInPending() bool {
+	by := w.optInBy.Load()
+	return by != nil && time.Now().Before(*by)
 }
 
 // RecheckDeposit clears depositReady, so the next PrepareDeposit reads the
@@ -1476,35 +1514,51 @@ func FreePoolHeadroom(ticketMbr uint64, dep escrow.PayerDeposit) uint64 {
 // µALGO deposited. Callers gate this on account.Funded() the same way they gate
 // the USDC opt-in.
 func (w *Wallet) EnsureDeposit(ctx context.Context, slots uint64) (txid string, deposited uint64, err error) {
+	f, err := w.fundPool(ctx, slots)
+	return f.txid, f.deposited, err
+}
+
+// poolFunding is what one funding pass did.
+type poolFunding struct {
+	txid      string
+	deposited uint64
+	// freeSlots is how many tickets the pool backs beyond the live ones once a
+	// deposit that fell short of the target confirms. It is counted from the
+	// pool as read before the deposit, since algod shows the deposit only after.
+	freeSlots uint64
+}
+
+// fundPool is EnsureDeposit, which documents it.
+func (w *Wallet) fundPool(ctx context.Context, slots uint64) (poolFunding, error) {
 	if slots == 0 {
 		slots = DefaultDepositSlots
 	}
 	ticketMbr := w.chain.TicketMBR()
 	if ticketMbr == 0 {
-		return "", 0, errors.New("wallet: ensure-deposit: ticket MBR not loaded (call RefreshConfig first)")
+		return poolFunding{}, errors.New("wallet: ensure-deposit: ticket MBR not loaded (call RefreshConfig first)")
 	}
 
 	dep, err := w.chain.ReadPayerDeposit(ctx, w.payerAddr)
 	if err != nil {
-		return "", 0, fmt.Errorf("wallet: ensure-deposit read: %w", err)
+		return poolFunding{}, fmt.Errorf("wallet: ensure-deposit read: %w", err)
 	}
 	quotaDue := w.quotaMbrDue(ctx)
 	shortfall := DepositShortfall(slots, ticketMbr, quotaDue, dep)
 	if shortfall == 0 {
-		return "", 0, nil // pool already covers the working set
+		return poolFunding{}, nil // pool already covers the working set
 	}
 	optedIn, err := w.chain.IsPayerOptedIn(ctx, w.payerAddr)
 	if err != nil {
-		return "", 0, fmt.Errorf("wallet: ensure-deposit opt-in check: %w", err)
+		return poolFunding{}, fmt.Errorf("wallet: ensure-deposit opt-in check: %w", err)
 	}
 
 	minFee, err := w.chain.MinTxnFee(ctx)
 	if err != nil {
-		return "", 0, fmt.Errorf("wallet: ensure-deposit min fee: %w", err)
+		return poolFunding{}, fmt.Errorf("wallet: ensure-deposit min fee: %w", err)
 	}
 	spendable, err := w.chain.SpendableMicroAlgos(ctx, w.payerAddr)
 	if err != nil {
-		return "", 0, fmt.Errorf("wallet: ensure-deposit balance check: %w", err)
+		return poolFunding{}, fmt.Errorf("wallet: ensure-deposit balance check: %w", err)
 	}
 
 	// Sized before signing, so a wallet that can't afford a slot gets the µALGO
@@ -1519,25 +1573,70 @@ func (w *Wallet) EnsureDeposit(ctx context.Context, slots uint64) (txid string, 
 		if q := quotaOnlyShortfall(ticketMbr, quotaDue, dep); backed >= 1 && q > 0 {
 			what, part = "the free-quota box", q
 		}
-		return "", 0, fmt.Errorf("%w: the pool backs %d of %d slot(s); %s needs %d µALGO (%d + %d fee%s), have %d µALGO spendable — fund the wallet with more ALGO",
+		return poolFunding{}, fmt.Errorf("%w: the pool backs %d of %d slot(s); %s needs %d µALGO (%d + %d fee%s), have %d µALGO spendable — fund the wallet with more ALGO",
 			ErrDepositUnaffordable, backed, slots, what, plan.Need, part, 2*minFee, optInNote(!optedIn), spendable)
 	}
 	signer := algo.SignWithAccountForATC(w.keystore, w.payerAddr)
-	res, err := w.chain.ComposeDepositMbr(ctx, plan.Amount, !optedIn, signer, w.payerAddr)
+	// Not under the caller's cancellation: a submit cut off by it may still
+	// have reached algod, and nothing would know a deposit is pending.
+	submitCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleSubmitTimeout)
+	defer cancel()
+	res, err := w.chain.ComposeDepositMbr(submitCtx, plan.Amount, !optedIn, signer, w.payerAddr)
 	if err != nil {
-		return "", 0, fmt.Errorf("wallet: ensure-deposit: %w", err)
+		return poolFunding{}, fmt.Errorf("wallet: ensure-deposit: %w", err)
 	}
+	if !optedIn {
+		w.optInBy.Store(new(time.Now().Add(optInWait)))
+	}
+	f := poolFunding{txid: res.TxID, deposited: plan.Amount}
 	if plan.BelowTarget {
+		dep.AlgoBalance += plan.Amount
+		f.freeSlots = FreePoolHeadroom(ticketMbr, dep) / ticketMbr
 		// Deposited, but not to target. Report that as ErrDepositBelowTarget
 		// alongside the real txid and amount, so callers can use the deposit
 		// (retry a reverted open) without treating the pool as provisioned: a
 		// bare nil would latch depositReady and strand the pool below target
 		// for the process lifetime.
-		return res.TxID, plan.Amount, fmt.Errorf(
+		return f, fmt.Errorf(
 			"%w: deposited %d µALGO, still %d µALGO short of %d slot(s) — add ALGO and deposit again",
 			ErrDepositBelowTarget, plan.Amount, shortfall-min(plan.Amount, shortfall), slots)
 	}
-	return res.TxID, plan.Amount, nil
+	return f, nil
+}
+
+// optInPoll and optInWait pace and bound awaitOptIn. Vars so tests can shorten
+// them; TS's OPT_IN_POLL_MS and OPT_IN_WAIT_MS.
+var (
+	optInPoll = time.Second
+	optInWait = 15 * time.Second
+)
+
+// awaitOptIn waits for the opt-in deposit optInBy marks, if any, to confirm.
+// The deposit is only submitted, and a node checks the opt-in at reserve
+// against confirmed state, so a reserve sent straight after would be refused
+// payer_not_opted_in. It gives up quietly optInWait after the deposit or when
+// ctx ends, a read in flight included, leaving the deposit as submitted: a
+// refused reserve then has the wallet recheck it. Open's deposits don't wait:
+// an algod that has the pending deposit, the payer's own or the node's once
+// the deposit reaches it, evaluates the open group on top of it, and a wait
+// there would eat the node's admission window for the sealed request.
+func (w *Wallet) awaitOptIn(ctx context.Context) {
+	by := w.optInBy.Load()
+	if by == nil {
+		return
+	}
+	ctx, cancel := context.WithDeadline(ctx, *by)
+	defer cancel()
+	for {
+		if ok, err := w.chain.IsPayerOptedIn(ctx, w.payerAddr); err == nil && ok {
+			// Only the deposit this waited for: a later one is still pending.
+			w.optInBy.CompareAndSwap(by, nil)
+			return
+		}
+		if !sleepCtx(ctx, optInPoll) {
+			return
+		}
+	}
 }
 
 // optInNote annotates the affordability error when a first deposit also pays
@@ -1571,9 +1670,11 @@ func (w *Wallet) CloseDeposit(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("wallet: close-deposit: %w", err)
 	}
 	// The payer is opted out now, and a node may refuse its next reserve
-	// for that, so the next request must not skip the deposit.
+	// for that, so the next request must not skip the deposit, or wait for
+	// the opt-in of the one just closed.
 	w.depositMu.Lock()
 	w.depositReady = false
+	w.optInBy.Store(nil)
 	w.depositMu.Unlock()
 	return res.TxID, nil
 }

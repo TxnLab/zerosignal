@@ -1072,8 +1072,9 @@ func (s *Client) dispatch(ctx context.Context, em emitter, t turn) {
 				// as a payer refusal.
 				e := &Error{Kind: KindFunds, Code: payerRefusal.Code, Message: payerRefusal.Message, RetryAfter: payerRefusal.RetryAfter}
 				em.fail(e)
-				// After the failure is sent: RecheckDeposit waits out any
-				// funding pass in flight, which the caller shouldn't.
+				// After the failure is handed over: RecheckDeposit waits out
+				// any funding pass in flight, which a caller reading the
+				// turn's events shouldn't.
 				if r, ok := s.wallet.(DepositRechecker); ok && payerRefusal.Code == "payer_not_opted_in" {
 					r.RecheckDeposit()
 				}

@@ -107,7 +107,13 @@ describe('ensureMbrDeposit', () => {
 
     it('funds the slots a thin wallet affords and says it fell short', async () => {
         const f = fakeChain({ spendable: 2n * MBR + 2n * FEE + DEPOSIT_OPT_IN_MBR + 1_000n })
-        expect(await ensureMbrDeposit(f.chain, 'P', 10n)).toEqual({ txid: 'TX1', deposited: 2n * MBR, belowTarget: true })
+        expect(await ensureMbrDeposit(f.chain, 'P', 10n)).toEqual({ txid: 'TX1', deposited: 2n * MBR, belowTarget: true, freeSlots: 2n })
+    })
+
+    // TestEnsureDepositForServe_PartialDepositWithEverySlotInUse
+    it('says a deposit that adds no slot to a pool in full use leaves none free', async () => {
+        const f = fakeChain({ deposit: { algoBalance: 3n * MBR, openTickets: 3n }, optedIn: true, spendable: 50_000n, quotaDue: 22_500n })
+        expect(await ensureMbrDeposit(f.chain, 'P', 10n)).toEqual({ txid: 'TX1', deposited: 22_500n, belowTarget: true, freeSlots: 0n })
     })
 
     it('throws, sending nothing, when the wallet cannot fund a slot', async () => {

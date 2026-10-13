@@ -10,7 +10,7 @@
 import { readFileSync } from 'node:fs'
 
 import algosdk from 'algosdk'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { PENDING_BY_OPERATOR, STATUS_OPEN, STATUS_PENDING_SETTLE, type TicketRecord, ticketView } from '@txnlab/zs-proto/escrow'
 import type { Ticket, UsageReceipt } from '@txnlab/zs-proto/ticket'
@@ -33,6 +33,7 @@ vi.mock('../src/escrow/settle.js', async (importOriginal) => {
 
 const {
     BelowTargetError,
+    DEPOSIT_OPT_IN_MBR,
     MbrDepositUnaffordableError,
     NoResolveFrozenError,
     NoSettleAckRouteError,
@@ -105,6 +106,8 @@ function payerSigner(): Signer & { calls: number[][] } {
 
 const MBR = 100_000n
 const FULL = 10n * MBR
+/** What a new wallet needs to fund one slot and no more. */
+const ONE_SLOT = MBR + 2000n + DEPOSIT_OPT_IN_MBR
 
 /** A chain whose pool and submissions a test sets and reads. */
 class FakeChain implements EscrowChain {
@@ -148,13 +151,38 @@ class FakeChain implements EscrowChain {
         this.reads++
         return { ...this.deposit }
     }
-    isPayerOptedIn = async () => this.optedIn
+    /**
+     * Opt-in reads after an opt-in deposit that still answer false, as algod
+     * does until the deposit confirms; optInLagErr makes them throw instead,
+     * and optInReadHangs makes them never settle.
+     */
+    optInLag = 0
+    optInLagErr: Error | undefined
+    optInReadHangs = false
+    optInPending = 0
+    optInReads = 0
+    /** Keeps a deposit out of the pool's reads, as algod does until it confirms. */
+    depositUnconfirmed = false
+    isPayerOptedIn = async () => {
+        this.optInReads++
+        if (this.optInPending > 0) {
+            if (this.optInReadHangs) return new Promise<boolean>(() => {})
+            this.optInPending--
+            if (this.optInLagErr) throw this.optInLagErr
+            return false
+        }
+        return this.optedIn
+    }
     spendableMicroAlgos = async () => this.spendable
     minTxnFee = async () => 1000n
     depositMbr = async (_payer: string, amount: bigint, optIn: boolean) => {
         this.deposits.push({ amount, optIn })
-        this.deposit.algoBalance += amount
+        if (!this.depositUnconfirmed) this.deposit.algoBalance += amount
         this.spendable -= amount
+        if (optIn) {
+            this.optedIn = true
+            this.optInPending = this.optInLag
+        }
         return 'DEPOSIT'
     }
     sendMethods: string[] = []
@@ -451,6 +479,250 @@ describe('Wallet.open', () => {
         await wallet.prepareDeposit()
         expect(chain.deposits).toEqual([{ amount: FULL, optIn: true }])
     })
+
+    describe('the opt-in deposit before a reserve', () => {
+        beforeEach(() => {
+            vi.useFakeTimers()
+            chain.deposit = { algoBalance: 0n, openTickets: 0n }
+            chain.optedIn = false
+            chain.spendable = 10n * FULL
+        })
+        afterEach(() => vi.useRealTimers())
+
+        // TestPrepareDeposit_WaitsForTheOptInToConfirm
+        it('returns once the chain shows the opt-in, as a node checks it', async () => {
+            chain.optInLag = 3
+            const p = wallet.prepareDeposit()
+            await vi.advanceTimersByTimeAsync(10_000)
+            await p
+            expect(chain.deposits).toEqual([{ amount: FULL, optIn: true }])
+            expect(chain.optInPending).toBe(0)
+        })
+
+        // TestPrepareDeposit_CountsAPartialDepositBeforeItConfirms
+        it('counts a partial deposit the pool does not show yet', async () => {
+            chain.spendable = ONE_SLOT
+            chain.optInLag = 3
+            chain.depositUnconfirmed = true
+            const p = wallet.prepareDeposit()
+            await vi.advanceTimersByTimeAsync(10_000)
+            await p
+            expect(chain.deposits).toEqual([{ amount: MBR, optIn: true }])
+            expect(chain.optInPending).toBe(0)
+        })
+
+        // TestPrepareDeposit_GivesUpOnAnUnconfirmedOptIn, TestAwaitOptIn_PaceAndBound
+        it('reads once a second and gives up at 15 s, leaving the deposit as sent', async () => {
+            chain.optInLag = Number.MAX_SAFE_INTEGER
+            let settled = false
+            const p = wallet.prepareDeposit().then(() => (settled = true))
+            await vi.advanceTimersByTimeAsync(14_999)
+            expect(settled).toBe(false)
+            await vi.advanceTimersByTimeAsync(1)
+            await p
+            expect(chain.deposits).toHaveLength(1)
+            // prepareDeposit's read and the funding pass's before the deposit,
+            // then one at each second from 0 to 14.
+            expect(chain.optInReads).toBe(17)
+        })
+
+        // TestPrepareDeposit_ReadsAgainAfterAFailedOptInRead
+        it('reads again after a failed read during the wait', async () => {
+            chain.optInLag = 3
+            chain.optInLagErr = new Error('algod down')
+            const p = wallet.prepareDeposit()
+            await vi.advanceTimersByTimeAsync(10_000)
+            await p
+            expect(chain.optInPending).toBe(0)
+        })
+
+        // TestPrepareDeposit_LaterRequestsWaitForTheSameDeposit
+        it.each([
+            { funds: 'every slot', spendable: 10n * FULL, leaves: false },
+            { funds: 'every slot', spendable: 10n * FULL, leaves: true },
+            { funds: 'some slots', spendable: ONE_SLOT, leaves: false },
+            { funds: 'some slots', spendable: ONE_SLOT, leaves: true },
+        ])('has later requests wait for the same deposit ($funds, first leaves: $leaves)', async ({ spendable, leaves }) => {
+            chain.spendable = spendable
+            chain.optInLag = Number.MAX_SAFE_INTEGER
+            chain.depositUnconfirmed = true
+            const ac = new AbortController()
+            const first = wallet.prepareDeposit(ac.signal)
+            await vi.advanceTimersByTimeAsync(0)
+            if (leaves) {
+                ac.abort()
+                await first
+            }
+            let settled = 0
+            const later = [wallet.prepareDeposit().then(() => settled++)]
+            await vi.advanceTimersByTimeAsync(3_000)
+            later.push(wallet.prepareDeposit().then(() => settled++))
+            await vi.advanceTimersByTimeAsync(3_000)
+            expect(settled).toBe(0)
+            chain.optInPending = 0
+            await vi.advanceTimersByTimeAsync(1_000)
+            await Promise.all([first, ...later])
+            expect(chain.deposits).toHaveLength(1)
+        })
+
+        // TestPrepareDeposit_SimultaneousFirstRequestsDepositOnce
+        it.each([
+            { funds: 'every slot', spendable: 10n * FULL },
+            { funds: 'some slots', spendable: ONE_SLOT },
+        ])('deposits once for requests that both read no opt-in ($funds)', async ({ spendable }) => {
+            chain.spendable = spendable
+            chain.optInLag = 6
+            chain.depositUnconfirmed = true
+            const both = Promise.all([wallet.prepareDeposit(), wallet.prepareDeposit()])
+            await vi.advanceTimersByTimeAsync(10_000)
+            await both
+            expect(chain.deposits).toHaveLength(1)
+            expect(chain.optInPending).toBe(0)
+        })
+
+        // TestPrepareDeposit_RequestDuringTheSubmitWaitsToo
+        it('has a request arriving during the submit wait too', async () => {
+            chain.optInLag = Number.MAX_SAFE_INTEGER
+            const deposit = chain.depositMbr
+            const release = deferred()
+            chain.depositMbr = async (payer: string, amount: bigint, optIn: boolean) => {
+                await release.promise
+                return deposit(payer, amount, optIn)
+            }
+            const first = wallet.prepareDeposit()
+            await vi.advanceTimersByTimeAsync(0)
+            let settled = false
+            const second = wallet.prepareDeposit().then(() => (settled = true))
+            await vi.advanceTimersByTimeAsync(0)
+            release.resolve()
+            await vi.advanceTimersByTimeAsync(3_000)
+            expect(settled).toBe(false)
+            chain.optInPending = 0
+            await vi.advanceTimersByTimeAsync(1_000)
+            await Promise.all([first, second])
+            expect(chain.deposits).toHaveLength(1)
+        })
+
+        // TestPrepareDeposit_RecheckKeepsWaitingForAPendingDeposit
+        it('still waits for a pending deposit after a recheck', async () => {
+            chain.optInLag = Number.MAX_SAFE_INTEGER
+            const ac = new AbortController()
+            const first = wallet.prepareDeposit(ac.signal)
+            await vi.advanceTimersByTimeAsync(1_000)
+            ac.abort()
+            await first
+            wallet.recheckDeposit()
+            let settled = false
+            const second = wallet.prepareDeposit().then(() => (settled = true))
+            await vi.advanceTimersByTimeAsync(13_999)
+            expect(settled).toBe(false)
+            await vi.advanceTimersByTimeAsync(1)
+            await second
+            expect(chain.deposits).toHaveLength(1)
+        })
+
+        // TestPrepareDeposit_TheBoundRunsFromTheDeposit
+        it('bounds a request that joins the wait late from the deposit', async () => {
+            chain.optInLag = Number.MAX_SAFE_INTEGER
+            const ac = new AbortController()
+            const first = wallet.prepareDeposit(ac.signal)
+            await vi.advanceTimersByTimeAsync(10_000)
+            ac.abort()
+            await first
+            let settled = false
+            const second = wallet.prepareDeposit().then(() => (settled = true))
+            await vi.advanceTimersByTimeAsync(4_999)
+            expect(settled).toBe(false)
+            await vi.advanceTimersByTimeAsync(1)
+            await second
+            const reads = chain.optInReads
+            await wallet.prepareDeposit()
+            expect(chain.optInReads).toBe(reads)
+        })
+
+        // TestPrepareDeposit_TheSubmitOutlivesTheRequest
+        it('knows of a deposit whose request left during the submit', async () => {
+            chain.optInLag = 3
+            const ac = new AbortController()
+            const deposit = chain.depositMbr
+            chain.depositMbr = async (payer: string, amount: bigint, optIn: boolean) => {
+                ac.abort()
+                return deposit(payer, amount, optIn)
+            }
+            await wallet.prepareDeposit(ac.signal)
+            const second = wallet.prepareDeposit()
+            await vi.advanceTimersByTimeAsync(10_000)
+            await second
+            expect(chain.deposits).toHaveLength(1)
+            expect(chain.optInPending).toBe(0)
+        })
+
+        // TestPrepareDeposit_DepositsAgainAfterClose
+        it('deposits again, not waiting for the opt-in of a pool closed since', async () => {
+            chain.optInLag = Number.MAX_SAFE_INTEGER
+            const ac = new AbortController()
+            const first = wallet.prepareDeposit(ac.signal)
+            await vi.advanceTimersByTimeAsync(0)
+            ac.abort()
+            await first
+            await wallet.closeDeposit()
+            chain.deposit = { algoBalance: 0n, openTickets: 0n }
+            chain.optedIn = false
+            chain.optInPending = 0
+            chain.optInLag = 0
+            await wallet.prepareDeposit()
+            expect(chain.deposits).toHaveLength(2)
+        })
+
+        // TestPrepareDeposit_BoundCutsAHangingRead
+        it('cuts a hanging read short at the bound', async () => {
+            chain.optInLag = Number.MAX_SAFE_INTEGER
+            chain.optInReadHangs = true
+            const p = wallet.prepareDeposit()
+            await vi.advanceTimersByTimeAsync(16_000)
+            await p
+        })
+
+        // TestPrepareDeposit_CancelEndsTheOptInWait
+        it('stops waiting when the caller leaves', async () => {
+            chain.optInLag = Number.MAX_SAFE_INTEGER
+            const ac = new AbortController()
+            const p = wallet.prepareDeposit(ac.signal)
+            await vi.advanceTimersByTimeAsync(1_500)
+            ac.abort()
+            await vi.advanceTimersByTimeAsync(0)
+            await p
+            const reads = chain.optInReads
+            await vi.advanceTimersByTimeAsync(5_000)
+            expect(chain.optInReads).toBe(reads)
+        })
+    })
+
+    // TestOpen_DepositDoesNotWaitForTheOptIn: the open group goes to algod,
+    // which evaluates it on top of the pending deposit, and a wait here would
+    // eat the node's admission window for the sealed request.
+    it.each([
+        { when: 'before the open', sends: 1 },
+        { when: 'after a revert', sends: 2 },
+    ])(
+        'opens straight after an opt-in deposit $when, without waiting for it to confirm',
+        async ({ when, sends }) => {
+            if (when === 'after a revert') {
+                // Latch the pool ready before it is emptied, so the open reverts.
+                await wallet.open(ticket, op, openGroup('valid'))
+                chain.sendOutcomes = [new Error('insufficient MBR deposit')]
+            }
+            const sent = chain.sent.length
+            chain.deposit = { algoBalance: 0n, openTickets: 0n }
+            chain.optedIn = false
+            chain.spendable = 10n * FULL
+            chain.optInLag = Number.MAX_SAFE_INTEGER
+            await wallet.open(ticket, op, openGroup('valid'))
+            expect(chain.deposits).toEqual([{ amount: FULL, optIn: true }])
+            expect(chain.optInReads).toBe(1)
+            expect(chain.sent.length - sent).toBe(sends)
+        },
+    )
 
     // TestPrepareDeposit_UnaffordableWithNoPool
     it('refuses before a reserve when no pool can be funded', async () => {

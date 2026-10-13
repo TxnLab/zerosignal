@@ -155,6 +155,12 @@ export interface MbrDeposit {
     deposited: bigint
     /** The pool is still short of the working set after this pass. */
     belowTarget: boolean
+    /**
+     * With belowTarget, how many tickets the pool backs beyond the live ones
+     * once the deposit confirms. Counted from the pool as read before the
+     * deposit, since algod shows the deposit only after.
+     */
+    freeSlots?: bigint
 }
 
 /**
@@ -186,7 +192,9 @@ export async function ensureMbrDeposit(chain: MbrPoolChain, payer: string, slots
         throw new MbrDepositUnaffordableError(deposit.algoBalance / ticketMbr, workingSet, plan.need, spendable)
     }
     const txid = await chain.depositMbr(payer, plan.amount, !optedIn)
-    return { txid, deposited: plan.amount, belowTarget: plan.belowTarget }
+    if (!plan.belowTarget) return { txid, deposited: plan.amount, belowTarget: false }
+    const funded = mbrPoolState(ticketMbr, { ...deposit, algoBalance: deposit.algoBalance + plan.amount })
+    return { txid, deposited: plan.amount, belowTarget: true, freeSlots: funded.availableMicroalgos / ticketMbr }
 }
 
 /** readMbrPool reads the payer's pool for display. */
