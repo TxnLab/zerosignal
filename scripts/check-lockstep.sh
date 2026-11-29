@@ -9,7 +9,7 @@
 #
 # Only pnpm rewrites workspace:*. A tarball built by `npm pack` or published
 # by `npm publish` from sdk/ ships the literal and cannot be installed, so
-# release.yml's SDK job publishes the unpacked `pnpm pack` tarball.
+# release.yml stages the SDK from its `pnpm pack` tarball.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

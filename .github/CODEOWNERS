@@ -1,0 +1,44 @@
+# The `main` ruleset requires a code owner's approval for a change to these
+# paths; an admin can still merge past it. Each one either runs during CI or a
+# release, decides which nodes and networks every payer trusts, or instructs
+# the coding agents that work in this repo. Everything else needs only the
+# ruleset's ordinary approval.
+
+# Runs in CI and at release: workflows, the build, the scripts they call, and
+# what gets installed, compiled and tested.
+/.github/                       @pbennett
+/Makefile                       @pbennett
+scripts/                        @pbennett
+package.json                    @pbennett
+/pnpm-lock.yaml                 @pbennett
+/pnpm-workspace.yaml            @pbennett
+tsconfig*.json                  @pbennett
+vitest.config.*                 @pbennett
+/go/go.mod                      @pbennett
+/go/go.sum                      @pbennett
+
+# The golden vectors both implementations are tested against. A change here
+# alongside the code it pins passes CI by construction.
+/testdata/                      @pbennett
+
+# Trust anchors: the attestation verifier with its release lists, boot chains,
+# root CA and CRL pin, and the network presets and program ids payers route by.
+/go/attest/                     @pbennett
+/ts/src/attest/                 @pbennett
+/go/zs/tee/                     @pbennett
+/sdk/src/tee/                   @pbennett
+/go/algod/config.go             @pbennett
+/go/zs/deployment.go            @pbennett
+/go/solana/zsescrow/cluster.go  @pbennett
+/go/solana/zsescrow/program.go  @pbennett
+/ts/src/solana/zsescrow/program.ts @pbennett
+/sdk/src/network.ts             @pbennett
+
+# Agent instructions, which a coding agent follows as written, and the rules
+# and reporting route this repo publishes.
+AGENTS.md                       @pbennett
+CLAUDE.md                       @pbennett
+.claude/                        @pbennett
+.mcp.json                       @pbennett
+/CONTRIBUTING.md                @pbennett
+/SECURITY.md                    @pbennett

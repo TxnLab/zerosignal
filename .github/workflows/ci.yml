@@ -28,7 +28,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       # Deliberately NOT `go-version-file: go/go.mod`. setup-go feeds the go
       # directive to semver.satisfies as a RANGE, so a patch-level directive
@@ -36,7 +36,7 @@ jobs:
       # security releases. `1.27.x` accepts any patch; bump it when
       # moving to a new minor.
       - name: Set up Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version: '1.27.x'
           cache-dependency-path: go/go.sum
@@ -55,13 +55,13 @@ jobs:
           echo "GOTOOLCHAIN=$tc" >> "$GITHUB_ENV"
 
       - name: Set up pnpm
-        uses: pnpm/action-setup@v5
+        uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
         with:
           version: 10.34.0
           run_install: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "22"
           cache: pnpm
@@ -80,7 +80,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       # Deliberately NOT `go-version-file: go/go.mod`. setup-go feeds the go
       # directive to semver.satisfies as a RANGE, so a patch-level directive
@@ -88,7 +88,7 @@ jobs:
       # security releases. `1.27.x` accepts any patch; bump it when
       # moving to a new minor.
       - name: Set up Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version: '1.27.x'
           cache-dependency-path: go/go.sum
