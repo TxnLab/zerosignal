@@ -70,7 +70,7 @@ jobs:
 
       # Not go-version-file — see ci.yml for why.
       - name: Set up Go
-        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.x'
           cache-dependency-path: go/go.sum
@@ -229,7 +229,7 @@ jobs:
       # Not go-version-file — see ci.yml for why. make test runs the Go suite,
       # which generates the vectors both TypeScript suites read.
       - name: Set up Go
-        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.x'
           cache-dependency-path: go/go.sum
