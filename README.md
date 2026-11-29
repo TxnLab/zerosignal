@@ -260,8 +260,11 @@ What they do, step by step:
 3. The Go module is live as soon as the tag is pushed (`go get github.com/TxnLab/zerosignal/go@vX.Y.Z`).
    Each of the `ts/v*` and `sdk/v*` tags runs [`release.yml`](./.github/workflows/release.yml),
    which runs the full test suite and **stages** that npm package. It does not publish it.
-   The SDK is staged from its `pnpm pack` tarball, which pins `@txnlab/zs-proto` at `X.Y.Z`,
-   and only when `ts/vX.Y.Z` is on the same commit.
+   The suite runs in a job that holds no npm credential, and a tag on a commit that isn't on
+   `main` stops there. That job packs the tarball, and a second job, in the `npm-release`
+   environment, stages it without checking out the repo. The SDK is staged from its
+   `pnpm pack` tarball, which pins `@txnlab/zs-proto` at `X.Y.Z`, and only when `ts/vX.Y.Z`
+   is on the same commit.
 4. A maintainer approves each staged package with 2FA, either in the package's *Staged
    Packages* tab on npmjs.com or with `npm stage approve <id>`. Only then is it installable.
    Approve `@txnlab/zs-proto` first: the SDK can't be installed until the version it pins is.
@@ -270,8 +273,10 @@ What they do, step by step:
 A new package needs a one-time setup before its first tag: npmjs.com lets a trusted publisher be
 added only to a package that exists, so publish its first version by hand with
 `pnpm publish --access public` (pnpm, because `npm publish` would ship a `workspace:*`
-dependency literally), then add a trusted publisher for `TxnLab/zerosignal`'s `release.yml` that
-may only stage.
+dependency literally), then add a trusted publisher for `TxnLab/zerosignal`'s `release.yml` and
+its `npm-release` environment that may only stage. Both packages' entries name that
+environment, which only the `ts/v*` and `sdk/v*` tags may deploy to, so a run from a branch
+gets no token npm accepts even if it edits `release.yml`.
 
 Both npm packages publish with `--access public` and provenance, and the Go module resolves through
 the public module proxy. `publishConfig.access` in both `package.json` files, the `--access` and

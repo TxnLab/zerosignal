@@ -16,6 +16,14 @@ name: Release
 # added to a package that exists, so a new package's first version is
 # published by hand before its first tag.
 #
+# Each package takes two jobs. The build job runs this repo's code and every
+# dependency's (pnpm install, both test suites, the build) and holds no OIDC
+# token, so none of that code can ask for one. It hands a packed tarball to the
+# publish job, which holds the token and runs nothing from the checkout: it
+# never checks one out, and npm runs no lifecycle scripts for a tarball. The
+# publish job runs in the `npm-release` environment, which only the release
+# tags may deploy to, and the trusted-publisher entries can name it.
+#
 # Both packages are public and carry provenance, which npm generates only for a
 # public package built in a public repo. The `--access` and `--provenance`
 # flags, each package's `publishConfig.access`, and the value both "Package
@@ -29,8 +37,8 @@ permissions:
   contents: read
 
 jobs:
-  publish-ts:
-    name: Publish TypeScript package
+  build-ts:
+    name: Test and pack TypeScript package
     # This tree also lives in the private predecessor repo, which must never
     # publish from it.
     if: github.repository == 'TxnLab/zerosignal' && startsWith(github.ref_name, 'ts/v')
@@ -38,14 +46,31 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
-      id-token: write
+    outputs:
+      dist_tag: ${{ steps.pack.outputs.dist_tag }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      # A tag can sit on any commit the repo holds: a branch's pre-squash
+      # commit, or a fork PR's head (refs/pull/N/head). This runs from the
+      # tagged commit's own copy of this file, so it catches a mistaken tag;
+      # what stops a deliberate one is outside the tree: only admins may create
+      # release tags, and npm accepts only the npm-release environment, which
+      # only those tags may deploy to.
+      - name: Tagged commit is on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          status="$(gh api "repos/${GITHUB_REPOSITORY}/compare/main...${GITHUB_SHA}" --jq .status)"
+          case "$status" in
+            identical|behind) ;;
+            *) echo "::error::$GITHUB_REF_NAME is at $GITHUB_SHA, which is not on main (compare: $status)"; exit 1 ;;
+          esac
 
       # Not go-version-file — see ci.yml for why.
       - name: Set up Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version: '1.27.x'
           cache-dependency-path: go/go.sum
@@ -59,23 +84,22 @@ jobs:
           echo "GOTOOLCHAIN=$tc" >> "$GITHUB_ENV"
 
       - name: Set up pnpm
-        uses: pnpm/action-setup@v5
+        uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
         with:
           version: 10.34.0
           run_install: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "22"
-          registry-url: https://registry.npmjs.org
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
 
-      # `npm stage` needs npm >= 11.15.0 (and Node >= 22.14, which "22"
-      # resolves to); Node 22 bundles npm 10.
+      # The npm the publish job stages with, so the tarball is packed by the
+      # npm that would have packed it from this directory.
       - name: Update npm
-        run: npm install -g npm@^11.15.0
+        run: npm install -g npm@11.21.3
 
       - name: Tag matches package version
         run: |
@@ -111,40 +135,101 @@ jobs:
       - name: Vet, typecheck, and test both implementations
         run: make vet typecheck test
 
-      # Built explicitly rather than left to prepublishOnly, so the tarball
-      # never depends on which lifecycle scripts `npm stage publish` runs.
+      # Built explicitly rather than left to prepublishOnly: the publish job
+      # stages a tarball, for which npm runs no lifecycle scripts.
       - name: Build
         working-directory: ts
         run: pnpm build
 
-      # A prerelease must not become `latest`, or every unpinned install
-      # picks it up.
-      - name: Stage for approval
+      # `npm pack` writes what `npm publish` from this directory would upload;
+      # ts/ has no workspace dependencies for pnpm to rewrite. A prerelease
+      # must not become `latest`, or every unpinned install picks it up.
+      - name: Pack
+        id: pack
         working-directory: ts
         run: |
+          mkdir -p "$RUNNER_TEMP/pkg"
+          npm pack --pack-destination "$RUNNER_TEMP/pkg"
           version="$(node -p "require('./package.json').version")"
           case "$version" in
             *-*) dist_tag=next ;;
             *)   dist_tag=latest ;;
           esac
-          npm stage publish --provenance --access public --tag "$dist_tag"
+          echo "dist_tag=$dist_tag" >> "$GITHUB_OUTPUT"
 
-  publish-sdk:
-    name: Publish SDK package
+      - name: Hand the tarball to the publish job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zs-proto-tarball
+          path: ${{ runner.temp }}/pkg/*.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-ts:
+    name: Stage TypeScript package
+    needs: build-ts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm-release
+    permissions:
+      id-token: write
+    steps:
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: "22"
+          registry-url: https://registry.npmjs.org
+
+      # `npm stage` needs npm >= 11.15.0 (and Node >= 22.14, which "22"
+      # resolves to); Node 22 bundles npm 10. An exact version, because this
+      # job holds the OIDC token: what it installs is fixed by the commit, not
+      # by whatever the registry serves on release day.
+      - name: Update npm
+        run: npm install -g npm@11.21.3
+
+      - name: Fetch the tarball
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: zs-proto-tarball
+          path: ${{ runner.temp }}/pkg
+
+      - name: Stage for approval
+        env:
+          DIST_TAG: ${{ needs.build-ts.outputs.dist_tag }}
+        run: |
+          case "$DIST_TAG" in latest|next) ;; *) echo "::error::unexpected dist-tag '$DIST_TAG'"; exit 1 ;; esac
+          set -- "$RUNNER_TEMP"/pkg/*.tgz
+          [ "$#" -eq 1 ] && [ -f "$1" ] || { echo "::error::want exactly one tarball, got: $*"; exit 1; }
+          npm stage publish "$1" --provenance --access public --tag "$DIST_TAG"
+
+  build-sdk:
+    name: Test and pack SDK package
     if: github.repository == 'TxnLab/zerosignal' && startsWith(github.ref_name, 'sdk/v')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
-      id-token: write
+    outputs:
+      dist_tag: ${{ steps.pack.outputs.dist_tag }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      # What this catches and what it doesn't: see build-ts.
+      - name: Tagged commit is on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          status="$(gh api "repos/${GITHUB_REPOSITORY}/compare/main...${GITHUB_SHA}" --jq .status)"
+          case "$status" in
+            identical|behind) ;;
+            *) echo "::error::$GITHUB_REF_NAME is at $GITHUB_SHA, which is not on main (compare: $status)"; exit 1 ;;
+          esac
 
       # Not go-version-file — see ci.yml for why. make test runs the Go suite,
       # which generates the vectors both TypeScript suites read.
       - name: Set up Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version: '1.27.x'
           cache-dependency-path: go/go.sum
@@ -158,21 +243,17 @@ jobs:
           echo "GOTOOLCHAIN=$tc" >> "$GITHUB_ENV"
 
       - name: Set up pnpm
-        uses: pnpm/action-setup@v5
+        uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
         with:
           version: 10.34.0
           run_install: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "22"
-          registry-url: https://registry.npmjs.org
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
-
-      - name: Update npm
-        run: npm install -g npm@^11.15.0
 
       - name: Tag matches package version
         run: |
@@ -218,31 +299,71 @@ jobs:
         run: make vet typecheck test
 
       # The SDK depends on `@txnlab/zs-proto` as `workspace:*`, which npm would
-      # publish literally. `pnpm pack` writes the exact version instead, so the
-      # job publishes the tarball rather than the source directory, packing the
-      # dist make test built and checked.
+      # publish literally. `pnpm pack` writes the exact version instead, packing
+      # the dist make test built and checked. npm runs no lifecycle scripts for
+      # a tarball, so the SDK's prepublishOnly (which needs the source tree)
+      # never runs in the publish job.
       - name: Pack
-        working-directory: sdk
-        run: pnpm pack --pack-destination "$RUNNER_TEMP"
-
-      # The SDK must name the zs-proto release it was built and tested with.
-      - name: Packed dependency is the lockstep zs-proto
-        run: |
-          want="$(node -p "require('./ts/package.json').version")"
-          got="$(tar -xzOf "$RUNNER_TEMP"/txnlab-zerosignal-*.tgz package/package.json | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).dependencies['@txnlab/zs-proto']")"
-          if [ "$got" != "$want" ]; then
-            echo "packed @txnlab/zs-proto is '$got', want $want" >&2
-            exit 1
-          fi
-
-      # npm runs no lifecycle scripts for a tarball, so the SDK's
-      # prepublishOnly (which needs the source tree) can't run here.
-      - name: Stage for approval
+        id: pack
         working-directory: sdk
         run: |
+          mkdir -p "$RUNNER_TEMP/pkg"
+          pnpm pack --pack-destination "$RUNNER_TEMP/pkg"
           version="$(node -p "require('./package.json').version")"
           case "$version" in
             *-*) dist_tag=next ;;
             *)   dist_tag=latest ;;
           esac
-          npm stage publish "$RUNNER_TEMP"/txnlab-zerosignal-*.tgz --provenance --access public --tag "$dist_tag"
+          echo "dist_tag=$dist_tag" >> "$GITHUB_OUTPUT"
+
+      # The SDK must name the zs-proto release it was built and tested with.
+      - name: Packed dependency is the lockstep zs-proto
+        run: |
+          want="$(node -p "require('./ts/package.json').version")"
+          got="$(tar -xzOf "$RUNNER_TEMP"/pkg/txnlab-zerosignal-*.tgz package/package.json | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).dependencies['@txnlab/zs-proto']")"
+          if [ "$got" != "$want" ]; then
+            echo "packed @txnlab/zs-proto is '$got', want $want" >&2
+            exit 1
+          fi
+
+      - name: Hand the tarball to the publish job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zerosignal-tarball
+          path: ${{ runner.temp }}/pkg/*.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-sdk:
+    name: Stage SDK package
+    needs: build-sdk
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm-release
+    permissions:
+      id-token: write
+    steps:
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: "22"
+          registry-url: https://registry.npmjs.org
+
+      # Exact, as in publish-ts.
+      - name: Update npm
+        run: npm install -g npm@11.21.3
+
+      - name: Fetch the tarball
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: zerosignal-tarball
+          path: ${{ runner.temp }}/pkg
+
+      - name: Stage for approval
+        env:
+          DIST_TAG: ${{ needs.build-sdk.outputs.dist_tag }}
+        run: |
+          case "$DIST_TAG" in latest|next) ;; *) echo "::error::unexpected dist-tag '$DIST_TAG'"; exit 1 ;; esac
+          set -- "$RUNNER_TEMP"/pkg/*.tgz
+          [ "$#" -eq 1 ] && [ -f "$1" ] || { echo "::error::want exactly one tarball, got: $*"; exit 1; }
+          npm stage publish "$1" --provenance --access public --tag "$DIST_TAG"
