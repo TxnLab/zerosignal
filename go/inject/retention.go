@@ -32,6 +32,26 @@ const (
 	// of "nothing leaves" — it is the inference route, not every byte.
 	RetentionTEEAttested = "tee_attested"
 
+	// RetentionUpstreamAttested the node runs in its own TEE and forwards over
+	// a pinned channel to an upstream whose FRONT enclave it appraised, with
+	// no carve-out: an ACI/1 gateway or a Tinfoil router
+	// (tee.upstream_attestation). The model runs behind that front enclave,
+	// in one the upstream appraises and the node does not, so three parties
+	// hold the prompt in clear: the node checked two, and measured code
+	// chose the third.
+	//
+	// It sorts below RetentionTEEAttested because the prompt leaves the node
+	// for code on another operator's release cadence. It sorts above
+	// RetentionUpstreamConfirmed because that tier is the upstream's word
+	// about itself and says nothing about the node, while this one is the
+	// node's quote plus a measurement the node checked. The prompt does leave
+	// the node, so retentionStaysLocal is false for it.
+	//
+	// NODE-AUTHORED AND UNBOUND, like every tier: SPEC § 3c requires a
+	// consumer to render it as unknown unless its own verdict for the node
+	// passed on the attested branch with no carve_outs.
+	RetentionUpstreamAttested = "upstream_attested"
+
 	// RetentionUpstreamConfirmed the upstream AFFIRMS zero data retention on
 	// every response and the node refuses any otherwise-successful response
 	// that does not. xAI's `x-zero-data-retention: true`. Evidence arrives with
@@ -86,6 +106,7 @@ const (
 // the note on the consts above.
 var knownRetentionTiers = []string{
 	RetentionTEEAttested,
+	RetentionUpstreamAttested,
 	RetentionUpstreamConfirmed,
 	RetentionUpstreamEnforced,
 	RetentionNoUpstream,

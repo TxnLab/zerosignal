@@ -22,9 +22,11 @@ export const TEE_MODE_NVIDIA_CC_SEV_SNP = 'nvidia-cc-snp'
 export const TEE_MODE_DSTACK_TDX = 'dstack-tdx'
 
 // Upstream data-retention tiers, strongest evidence first. Every tier below
-// tee_attested describes the destination, not the node; read retention
-// together with the TEE advertisement, never alone.
+// tee_attested except upstream_attested describes the destination, not the
+// node; read retention together with the TEE verdict, never alone, and render
+// upstream_attested only after checking that verdict (SPEC § 3c).
 export const RETENTION_TEE_ATTESTED = 'tee_attested'
+export const RETENTION_UPSTREAM_ATTESTED = 'upstream_attested'
 export const RETENTION_UPSTREAM_CONFIRMED = 'upstream_confirmed'
 export const RETENTION_UPSTREAM_ENFORCED = 'upstream_enforced'
 export const RETENTION_NO_UPSTREAM = 'no_upstream'
@@ -32,6 +34,7 @@ export const RETENTION_OPERATOR_DECLARED = 'operator_declared'
 
 export const KNOWN_RETENTION_TIERS = Object.freeze([
   RETENTION_TEE_ATTESTED,
+  RETENTION_UPSTREAM_ATTESTED,
   RETENTION_UPSTREAM_CONFIRMED,
   RETENTION_UPSTREAM_ENFORCED,
   RETENTION_NO_UPSTREAM,

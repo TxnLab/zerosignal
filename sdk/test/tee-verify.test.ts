@@ -1811,7 +1811,7 @@ describe('checkPosture', () => {
     // The unit cases above pass the attested bit in directly, so they cannot
     // see what the verifier derives it from. Hard-coding true would admit
     // every https gateway; false would de-route every ACI node.
-    it('admits a bound gateway posture only with an aci/1 upstream_attestation block', async () => {
+    it('admits a bound gateway posture only with an aci/1 or tinfoil/v3 upstream_attestation block', async () => {
         const posture = {
             plaintext_terminates: PLAINTEXT_NAMED_UPSTREAM,
             upstream_base_url: 'https://gateway.example/v1',
@@ -1825,6 +1825,8 @@ describe('checkPosture', () => {
             // protocol this build recognizes.
             [{}, false],
             [upstream({ protocol: 'aci/2' }), false],
+            [upstream({ protocol: 'tinfoil/v3' }), true],
+            [upstream({ protocol: 'tinfoil/v2' }), false],
             [true, false],
             [[upstream()], false],
         ]

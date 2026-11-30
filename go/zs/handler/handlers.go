@@ -484,6 +484,10 @@ func (s *Server) handleOperators(w http.ResponseWriter, r *http.Request) {
 		// empty catalog) are different answers, and omitempty would collapse
 		// both into an absent key.
 		AttestedModelIDs []string `json:"attested_model_ids"`
+		// What SPEC § 3c asks of a host before it shows a model's
+		// upstream_attested retention, which a node can advertise unchecked.
+		UpstreamAppraised bool     `json:"upstream_appraised,omitempty"`
+		UpstreamCarveOuts []string `json:"upstream_carve_outs,omitempty"`
 	}
 	// metricsEntry mirrors zs.OperatorMetrics (itself a mirror of the
 	// on-chain OperatorRecord reliability tail — proto/SPEC.md §3c).
@@ -618,7 +622,8 @@ func (s *Server) handleOperators(w http.ResponseWriter, r *http.Request) {
 		var tee *teeEntry
 		if op.TEE != nil {
 			tee = &teeEntry{Mode: op.TEE.Mode, Verified: op.TEE.Verified,
-				Attested: op.TEE.Attested(), AttestedModelIDs: op.TEE.AttestedModelIDs}
+				Attested: op.TEE.Attested(), AttestedModelIDs: op.TEE.AttestedModelIDs,
+				UpstreamAppraised: op.TEE.UpstreamAppraised, UpstreamCarveOuts: op.TEE.UpstreamCarveOuts}
 		}
 		m := op.Metrics
 		out.Operators = append(out.Operators, operatorEntry{

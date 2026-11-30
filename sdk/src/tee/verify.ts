@@ -155,9 +155,10 @@ export class BundleVerifier implements Verifier {
                 // empty array is a signed empty catalog.
                 const models = Array.isArray(bundle.app_models) ? (bundle.app_models as { model_id: string }[]) : []
                 const passed: Verdict = { ...v, pass: true, attestedModelIds: models.map((m) => m.model_id) }
-                const carveOuts = bundle.upstream_attestation?.carve_outs ?? []
-                if (boundUpstreamAppraisal(bundle.posture) && upstreamAttested(bundle.upstream_attestation) && carveOuts.length > 0) {
-                    passed.upstreamCarveOuts = carveOuts
+                if (boundUpstreamAppraisal(bundle.posture) && upstreamAttested(bundle.upstream_attestation)) {
+                    passed.upstreamAppraised = true
+                    const carveOuts = bundle.upstream_attestation?.carve_outs ?? []
+                    if (carveOuts.length > 0) passed.upstreamCarveOuts = carveOuts
                 }
                 return passed
             }

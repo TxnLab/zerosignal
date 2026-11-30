@@ -208,10 +208,10 @@ func (p *TEEPosture) Malformed() bool { return p != nil && p.malformed }
 // Admissible means: the upstream is https with a host in the subset both
 // languages parse the same way, and EITHER it is xAI and the node enforces
 // xAI's per-response zero-retention header, OR the node is configured to
-// appraise the upstream's own enclave (the ACI gateway path) and the bundle
-// carries that appraisal.
+// appraise the upstream's own enclave (an ACI/1 gateway or a Tinfoil router)
+// and the bundle carries that appraisal.
 //
-// The ACI branch takes two inputs because only one is signed. The posture's
+// The attested branch takes two inputs because only one is signed. The posture's
 // UpstreamAttested bit is bound; upstreamAttested (UpstreamAttested of the
 // bundle's block) is not, so a relay could add a block but cannot set the
 // bit. The block is still required: the node drops it while its appraisal of
@@ -468,7 +468,15 @@ type TEEEvidenceBundle struct {
 // Upstream-attestation protocols. Named for the protocol, not the vendor:
 // Phala runs one ACI/1 deployment under three hostnames, and anyone else
 // speaking it verifies the same way.
-const UpstreamProtocolACI1 = "aci/1"
+const (
+	UpstreamProtocolACI1 = "aci/1"
+
+	// UpstreamProtocolTinfoilV3 is Tinfoil's V3 attestation document, the
+	// version that binds a caller's nonce. V2 binds none, so a recording of
+	// one is indistinguishable from a live answer; that is why the value
+	// names the version rather than the vendor alone.
+	UpstreamProtocolTinfoilV3 = "tinfoil/v3"
+)
 
 // UpstreamAttested reports whether a bundle's upstream_attestation block
 // counts for NamedUpstreamAdmissible: present, and naming a protocol this
@@ -476,7 +484,14 @@ const UpstreamProtocolACI1 = "aci/1"
 // MUST. The TypeScript upstreamAttested takes the raw JSON value and must
 // agree; the dialect vectors pin the two together.
 func UpstreamAttested(ua *UpstreamAttestation) bool {
-	return ua != nil && ua.Protocol == UpstreamProtocolACI1
+	if ua == nil {
+		return false
+	}
+	switch ua.Protocol {
+	case UpstreamProtocolACI1, UpstreamProtocolTinfoilV3:
+		return true
+	}
+	return false
 }
 
 // UpstreamAttestation is what a node publishes about the enclave it forwards
@@ -487,10 +502,10 @@ func UpstreamAttested(ua *UpstreamAttestation) bool {
 // evidence itself is fetchable by the payer directly from the upstream,
 // unauthenticated — measured 2026-09-24: `/v1/aci/attestation` answers without
 // an API key, and so does `/v1/aci/sessions/{id}`, whose per-session blob runs
-// to ~267 KB. Carrying that would put a quarter-megabyte on every
-// /v1/zs/attestation fetch to save the payer a request they should be making
-// anyway, because a report fetched WITH THE PAYER'S OWN NONCE proves freshness
-// that a report relayed by the node cannot.
+// to ~267 KB; a Tinfoil router's document is keyless too. Carrying that would
+// put a quarter-megabyte on every /v1/zs/attestation fetch, and a report the
+// payer fetches WITH THEIR OWN NONCE proves freshness that one relayed by the
+// node cannot. (Neither reference SDK fetches it yet; see ReportURL.)
 //
 // So this block's job is to say what to fetch, what it must hash to, and what
 // this node conceded when it appraised the same evidence — not to be the
@@ -508,14 +523,21 @@ type UpstreamAttestation struct {
 	BaseURL string `json:"base_url"`
 
 	// ReportURL is where the upstream's own attestation report lives.
-	// A payer SHOULD fetch it with a fresh nonce of their own; that is
-	// what makes it evidence rather than a recording.
+	// A payer MAY fetch it with a fresh nonce of their own, which is what
+	// would make it evidence rather than a recording. Neither reference
+	// SDK does yet: fetching it from the payer's own address tells the
+	// upstream which payer is behind which node.
 	ReportURL string `json:"report_url,omitempty"`
 
-	// KeysetDigest is the sha256(JCS(workload_keyset)) the upstream's
-	// quote commits to in report_data — the root of the whole chain,
-	// since the keyset carries both the serving TLS key and the
-	// receipt-signing key. Rendered "sha256:<hex>".
+	// KeysetDigest is the key material the upstream's quote commits to in
+	// report_data, rendered "sha256:<hex>". It is the root of the chain
+	// because it carries the serving TLS key the node pinned, and it is
+	// the part of the report that stays the same across fetches with
+	// different nonces, so a payer's own fetch can be checked against it.
+	//   - aci/1: sha256(JCS(workload_keyset)), which also carries the
+	//     receipt-signing key.
+	//   - tinfoil/v3: sha256 of the document's decoded crypto_material,
+	//     which carries the TLS and HPKE keys.
 	KeysetDigest string `json:"keyset_digest,omitempty"`
 
 	// VerifiedAt is when this node last completed a full appraisal

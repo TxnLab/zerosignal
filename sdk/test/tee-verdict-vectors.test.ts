@@ -94,6 +94,8 @@ interface Expected {
     measurement_checks: { os_image: boolean; compose_release: boolean; compose_hash: boolean } | null
     /** Absent unless the verdict reports some. */
     upstream_carve_outs?: string[]
+    /** Absent unless step 7 took the attested branch. */
+    upstream_appraised?: true
 }
 
 interface VerdictVectors {
@@ -235,6 +237,7 @@ async function replay(c: VerdictCase): Promise<Expected> {
                 ? null
                 : { os_image: checks.osImage, compose_release: checks.composeRelease, compose_hash: checks.composeHash },
         ...(verdict.upstreamCarveOuts !== undefined && { upstream_carve_outs: verdict.upstreamCarveOuts }),
+        ...(verdict.upstreamAppraised !== undefined && { upstream_appraised: verdict.upstreamAppraised }),
     }
 }
 

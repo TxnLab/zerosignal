@@ -150,6 +150,8 @@ type verdictExpect struct {
 	MeasurementChecks *verdictChecks `json:"measurement_checks"`
 	// UpstreamCarveOuts is absent unless the verdict reports some.
 	UpstreamCarveOuts []string `json:"upstream_carve_outs,omitempty"`
+	// UpstreamAppraised is absent unless step 7 took the attested branch.
+	UpstreamAppraised bool `json:"upstream_appraised,omitempty"`
 }
 
 type verdictChecks struct {
@@ -360,6 +362,7 @@ func replayVerdictCase(f *verdictVectorsFile, c verdictCase) (verdictExpect, err
 		AttestedModelIDs:  verdict.AttestedModelIDs,
 		CarriedCalled:     called,
 		UpstreamCarveOuts: verdict.UpstreamCarveOuts,
+		UpstreamAppraised: verdict.UpstreamAppraised,
 	}
 	if c := verdict.MeasurementChecks; c != nil {
 		got.MeasurementChecks = &verdictChecks{OSImage: c.OSImage, ComposeRelease: c.ComposeRelease, ComposeHash: c.ComposeHash}
@@ -1422,6 +1425,16 @@ func (fx *verdictFixture) cases() []verdictCase {
 	}
 	posture("posture_gateway_attested_with_aci", attested, func(c *verdictCase) {
 		c.Bundle["upstream_attestation"] = map[string]any{"protocol": inject.UpstreamProtocolACI1, "base_url": verdictGatewayURL}
+		c.Expect.UpstreamAppraised = true
+	})
+	posture("posture_router_attested_with_tinfoil", attested, func(c *verdictCase) {
+		c.Bundle["upstream_attestation"] = map[string]any{"protocol": inject.UpstreamProtocolTinfoilV3, "base_url": verdictGatewayURL}
+		c.Expect.UpstreamAppraised = true
+	})
+	// V2 binds no nonce, so a block naming it is no appraisal at all.
+	posture("posture_router_attested_with_tinfoil_v2", attested, func(c *verdictCase) {
+		c.Bundle["upstream_attestation"] = map[string]any{"protocol": "tinfoil/v2", "base_url": verdictGatewayURL}
+		c.refuse(FailurePostureUpstreamUnverifiable, VerifierIDDstack)
 	})
 	carveOuts := []string{"root_backdoor_env:DSTACK_ROOT_PUBLIC_KEY"}
 	posture("posture_gateway_attested_reports_carve_outs", attested, func(c *verdictCase) {
@@ -1429,11 +1442,13 @@ func (fx *verdictFixture) cases() []verdictCase {
 			"protocol": inject.UpstreamProtocolACI1, "base_url": verdictGatewayURL, "carve_outs": carveOuts,
 		}
 		c.Expect.UpstreamCarveOuts = carveOuts
+		c.Expect.UpstreamAppraised = true
 	})
 	posture("posture_gateway_attested_empty_carve_outs", attested, func(c *verdictCase) {
 		c.Bundle["upstream_attestation"] = map[string]any{
 			"protocol": inject.UpstreamProtocolACI1, "base_url": verdictGatewayURL, "carve_outs": []string{},
 		}
+		c.Expect.UpstreamAppraised = true
 	})
 	// Without the bound appraisal bit the block is not what the node vouches
 	// for, so its list is not reported either.

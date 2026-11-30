@@ -130,6 +130,13 @@ export interface TEEStatus {
      * never reads it, and an absent list proves nothing (Verdict.upstreamCarveOuts).
      */
     upstreamCarveOuts?: string[] | undefined
+    /**
+     * Verdict.upstreamAppraised: step 7 admitted the named upstream on the
+     * attested branch. Routing never reads it. A host shows the
+     * upstream_attested tier only when this is set, upstreamCarveOuts is empty
+     * and isTeeAttested holds (SPEC § 3c).
+     */
+    upstreamAppraised?: true | undefined
     /** What the verifier saw, for display; Go logs it instead. Routing reads the two checks above, never this. */
     detail?: VerdictDetail | undefined
 }

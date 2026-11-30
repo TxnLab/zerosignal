@@ -518,6 +518,25 @@
       "why": "presence of a recognized protocol is the whole check; nothing else is verified here"
     },
     {
+      "block_json": "{\"protocol\":\"tinfoil/v3\",\"base_url\":\"https://inference.tinfoil.sh/v1\"}",
+      "want": true
+    },
+    {
+      "block_json": "{\"protocol\":\"tinfoil/v2\"}",
+      "want": false,
+      "why": "V2 binds no nonce, so it is not a recognized protocol"
+    },
+    {
+      "block_json": "{\"protocol\":\"tinfoil\"}",
+      "want": false,
+      "why": "the version is part of the value"
+    },
+    {
+      "block_json": "{\"protocol\":\"Tinfoil/v3\"}",
+      "want": false,
+      "why": "exact match"
+    },
+    {
       "block_json": "",
       "want": false,
       "why": "absent"

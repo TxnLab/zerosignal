@@ -243,8 +243,8 @@ type OperatorDetailsModel struct {
 	// Retention is this model's upstream data-retention tier — whether the
 	// prompt is retained ANYWHERE once it leaves the payer, and on what
 	// evidence. One of the Retention* consts (retention.go), strongest evidence
-	// first: tee_attested, upstream_confirmed, upstream_enforced, no_upstream,
-	// operator_declared.
+	// first: tee_attested, upstream_attested, upstream_confirmed,
+	// upstream_enforced, no_upstream, operator_declared.
 	//
 	// It rides the BARE list rather than `?expand=`: it is one short string and
 	// a payer needs it while choosing a model, not after.
@@ -256,14 +256,16 @@ type OperatorDetailsModel struct {
 	// An UNRECOGNIZED value is also unknown; see IsKnownRetention.
 	//
 	// TRUST CEILING, because the ordering is by evidence and reads stronger than
-	// it is on the axis most people mean. Every tier below tee_attested is a
-	// statement about the DESTINATION, not about this node: upstream_confirmed
+	// it is on the axis most people mean. Every tier below tee_attested except
+	// upstream_attested (which needs the node's own quote, and which a consumer
+	// may believe only after checking it) is a statement about the
+	// DESTINATION, not about this node: upstream_confirmed
 	// says xAI will not retain the prompt, and says nothing whatever about
 	// whether the node logged it on the way past. Node-side non-retention is an
 	// unconditional operator obligation (SPEC.md "Prompt and response
 	// non-retention") that only a TEE turns into evidence — which is why
 	// no_upstream, the tier where the prompt never leaves the box at all, sorts
-	// BELOW two tiers that ship it to a third party. Pair this field with TEE,
+	// BELOW three tiers that ship it to a third party. Pair this field with TEE,
 	// never read it alone.
 	//
 	// AND THE DESTINATION IS THE ENDPOINT, not necessarily every party in the

@@ -127,6 +127,7 @@
   },
   "known_retention": [
     "tee_attested",
+    "upstream_attested",
     "upstream_confirmed",
     "upstream_enforced",
     "no_upstream",
@@ -137,6 +138,11 @@
       "a": "tee_attested",
       "b": "tee_attested",
       "want": "tee_attested"
+    },
+    {
+      "a": "tee_attested",
+      "b": "upstream_attested",
+      "want": "upstream_attested"
     },
     {
       "a": "tee_attested",
@@ -169,8 +175,53 @@
       "want": ""
     },
     {
+      "a": "upstream_attested",
+      "b": "tee_attested",
+      "want": "upstream_attested"
+    },
+    {
+      "a": "upstream_attested",
+      "b": "upstream_attested",
+      "want": "upstream_attested"
+    },
+    {
+      "a": "upstream_attested",
+      "b": "upstream_confirmed",
+      "want": "upstream_confirmed"
+    },
+    {
+      "a": "upstream_attested",
+      "b": "upstream_enforced",
+      "want": "upstream_enforced"
+    },
+    {
+      "a": "upstream_attested",
+      "b": "no_upstream",
+      "want": "upstream_attested"
+    },
+    {
+      "a": "upstream_attested",
+      "b": "operator_declared",
+      "want": "operator_declared"
+    },
+    {
+      "a": "upstream_attested",
+      "b": "",
+      "want": ""
+    },
+    {
+      "a": "upstream_attested",
+      "b": "retains_nothing_trust_me",
+      "want": ""
+    },
+    {
       "a": "upstream_confirmed",
       "b": "tee_attested",
+      "want": "upstream_confirmed"
+    },
+    {
+      "a": "upstream_confirmed",
+      "b": "upstream_attested",
       "want": "upstream_confirmed"
     },
     {
@@ -206,6 +257,11 @@
     {
       "a": "upstream_enforced",
       "b": "tee_attested",
+      "want": "upstream_enforced"
+    },
+    {
+      "a": "upstream_enforced",
+      "b": "upstream_attested",
       "want": "upstream_enforced"
     },
     {
@@ -242,6 +298,11 @@
       "a": "no_upstream",
       "b": "tee_attested",
       "want": "no_upstream"
+    },
+    {
+      "a": "no_upstream",
+      "b": "upstream_attested",
+      "want": "upstream_attested"
     },
     {
       "a": "no_upstream",
@@ -276,6 +337,11 @@
     {
       "a": "operator_declared",
       "b": "tee_attested",
+      "want": "operator_declared"
+    },
+    {
+      "a": "operator_declared",
+      "b": "upstream_attested",
       "want": "operator_declared"
     },
     {
@@ -311,6 +377,11 @@
     {
       "a": "",
       "b": "tee_attested",
+      "want": ""
+    },
+    {
+      "a": "",
+      "b": "upstream_attested",
       "want": ""
     },
     {
@@ -346,6 +417,11 @@
     {
       "a": "retains_nothing_trust_me",
       "b": "tee_attested",
+      "want": ""
+    },
+    {
+      "a": "retains_nothing_trust_me",
+      "b": "upstream_attested",
       "want": ""
     },
     {

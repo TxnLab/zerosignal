@@ -46,6 +46,7 @@ func TestOperatorDetailsModel_RetentionWireKey(t *testing.T) {
 func TestKnownRetentionTiers(t *testing.T) {
 	want := []string{
 		"tee_attested",
+		"upstream_attested",
 		"upstream_confirmed",
 		"upstream_enforced",
 		"no_upstream",
@@ -61,6 +62,7 @@ func TestKnownRetentionTiers(t *testing.T) {
 func TestRetentionConstantsAreTheWireStrings(t *testing.T) {
 	for got, want := range map[string]string{
 		inject.RetentionTEEAttested:       "tee_attested",
+		inject.RetentionUpstreamAttested:  "upstream_attested",
 		inject.RetentionUpstreamConfirmed: "upstream_confirmed",
 		inject.RetentionUpstreamEnforced:  "upstream_enforced",
 		inject.RetentionNoUpstream:        "no_upstream",
@@ -83,8 +85,8 @@ func TestRetentionTiersAreDistinct(t *testing.T) {
 		}
 		seen[tier] = true
 	}
-	if len(seen) != 5 {
-		t.Errorf("got %d distinct tiers, want 5", len(seen))
+	if len(seen) != 6 {
+		t.Errorf("got %d distinct tiers, want 6", len(seen))
 	}
 }
 
@@ -94,11 +96,12 @@ func TestIsKnownRetention(t *testing.T) {
 	// cannot fail for any definition of s — so it looked like coverage and was
 	// none.
 	for _, tier := range []string{
-		inject.RetentionTEEAttested,
-		inject.RetentionUpstreamConfirmed,
-		inject.RetentionUpstreamEnforced,
-		inject.RetentionNoUpstream,
-		inject.RetentionOperatorDeclared,
+		"tee_attested",
+		"upstream_attested",
+		"upstream_confirmed",
+		"upstream_enforced",
+		"no_upstream",
+		"operator_declared",
 	} {
 		if !inject.IsKnownRetention(tier) {
 			t.Errorf("IsKnownRetention(%q) = false", tier)
@@ -142,8 +145,13 @@ func TestCombineRetention(t *testing.T) {
 		{inject.RetentionUpstreamConfirmed, inject.RetentionNoUpstream, inject.RetentionUpstreamConfirmed},
 		{inject.RetentionTEEAttested, inject.RetentionUpstreamEnforced, inject.RetentionUpstreamEnforced},
 		{inject.RetentionNoUpstream, inject.RetentionOperatorDeclared, inject.RetentionOperatorDeclared},
+		// upstream_attested leaves the node too, however well it is evidenced,
+		// so it binds over both local tiers rather than ranking below one.
+		{inject.RetentionTEEAttested, inject.RetentionUpstreamAttested, inject.RetentionUpstreamAttested},
+		{inject.RetentionNoUpstream, inject.RetentionUpstreamAttested, inject.RetentionUpstreamAttested},
 
 		// Both leave: the weakest link.
+		{inject.RetentionUpstreamAttested, inject.RetentionUpstreamConfirmed, inject.RetentionUpstreamConfirmed},
 		{inject.RetentionUpstreamConfirmed, inject.RetentionUpstreamEnforced, inject.RetentionUpstreamEnforced},
 		{inject.RetentionUpstreamEnforced, inject.RetentionOperatorDeclared, inject.RetentionOperatorDeclared},
 

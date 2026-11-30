@@ -100,7 +100,8 @@ const (
 	// FailurePostureUpstreamUnverifiable: a bound named_upstream posture
 	// names an upstream inject.NamedUpstreamAdmissible refuses. Either the
 	// URL is not https with a plain host, or it is neither xAI with
-	// zero_retention set nor accompanied by an aci/1 upstream attestation.
+	// zero_retention set nor accompanied by an aci/1 or tinfoil/v3 upstream
+	// attestation.
 	// SPEC §3e verifier step 7.
 	FailurePostureUpstreamUnverifiable = attest.TagPostureUpstreamUnverifiable
 )
@@ -176,6 +177,14 @@ type Verdict struct {
 	// appraisal means, while an empty one proves nothing. Nil on a refusal,
 	// when the posture claims no appraisal, and when the list is empty.
 	UpstreamCarveOuts []string
+
+	// UpstreamAppraised is true on a passing dstack verdict whose step 7
+	// admitted the named upstream on the attested branch: the bound posture
+	// sets upstream_attested and the bundle's block names a protocol this
+	// build recognizes. It is what SPEC § 3c's upstream_attested tier needs
+	// from the verifier, with UpstreamCarveOuts empty; the tier itself is
+	// unbound, so a host shows it only on this.
+	UpstreamAppraised bool
 }
 
 // MeasurementChecks records which allowlists a passing verdict was matched
@@ -439,9 +448,11 @@ func (v *BundleVerifier) Verify(ctx context.Context, advertised inject.TEEAdvert
 			ids = append(ids, m.ModelID)
 		}
 		verdict.AttestedModelIDs = ids
-		if bundle.Posture != nil && bundle.Posture.UpstreamAttested && inject.UpstreamAttested(bundle.UpstreamAttestation) &&
-			len(bundle.UpstreamAttestation.CarveOuts) > 0 {
-			verdict.UpstreamCarveOuts = bundle.UpstreamAttestation.CarveOuts
+		if bundle.Posture != nil && bundle.Posture.UpstreamAttested && inject.UpstreamAttested(bundle.UpstreamAttestation) {
+			verdict.UpstreamAppraised = true
+			if len(bundle.UpstreamAttestation.CarveOuts) > 0 {
+				verdict.UpstreamCarveOuts = bundle.UpstreamAttestation.CarveOuts
+			}
 		}
 		return verdict
 	case inject.TEEModeNvidiaCCTDX, inject.TEEModeNvidiaCCSEVSNP:
