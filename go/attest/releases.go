@@ -97,6 +97,12 @@ func TrustedComposeSkeletons() []string {
 		// version history. Staged by hand ahead of the release tag; the
 		// release-allowlist workflow no-ops on a value already present.
 		"7bafa7df128c1c176c00f9bc20c2e079931596b782167087ca3888cddcde3b80",
+		// node/deploy/dstack/docker-compose.yaml.example as published at
+		// v0.37.0. Inserted by zs-node's release-allowlist workflow.
+		"85a744453fe36a7715a1dafaef30078a3763841b62ea8508c6075aa70c77c094",
+		// node/deploy/dstack/docker-compose.gpu.yaml.example (sealed_local:
+		// node + digest-pinned engine) as published at v0.37.0.
+		"0a828510c8b50488ee985903ec171dd67db0c9d29d9301cfbe9fcc963c76bc95",
 		// zs-node-release-list: compose-skeletons
 		//
 		// ^ ANCHOR, not decoration. zs-node's release-allowlist.yml inserts
@@ -188,6 +194,9 @@ func TrustedNodeImages() []string {
 		// v0.36.0 — multi-arch index digest, which is what a compose `image:`
 		// pins. Inserted by zs-node's release-allowlist workflow.
 		"ghcr.io/txnlab/zs-node@sha256:f5de8598d10f3470aed7b4154956730322eae8b73e2ac311561c6843d1960cb0",
+		// v0.37.0 — multi-arch index digest, which is what a compose `image:`
+		// pins. Inserted by zs-node's release-allowlist workflow.
+		"ghcr.io/txnlab/zs-node@sha256:cad1953aa05a711309e8609de78ae1dcabdff7102e2c89940f9086b5f1369a3c",
 		// zs-node-release-list: node-images
 		//
 		// ^ ANCHOR — see the note on the skeleton list's marker above. This is
