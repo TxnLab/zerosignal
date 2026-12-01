@@ -100,8 +100,10 @@ export class ComposeError extends Error {
  * Field set captured from a live Phala tdx.small CVM (dstack-0.5.9,
  * manifest_version 2), plus the three keys a Phala dstack-0.6.1 CVM added
  * (2026-10-19, manifest_version "3"): init_script, key_provider and
- * key_provider_id. Unknown fields are a POLICY VIOLATION rather than
- * something to ignore — see `unknown_field`.
+ * key_provider_id, and port_policy, which Phala's deploy began writing on
+ * 2026-12-01 and which is checked for its shape only (`portPolicyWellFormed`).
+ * Unknown fields are a POLICY VIOLATION rather than something to ignore — see
+ * `unknown_field`.
  */
 export interface AppCompose {
     /** Read as `manifestVersion` reads it; 0 when dstack would refuse the value. */
@@ -161,6 +163,7 @@ const KNOWN_APP_COMPOSE_FIELDS: readonly string[] = [
     'init_script',
     'key_provider',
     'key_provider_id',
+    'port_policy',
 ]
 
 /**
@@ -221,8 +224,8 @@ export function rootBackdoorEnvs(): readonly string[] {
 /**
  * The pre-launch scripts a ZeroSignal verifier recognizes: the script measured
  * on the 2026-08-25 tdx.small capture (17059 bytes, self-identifying as
- * v0.0.19) and the one measured on the 2026-09-02 GPU capture (17569 bytes,
- * v0.0.20).
+ * v0.0.19), the one measured on the 2026-09-02 GPU capture (17569 bytes,
+ * v0.0.20), and v0.0.21 (below).
  *
  * THE PREDICTION BELOW CAME TRUE IN EIGHT DAYS, which is the useful thing to
  * know about this list's cadence. Nothing announced v0.0.20; it arrived under a
@@ -269,11 +272,22 @@ export function rootBackdoorEnvs(): readonly string[] {
  * /dstack/user_config. The first two are why `rootBackdoorEnvs` exists; the
  * third is reachable via `phala deploy --ssh-pubkey`, rides no measured field,
  * and is therefore something this policy cannot see.
+ *
+ * v0.0.21 (18114 bytes) arrived on a dstack-0.6.5 tdx.small deployed
+ * 2026-12-01 and was diffed against v0.0.20 in full: three hunks, and every
+ * root-privileged operation is byte-identical. One bumps the version echo.
+ * One exports DOCKER_CONFIG=/tmp/.docker and creates it 0700, because the
+ * 0.6.x rootfs is read-only and `docker login` wrote under /root/.docker; it
+ * runs on every boot, and points docker's credential directory at a new,
+ * empty one, which cannot change what a digest-pinned image runs. One falls
+ * back to `busybox unzip`, or fails, when `unzip` is missing from the AWS CLI
+ * install, which runs only when ECR credentials are set.
  */
 export function phalaPreLaunchDigests(): readonly string[] {
     return [
         'cec8f68ce6185b912023d886bba20cd06386dd9751af904e6107e758b9d68983',
         '982181610f70be9087b1c69b36b719b47b82d37fcef8acc9289ed3bb3095ffe8',
+        'c452d7122315255914858880fa3d7931f965f57d04631ead4b7164736bcd0765',
     ]
 }
 
@@ -739,6 +753,13 @@ function parseAppCompose(raw: string): { doc: AppCompose; unknown: string[] } {
                 `attest: app_compose is not a well-formed app-compose document: ${k} is not a ${want}`,
             )
         }
+    }
+
+    if (!portPolicyWellFormed(obj.port_policy)) {
+        throw new ComposeError(
+            'app_compose_malformed',
+            'attest: app_compose is not a well-formed app-compose document: port_policy is not a port policy',
+        )
     }
 
     // Absent fields take Go's zero value, so the two implementations
@@ -1622,6 +1643,34 @@ function initScripts(v: unknown): string[] | null {
     if (typeof v === 'string') return [v]
     if (Array.isArray(v) && v.every((x) => typeof x === 'string')) return v as string[]
     return null
+}
+/**
+ * port_policy as dstack-types' PortPolicy, for its shape only: absent or null
+ * is the default, otherwise an object whose `restrict_mode` is a boolean and
+ * whose `ports` is a list of objects, each with a `port` in 0..65535 and a
+ * boolean `pp`. Both defaulted keys also take null, and a port is any number
+ * with an integral value. The guest only hands it to the dstack gateway, which
+ * chooses from it which ports to forward and whether to prepend a
+ * PROXY-protocol header carrying the client's address (pp). The release image
+ * does not parse PROXY protocol, so pp only breaks its listener; Go's
+ * `portPolicyWellFormed` says what changes if a release ever does.
+ */
+function portPolicyWellFormed(v: unknown): boolean {
+    const boolOrNull = (x: unknown) => x === undefined || x === null || typeof x === 'boolean'
+    if (v === undefined || v === null) return true
+    if (typeof v !== 'object' || Array.isArray(v)) return false
+    const o = v as Record<string, unknown>
+    if (!boolOrNull(o.restrict_mode)) return false
+    if (o.ports === undefined || o.ports === null) return true
+    if (!Array.isArray(o.ports)) return false
+    return o.ports.every((a: unknown) => {
+        if (typeof a !== 'object' || a === null || Array.isArray(a)) return false
+        const e = a as Record<string, unknown>
+        const p = e.port
+        return (
+            typeof p === 'number' && Number.isInteger(p) && p >= 0 && p <= 65535 && boolOrNull(e.pp)
+        )
+    })
 }
 function bool(v: unknown): boolean {
     return v === true

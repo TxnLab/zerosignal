@@ -6,10 +6,13 @@
 package attest
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
 	"os"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -264,6 +267,36 @@ func captured065(t *testing.T) string {
 		t.Fatalf("read the 0.6.5 capture: %v", err)
 	}
 	return string(b)
+}
+
+// prelaunchV0021 is Phala's pre-launch script v0.0.21, the bytes a
+// dstack-0.6.5 node deployed on 2026-12-01 measured.
+func prelaunchV0021(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(prelaunchDir, "prelaunch_v0_0_21.txt"))
+	if err != nil {
+		t.Fatalf("read the v0.0.21 script: %v", err)
+	}
+	return string(b)
+}
+
+func jsonString(t *testing.T, s string) string {
+	t.Helper()
+	b, err := json.Marshal(s)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	return string(b)
+}
+
+// The document vector carrying v0.0.21 records whatever Go decides, so a digest
+// dropped from Go's list would regenerate as a refusal and TS, agreeing, would
+// pass. This is the check that refuses that.
+func TestPhalaPreLaunchDigests_TrustsV0021(t *testing.T) {
+	sum := sha256.Sum256([]byte(prelaunchV0021(t)))
+	if !slices.Contains(PhalaPreLaunchDigests(), hex.EncodeToString(sum[:])) {
+		t.Fatalf("PhalaPreLaunchDigests() no longer lists v0.0.21 (%x)", sum)
+	}
 }
 
 // emptyIfNil renders a nil slice as `[]` rather than `null` in the vectors.
@@ -1072,6 +1105,154 @@ func buildDocumentVectors(t *testing.T, release string, policies map[string]Comp
 				"that is about the verifier rather than the node.",
 			doc(composeField(release) + `,"allowed_envs":["NODE_LLM_OPENAI_API_KEY"]`),
 			"misconfigured",
+		},
+		{
+			"port_policy_as_phala_writes_it",
+			"the port_policy Phala's deploy began writing on 2026-12-01 (restrict_mode, " +
+				"the node's two ports, no PROXY header): clean, since only the gateway reads it",
+			doc(composeField(release) + `,"port_policy":{"ports":[{"port":8090,"pp":false},` +
+				`{"port":9090,"pp":false}],"restrict_mode":true}`),
+			"zerosignal",
+		},
+		{
+			"port_policy_defaults",
+			"a null restrict_mode, a null pp and an omitted pp all read as dstack's defaults",
+			doc(composeField(release) + `,"port_policy":{"ports":[{"port":9090},{"port":8090,"pp":null}],` +
+				`"restrict_mode":null}`),
+			"zerosignal",
+		},
+		{
+			"port_policy_null",
+			"null is the default policy, as an absent one is",
+			doc(composeField(release) + `,"port_policy":null`),
+			"zerosignal",
+		},
+		{
+			"port_policy_integral_float_port",
+			"a port written 9090.0 reads as 9090 in both languages; JSON.parse cannot tell " +
+				"the two spellings apart, so Go must not either",
+			doc(composeField(release) + `,"port_policy":{"ports":[{"port":9090.0}]}`),
+			"zerosignal",
+		},
+		{
+			"port_policy_port_out_of_range",
+			"dstack's port is a u16",
+			doc(composeField(release) + `,"port_policy":{"ports":[{"port":70000}]}`),
+			"zerosignal",
+		},
+		{
+			"port_policy_port_fractional",
+			"not an integer",
+			doc(composeField(release) + `,"port_policy":{"ports":[{"port":9090.5}]}`),
+			"zerosignal",
+		},
+		{
+			"port_policy_port_is_a_string",
+			"a port written as a string",
+			doc(composeField(release) + `,"port_policy":{"ports":[{"port":"9090"}]}`),
+			"zerosignal",
+		},
+		{
+			"port_policy_port_missing",
+			"dstack requires port; a struct decode would read the entry as port 0",
+			doc(composeField(release) + `,"port_policy":{"ports":[{"pp":true}]}`),
+			"zerosignal",
+		},
+		{
+			"port_policy_port_key_cased",
+			"Go's struct decoder matches PORT to port and JSON.parse does not, which is " +
+				"why both read port_policy by exact key",
+			doc(composeField(release) + `,"port_policy":{"ports":[{"PORT":9090}]}`),
+			"zerosignal",
+		},
+		{
+			"port_policy_null_entry",
+			"a null where a port's object belongs",
+			doc(composeField(release) + `,"port_policy":{"ports":[null]}`),
+			"zerosignal",
+		},
+		{
+			"port_policy_restrict_mode_is_a_string",
+			"a boolean written as a string",
+			doc(composeField(release) + `,"port_policy":{"restrict_mode":"true"}`),
+			"zerosignal",
+		},
+		{
+			"port_policy_pp_is_a_number",
+			"the same, for pp",
+			doc(composeField(release) + `,"port_policy":{"ports":[{"port":9090,"pp":1}]}`),
+			"zerosignal",
+		},
+		{
+			"port_policy_is_a_list",
+			"the policy's own shape: an object",
+			doc(composeField(release) + `,"port_policy":[{"port":9090}]`),
+			"zerosignal",
+		},
+		{
+			"port_policy_ports_is_an_object",
+			"ports is a list",
+			doc(composeField(release) + `,"port_policy":{"ports":{"port":9090}}`),
+			"zerosignal",
+		},
+		{
+			"port_policy_port_bounds_accepted",
+			"0 and 65535 are the u16's own bounds, and -0 reads as 0 in both languages",
+			doc(composeField(release) + `,"port_policy":{"ports":[{"port":0},{"port":65535},{"port":-0}]}`),
+			"zerosignal",
+		},
+		{
+			"port_policy_port_65536",
+			"one past the u16",
+			doc(composeField(release) + `,"port_policy":{"ports":[{"port":65536}]}`),
+			"zerosignal",
+		},
+		{
+			"port_policy_port_negative",
+			"one below it",
+			doc(composeField(release) + `,"port_policy":{"ports":[{"port":-1}]}`),
+			"zerosignal",
+		},
+		{
+			"port_policy_port_overflows_a_double",
+			"Go's decoder refuses 1e400 and JSON.parse reads it as Infinity: two " +
+				"mechanisms, one verdict",
+			doc(composeField(release) + `,"port_policy":{"ports":[{"port":1e400}]}`),
+			"zerosignal",
+		},
+		{
+			"port_policy_pp_true_empty_ports_unknown_keys",
+			"pp true is a well-formed policy (it breaks only the node's own listener), " +
+				"an empty list and an unknown nested key are accepted as dstack accepts them",
+			doc(composeField(release) + `,"port_policy":{"ports":[{"port":9090,"pp":true,"x":1}],` +
+				`"restrict_mode":false,"future":{}}`),
+			"zerosignal",
+		},
+		{
+			"port_policy_empty",
+			"an empty object and an empty port list are the default policy",
+			doc(composeField(release) + `,"port_policy":{"ports":[]}`),
+			"zerosignal",
+		},
+		{
+			"port_policy_duplicate_key_last_wins",
+			"a duplicated port key takes its last value in both languages, so a bad " +
+				"value hidden behind a good one is still read",
+			doc(composeField(release) + `,"port_policy":{"ports":[{"port":9090,"port":"x"}]}`),
+			"zerosignal",
+		},
+		{
+			"phala_2026_12_prelaunch_and_port_policy",
+			"the two things Phala's deploy started writing on 2026-12-01: the real " +
+				"v0.0.21 pre-launch script and the port_policy it wrote. Clean, so a " +
+				"digest dropped from either language's list fails here",
+			`{"manifest_version":"3","runner":"docker-compose",` + composeField(release) +
+				`,"allowed_envs":["NODE_LLM_OPENAI_API_KEY"],"init_script":[],` +
+				`"key_provider":"kms","key_provider_id":"` + PhalaKMSKeyProviderIDs()[0] + `",` +
+				`"pre_launch_script":` + jsonString(t, prelaunchV0021(t)) + `,` +
+				`"port_policy":{"ports":[{"port":8090,"pp":false},{"port":9090,"pp":false}],` +
+				`"restrict_mode":true}}`,
+			"zerosignal",
 		},
 		{
 			"malformed_json",

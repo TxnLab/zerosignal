@@ -2389,7 +2389,7 @@ The built-in table lists no dstack 0.5.x CPU image and not `dstack-0.6.1`. Phala
 |---|---|---|
 | Node mints the preimage and self-verifies it against its own replay | **yes** | yes |
 | `VerifyComposeHash` — the digest gate that makes the document safe to read | **yes**, one per language | yes, on every verifier that reads a preimage |
-| `VerifyAppCompose` — manifest version (2, or dstack 0.6's string `"3"`), runner, `allowed_envs`, root-backdoor names, pre-launch and `init_script` digests, platform toggles, `features`, `storage_fs`, `key_provider` and `key_provider_id` (Phala's KMS) | **yes** | **yes** — both the proxy and the browser client call it |
+| `VerifyAppCompose` — manifest version (2, or dstack 0.6's string `"3"`), runner, `allowed_envs`, root-backdoor names, pre-launch and `init_script` digests, platform toggles, `features`, `storage_fs`, `key_provider` and `key_provider_id` (Phala's KMS), and `port_policy`'s shape (only the gateway reads it) | **yes** | **yes** — both the proxy and the browser client call it |
 | Preset production OS-image list, proxy and browser client | **yes** | yes |
 | `VerifyStorageEncrypted` — the replayed `storage-encrypted` record, both SDK verifiers and node's upstream appraisal | **yes**, one per language | yes; dstack 0.6 images only, since 0.5.x records nothing |
 | `VerifyKeyProvider` — the replayed `key-provider` record against the policy's KMS, both SDK verifiers, node's upstream appraisal and `zs-proxy tee inspect` | **yes**, one per language | yes |

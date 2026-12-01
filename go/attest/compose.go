@@ -6,11 +6,13 @@
 package attest
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"sort"
 	"strconv"
@@ -73,8 +75,9 @@ var (
 // Field set captured from a live Phala tdx.small CVM (dstack-0.5.9,
 // manifest_version 2), plus the three keys a Phala dstack-0.6.1 CVM added
 // (2026-10-19, manifest_version "3"): init_script, key_provider and
-// key_provider_id. Unknown fields are a POLICY VIOLATION rather than something
-// to ignore — see ViolationUnknownField.
+// key_provider_id, and port_policy, which Phala's deploy began writing on
+// 2026-12-01. Unknown fields are a POLICY VIOLATION rather than something to
+// ignore — see ViolationUnknownField.
 type AppCompose struct {
 	ManifestVersion ManifestVersion `json:"manifest_version"`
 	Name            string          `json:"name"`
@@ -105,6 +108,73 @@ type AppCompose struct {
 	// verify_key_provider_id). An empty id pins nothing.
 	KeyProvider   string `json:"key_provider"`
 	KeyProviderID string `json:"key_provider_id"`
+}
+
+// portPolicyWellFormed is the whole of the policy's reading of port_policy:
+// its shape, and nothing else. The guest passes the policy to the dstack
+// gateway at registration and does nothing else with it (dstack-util
+// system_setup.rs). The gateway, which is outside what payers trust and
+// carries sealed envelopes only, reads it to choose which ports it forwards
+// (restrict_mode, ports), which can only narrow what an absent policy
+// forwards, and whether to prepend a PROXY-protocol header (pp). pp is the
+// one setting that adds something inside the CVM: a header carrying the
+// client's address. The release image does not parse PROXY protocol, so
+// pp: true on its port breaks the node's own listener and carries no
+// address into it; if a release ever accepts PROXY protocol, pp becomes a
+// way for payers' and relays' addresses to reach attested code, and this
+// reading must change with it.
+//
+// It reads port_policy as dstack-types' PortPolicy: absent
+// or null is the default, otherwise an object whose `restrict_mode` is a
+// boolean and whose `ports` is a list of objects, each with a `port` in
+// 0..65535 and a boolean `pp`. Both defaulted keys also take null, and a port
+// is any number with an integral value (dstack refuses 9090.0), so this
+// differs from dstack only on documents that never boot, the same leniency
+// manifest_version has. Read by hand rather than into a struct because Go's
+// decoder matches struct keys case-insensitively and TypeScript's reader does
+// not.
+func portPolicyWellFormed(raw json.RawMessage) bool {
+	isNull := func(v json.RawMessage) bool { return string(bytes.TrimSpace(v)) == "null" }
+	boolOrNull := func(v json.RawMessage) bool {
+		switch string(bytes.TrimSpace(v)) {
+		case "true", "false", "null":
+			return true
+		}
+		return false
+	}
+	if len(raw) == 0 || isNull(raw) {
+		return true
+	}
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(raw, &obj) != nil {
+		return false
+	}
+	if v, ok := obj["restrict_mode"]; ok && !boolOrNull(v) {
+		return false
+	}
+	ports, ok := obj["ports"]
+	if !ok || isNull(ports) {
+		return true
+	}
+	var list []map[string]json.RawMessage
+	if json.Unmarshal(ports, &list) != nil {
+		return false
+	}
+	for _, a := range list {
+		if a == nil {
+			return false
+		}
+		pv, ok := a["port"]
+		var port float64
+		if !ok || isNull(pv) || json.Unmarshal(pv, &port) != nil ||
+			port != math.Trunc(port) || port < 0 || port > 65535 {
+			return false
+		}
+		if v, ok := a["pp"]; ok && !boolOrNull(v) {
+			return false
+		}
+	}
+	return true
 }
 
 // effectiveKeyProvider is the provider dstack 0.6 takes keys from
@@ -226,6 +296,7 @@ var knownAppComposeFields = map[string]bool{
 	"public_tcbinfo": true, "runner": true, "secure_time": true,
 	"storage_fs": true, "tproxy_enabled": true,
 	"init_script": true, "key_provider": true, "key_provider_id": true,
+	"port_policy": true,
 }
 
 // ---------------------------------------------------------------------------
@@ -667,8 +738,8 @@ func RootBackdoorEnvs() []string {
 
 // PhalaPreLaunchDigests are the pre-launch scripts a ZeroSignal verifier
 // recognizes: the script measured on the 2026-08-25 tdx.small capture (17059
-// bytes, self-identifying as v0.0.19) and the one measured on the 2026-09-02
-// GPU capture (17569 bytes, v0.0.20).
+// bytes, self-identifying as v0.0.19), the one measured on the 2026-09-02
+// GPU capture (17569 bytes, v0.0.20), and v0.0.21 (below).
 //
 // THE PREDICTION BELOW CAME TRUE IN EIGHT DAYS, which is the useful thing to
 // know about this list's cadence. Nothing announced v0.0.20; it arrived under a
@@ -719,10 +790,21 @@ func RootBackdoorEnvs() []string {
 // third is reachable via `phala deploy --ssh-pubkey`, rides no measured field,
 // and is therefore something this policy cannot see (node/docs/tee.md item 4
 // says so to operators).
+//
+// v0.0.21 (18114 bytes) arrived on a dstack-0.6.5 tdx.small deployed
+// 2026-12-01 and was diffed against v0.0.20 in full: three hunks, and every
+// root-privileged operation is byte-identical. One bumps the version echo.
+// One exports DOCKER_CONFIG=/tmp/.docker and creates it 0700, because the
+// 0.6.x rootfs is read-only and `docker login` wrote under /root/.docker; it
+// runs on every boot, and points docker's credential directory at a new,
+// empty one, which cannot change what a digest-pinned image runs. One falls
+// back to `busybox unzip`, or fails, when `unzip` is missing from the AWS CLI
+// install, which runs only when ECR credentials are set.
 func PhalaPreLaunchDigests() []string {
 	return []string{
 		"cec8f68ce6185b912023d886bba20cd06386dd9751af904e6107e758b9d68983",
 		"982181610f70be9087b1c69b36b719b47b82d37fcef8acc9289ed3bb3095ffe8",
+		"c452d7122315255914858880fa3d7931f965f57d04631ead4b7164736bcd0765",
 	}
 }
 
@@ -1577,6 +1659,11 @@ func parseAppCompose(raw string) (*AppCompose, []string, error) {
 	var doc AppCompose
 	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
 		return nil, nil, fmt.Errorf("%w: %v", ErrAppComposeMalformed, err)
+	}
+	// The exact key, as TypeScript reads it; a differently cased one is
+	// already an unknown_field.
+	if !portPolicyWellFormed(keys["port_policy"]) {
+		return nil, nil, fmt.Errorf("%w: port_policy is not a port policy", ErrAppComposeMalformed)
 	}
 	return &doc, unknown, nil
 }
