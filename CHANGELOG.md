@@ -31,6 +31,26 @@ Kept above the version history rather than inside it because a heading here that
 generation would make "does this peer speak it?" unanswerable — nothing on the wire carries
 the answer.
 
+### 2026-12-01 — Phala's pre-launch script v0.0.21 and `port_policy` (0.24.1)
+
+A node Phala deployed on 2026-12-01 was refused with two `compose_policy` violations, though
+nothing in its config had changed: Phala's deploy now writes a new pre-launch script and a new
+top-level field. Every node deployed or redeployed from that day on carries both.
+
+- `PhalaPreLaunchDigests` ↔ `phalaPreLaunchDigests` adds v0.0.21 (`c452d712…`, 18114 bytes,
+  `testdata/attest/prelaunch_v0_0_21.txt`). Diffed against v0.0.20: the version echo,
+  `DOCKER_CONFIG=/tmp/.docker` (the 0.6.x rootfs is read-only), and a `busybox unzip`
+  fallback in the ECR-only AWS CLI install. Every root-privileged operation is unchanged.
+- `port_policy` is a known field, read for its shape only (`portPolicyWellFormed` ↔
+  `portPolicyWellFormed`): absent, null, or an object with a boolean `restrict_mode` and
+  `ports` of `{port: 0..65535, pp: boolean}`. Anything else refuses as
+  `app_compose_malformed`. The guest only hands it to the dstack gateway, which picks the
+  ports it forwards from it and whether to prepend a PROXY-protocol header (`pp`). The release
+  image does not parse PROXY protocol, so `pp: true` only breaks the node's listener. Both
+  languages read it by exact key, since Go's struct decoder would match `PORT`. The
+  `port_policy_*` document vectors pin both, and `phala_2026_12_prelaunch_and_port_policy`
+  carries the real v0.0.21 script.
+
 ### 2026-11-30 — Phala's earlier KMS is no longer trusted
 
 Phala's earlier KMS, whose root key leaked, served the keys of every node on `dstack-0.5.x`
