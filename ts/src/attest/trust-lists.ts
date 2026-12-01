@@ -22,6 +22,8 @@ export function trustedComposeSkeletons(): string[] {
         '6ec023cf3ec32ccdc4a00242bf76458174ea46c54f56c11d1a3fc2625f74a1bb',
         '42febe5c21352af69c14ffeed4620442d8856c72c5e5d3cb94ccd3d8b5115514',
         '7bafa7df128c1c176c00f9bc20c2e079931596b782167087ca3888cddcde3b80',
+        '85a744453fe36a7715a1dafaef30078a3763841b62ea8508c6075aa70c77c094',
+        '0a828510c8b50488ee985903ec171dd67db0c9d29d9301cfbe9fcc963c76bc95',
     ]
 }
 
@@ -50,6 +52,7 @@ export function trustedNodeImages(): string[] {
         'ghcr.io/txnlab/zs-node@sha256:825908c7c8ace5d5f5c4fb59e37f7aeb2f46b0f163b9001a1905e475d3587db0',
         'ghcr.io/txnlab/zs-node@sha256:21ab716c6da1ed54c1900801953403f701bb18279ebac1ed444d8f31cc72b465',
         'ghcr.io/txnlab/zs-node@sha256:f5de8598d10f3470aed7b4154956730322eae8b73e2ac311561c6843d1960cb0',
+        'ghcr.io/txnlab/zs-node@sha256:cad1953aa05a711309e8609de78ae1dcabdff7102e2c89940f9086b5f1369a3c',
     ]
 }
 
