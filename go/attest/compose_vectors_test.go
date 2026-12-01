@@ -219,6 +219,21 @@ func composePolicies(t *testing.T) map[string]ComposePolicy {
 // permits. A literal so TypeScript builds the same policy without hashing.
 const initBlessedDigest = "56a79f3b115448072387c2480044bfa2cf8f90e4f5fddd8c943b4e051b81f80b"
 
+// leakedPhalaKMSKeyProviderID is Phala's earlier KMS, whose root leaked. A
+// literal, because the trust list no longer carries it and the vectors must
+// still show it refused.
+const leakedPhalaKMSKeyProviderID = "3059301306072a8648ce3d020106082a8648ce3d030107034200048844eb42ccdf8c52fd4f174f362fcb9bbd19c45fd48f1edec2d8f1ca23536ec1a74021b4cee610c074f8294d431b2b7fee2c39e5333fdaf0a4522d43fb159d9f"
+
+// Named rather than left to the vectors: re-adding the key to both lists and
+// regenerating would otherwise pin it as trusted in both languages.
+func TestPhalaKMSKeyProviderIDs_OmitsTheLeakedRoot(t *testing.T) {
+	for _, id := range PhalaKMSKeyProviderIDs() {
+		if normalizeHex(id) == normalizeHex(leakedPhalaKMSKeyProviderID) {
+			t.Fatalf("PhalaKMSKeyProviderIDs trusts Phala's leaked KMS root %s", id)
+		}
+	}
+}
+
 // captured061 is the app_compose a live Phala dstack-0.6.1 node published on
 // 2026-10-19, read from testdata. asDeployed keeps the DSTACK_AUTHORIZED_KEYS
 // entry its `phala deploy` appended; otherwise that one name is removed.
@@ -857,17 +872,19 @@ func buildDocumentVectors(t *testing.T, release string, policies map[string]Comp
 		{
 			"dstack_061_phala_shape",
 			"the three keys a Phala dstack-0.6.1 CVM added, as captured 2026-10-19: no " +
-				"init script, the KMS key provider, and Phala's KMS id",
+				"init script, the KMS key provider, and the id of Phala's earlier KMS, " +
+				"whose root leaked, so it is refused on key_provider_id",
 			`{"manifest_version":"3","runner":"docker-compose",` + composeField(release) +
 				`,"allowed_envs":["NODE_LLM_OPENAI_API_KEY"],"init_script":[],` +
-				`"key_provider":"kms","key_provider_id":"` + PhalaKMSKeyProviderIDs()[0] + `"}`,
+				`"key_provider":"kms","key_provider_id":"` + leakedPhalaKMSKeyProviderID + `"}`,
 			"enforced",
 		},
 		{
 			"dstack_061_captured",
 			"the document a live Phala dstack-0.6.1 node published (2026-10-19), with the " +
 				"one env name its deploy should not have added removed. Pins the shape " +
-				"Phala actually emits, pre-launch script and toggles included.",
+				"Phala actually emits, pre-launch script and toggles included. Its KMS is " +
+				"Phala's earlier one, whose root leaked, so it is refused on key_provider_id.",
 			captured061(t, false),
 			// Not "enforced": that policy's skeleton list is this file's
 			// fixture release, and the capture runs a real one.
@@ -876,17 +893,17 @@ func buildDocumentVectors(t *testing.T, release string, policies map[string]Comp
 		{
 			"dstack_061_captured_as_deployed",
 			"the same document as deployed: phala deploy without --no-dev-os appended " +
-				"DSTACK_AUTHORIZED_KEYS, and that is its one violation",
+				"DSTACK_AUTHORIZED_KEYS, a root_backdoor_env violation beside the leaked " +
+				"KMS's key_provider_id",
 			captured061(t, true),
 			"zerosignal",
 		},
 		{
 			"dstack_065_phala_kms_2026_11",
-			"the 0.6.1 shape on Phala's 2026-11 KMS, the second key provider id, which " +
-				"new CVMs are deployed against",
+			"the 0.6.1 shape on Phala's 2026-11 KMS, the one key provider id trusted",
 			`{"manifest_version":"3","runner":"docker-compose",` + composeField(release) +
 				`,"allowed_envs":["NODE_LLM_OPENAI_API_KEY"],"init_script":[],` +
-				`"key_provider":"kms","key_provider_id":"` + PhalaKMSKeyProviderIDs()[1] + `"}`,
+				`"key_provider":"kms","key_provider_id":"` + PhalaKMSKeyProviderIDs()[0] + `"}`,
 			"enforced",
 		},
 		{
@@ -1287,6 +1304,8 @@ func TestComposeVectors(t *testing.T) {
 					prev.SharedPolicy.AllowedRootBackdoorEnvs, v.SharedPolicy.AllowedRootBackdoorEnvs},
 				{"shared_policy.pre_launch_script_digests", "nothing else",
 					prev.SharedPolicy.PreLaunchScriptDigests, v.SharedPolicy.PreLaunchScriptDigests},
+				{"shared_policy.key_provider_ids", "ts/src/attest/compose.ts (phalaKMSKeyProviderIds)",
+					prev.SharedPolicy.KeyProviderIDs, v.SharedPolicy.KeyProviderIDs},
 			} {
 				if slices.Equal(f.was, f.now) {
 					continue

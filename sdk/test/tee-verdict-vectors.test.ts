@@ -74,6 +74,7 @@ interface VerdictCase {
             rtmr1: string
             rtmr2: string
         }[]
+        key_provider_ids?: string[]
     }
     allow_stub: boolean
     chain: string
@@ -115,7 +116,14 @@ const vectors = JSON.parse(
     readFileSync(new URL('../../testdata/tee_verdict_vectors.json', import.meta.url), 'utf8'),
 ) as VerdictVectors
 
+// The case's own KMS list, when it carries one, over the named rules. Absent
+// keeps the rules' list; present-and-empty must reach the verifier as empty.
 function composePolicy(p: VerdictCase['policy']): ComposePolicy {
+    const rules = composeRules(p)
+    return p.key_provider_ids === undefined ? rules : { ...rules, keyProviderIds: p.key_provider_ids }
+}
+
+function composeRules(p: VerdictCase['policy']): ComposePolicy {
     switch (p.compose_policy) {
         case 'none':
             return {}

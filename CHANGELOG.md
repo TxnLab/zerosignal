@@ -31,6 +31,42 @@ Kept above the version history rather than inside it because a heading here that
 generation would make "does this peer speak it?" unanswerable — nothing on the wire carries
 the answer.
 
+### 2026-11-30 — Phala's earlier KMS is no longer trusted
+
+Phala's earlier KMS, whose root key leaked, served the keys of every node on `dstack-0.5.x`
+and `dstack-0.6.1`. A node keyed by it is no longer TEE-routable, whatever its compose says.
+
+- `PhalaKMSKeyProviderIDs` ↔ `phalaKMSKeyProviderIds` drops the earlier KMS (`…8844eb42…`),
+  leaving the 2026-11 KMS (`…04e8e325…`). This reverses the 2026-11-20 entry's "the first key
+  stays". A document whose `key_provider_id` names it fails `compose_policy`;
+  `compose_vectors.json` pins both 0.6.1 captures as refused.
+- Both SDK verifiers check the replayed `key-provider` event, the measured record of the KMS
+  the guest took its keys from, against the policy's `key_provider_ids` (`VerifyKeyProvider`
+  ↔ `verifyKeyProvider`, after the `storage-encrypted` record; SPEC § 3e). An event naming
+  another KMS, an absent one, or a malformed payload refuses with `measurement_mismatch`
+  (`ErrKeyProviderUntrusted` ↔ `key_provider_untrusted`). A policy naming no KMS, the zero
+  `ComposePolicy` of the hash-pinned mode included, is judged against Phala's list, so it
+  refuses the leaked KMS too. The payload is bounded at 1 KiB. The `kms_*` cases of
+  `tee_verdict_vectors.json` pin the payload rules in both languages, except that an empty
+  id never matches an empty list entry, which each language's unit tests pin, since a
+  vector's policy carries no KMS list of its own. `boot_policy_rtmr0_on_another_row` pins
+  RTMR0 to the replayed image's own row.
+- `zs-proxy tee inspect` reads `go/zs/tee/testdata` through `go list`: the 0.5.9 copies
+  `ds_quote_hex.txt` and `ds_event_log.json` are gone from there, and
+  `dstack065_bundle.json` is added. A consumer reading the removed files breaks on this
+  version.
+- `TrustedDstackBootChains` ↔ `trustedDstackBootChains`, and so `TrustedDstackOSImages`,
+  drop `dstack-0.5.9`, `dstack-0.5.12` and `dstack-0.6.1`. A node on one of them is refused at
+  the boot chain. `dstack-0.6.4`, `dstack-0.6.5` and `dstack-nvidia-0.5.12` (unmeasured, so
+  still refused) remain.
+- `OSImagesWithoutSSHDaemon` is empty: its two entries were the dropped 0.5.x images. An
+  upstream's root-backdoor concession is withheld on every image until a 0.6 image is scanned.
+- The fixtures move to a production node's bundle on `dstack-0.6.5`
+  (`testdata/attest/dstack065_bundle.json`, also `go/zs/tee/testdata/` for consumers reading
+  it through the module). The verdict vectors measure the 0.5.9 probe compose into it where a
+  case needs a document that breaks the compose rules. The 0.5.9 capture stays for the
+  replay, quote-chain and collateral tests, which read no trust list.
+
 ### 2026-11-29 — `tinfoil/v3` upstreams, and the `upstream_attested` retention tier
 
 A node can appraise a Tinfoil router as its upstream, so payers need to recognize what it

@@ -102,6 +102,11 @@ export type AttestErrorCode =
      * verifyStorageEncrypted, not by the replay.
      */
     | 'storage_unencrypted'
+    /**
+     * The replay records no key-provider event, or one naming a KMS outside
+     * the trusted list. Raised by verifyKeyProvider, not by the replay.
+     */
+    | 'key_provider_untrusted'
     /** The quote was taken in a debug TD. Raised by verifyNotDebug. */
     | 'debug_td'
     /**

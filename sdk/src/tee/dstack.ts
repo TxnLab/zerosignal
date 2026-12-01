@@ -34,6 +34,7 @@ import {
     verifyAux,
     verifyBootChain,
     verifyEventLog,
+    verifyKeyProvider,
     verifyNotDebug,
     verifyStorageEncrypted,
 } from '@txnlab/zs-proto/attest'
@@ -85,7 +86,12 @@ export interface DstackVerifierOptions {
      * set; with it off, empty refuses everything (see the guard in verify).
      */
     trustedComposeHashes?: readonly string[]
-    /** The compose content rules. `{}` runs none and enforces no release match. */
+    /**
+     * The compose content rules. `{}` runs none and enforces no release match.
+     * Its keyProviderIds also judge the replay's key-provider event, where an
+     * absent or empty list means phalaKMSKeyProviderIds(), so `{}` still
+     * refuses a node keyed by a KMS whose root leaked.
+     */
     composePolicy: ComposePolicy
     /**
      * Verifies the quote against Intel's chain with collateral the verifier
@@ -302,6 +308,14 @@ export class DstackVerifier {
             verifyStorageEncrypted(recovered)
         } catch (err) {
             this.log.warn("attestation: the node's data disk is not encrypted", { ...opAttrs, err: String(err) })
+            return fail(FailureTag.MeasurementMismatch)
+        }
+        // The measured KMS, which a document's key_provider_id is not;
+        // unconditional, as in Go.
+        try {
+            verifyKeyProvider(recovered, this.composePolicy.keyProviderIds ?? [])
+        } catch (err) {
+            this.log.warn("attestation: the node's keys come from an untrusted KMS", { ...opAttrs, err: String(err) })
             return fail(FailureTag.MeasurementMismatch)
         }
 

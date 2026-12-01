@@ -28,7 +28,7 @@
 
 import { sha256 } from '@noble/hashes/sha2.js'
 
-import { EVENT_COMPOSE_HASH } from './dstack.js'
+import { AttestError, EVENT_COMPOSE_HASH, EVENT_KEY_PROVIDER } from './dstack.js'
 
 /**
  * Why an app-compose document could not be verified.
@@ -282,17 +282,20 @@ export function phalaPreLaunchDigests(): readonly string[] {
  * public key of its CA. Go's `PhalaKMSKeyProviderIDs`; the compose vectors
  * pin the two together.
  *
- * Read off a dstack-0.6.1 CVM's app_compose on dstack-pha-prod5 (2026-10-19),
- * and the same key is the `id` in key_provider_info of the 2026-08
- * dstack-0.5.9 capture. A Phala KMS not listed here refuses nodes deployed
- * against it with key_provider_id until it is added, the fail-closed direction.
+ * "Phala KMS 2026-11" (`phala kms list`, its ca_pubkey), named by a
+ * dstack-0.6.5 CVM's app_compose on dstack-pha1-prod5 (2026-11-20). A Phala
+ * KMS not listed here refuses nodes deployed against it with key_provider_id
+ * until it is added, the fail-closed direction.
  *
- * The second is "Phala KMS 2026-11" (`phala kms list`, its ca_pubkey), named
- * by a dstack-0.6.5 CVM's app_compose on dstack-pha1-prod5 (2026-11-20).
+ * Phala's earlier KMS (`…8844eb42…`, the key in the 0.5.9 and 0.6.1 captures)
+ * is not listed: its root leaked, so a guest taking its keys from it keeps no
+ * secret from whoever holds that root. The list judges a document's own
+ * key_provider_id (ComposePolicy.keyProviderIds) and the replay's key-provider
+ * event (verifyKeyProvider, which falls back to it when a policy names no
+ * KMS), so a node keyed by that KMS is refused whatever its document says.
  */
 export function phalaKMSKeyProviderIds(): readonly string[] {
     return [
-        '3059301306072a8648ce3d020106082a8648ce3d030107034200048844eb42ccdf8c52fd4f174f362fcb9bbd19c45fd48f1edec2d8f1ca23536ec1a74021b4cee610c074f8294d431b2b7fee2c39e5333fdaf0a4522d43fb159d9f',
         '3059301306072a8648ce3d020106082a8648ce3d03010703420004e8e325a477b0bf22800dc927a46c68638938d283fe73d1f9028eeac7028193f3470122193875f598b7addc503e534712ab437b4120776bbac32ddf8897f844ee',
     ]
 }
@@ -506,8 +509,13 @@ export interface ComposePolicy {
      * from a non-empty key_provider_id, so this names the KMS a measured
      * deployment can take its keys from. A document with none is accepted, as
      * every 0.5.x document is, so this binds only documents that carry the
-     * field and does not establish which KMS a node used. A non-empty id must
-     * be listed, and an empty list permits none.
+     * field. A non-empty id must be listed, and for this rule an empty list
+     * permits none.
+     *
+     * The SDK verifier also judges the replay's key-provider event, the KMS a
+     * node actually used, against this list (verifyKeyProvider). There an
+     * empty list means phalaKMSKeyProviderIds(), so emptying it to relax the
+     * document rule does not admit a KMS whose root leaked.
      */
     keyProviderIds?: readonly string[]
     /**
@@ -1488,6 +1496,60 @@ function isBlank(s: string): boolean {
 function normalizeHex(s: string): string {
     const t = trimAscii(s).toLowerCase()
     return t.startsWith('0x') ? t.slice(2) : t
+}
+
+/** Go's maxKeyProviderPayload: the decoded payload's bound, in bytes. */
+const MAX_KEY_PROVIDER_PAYLOAD = 1024
+
+/**
+ * verifyKeyProvider throws when the replayed key-provider event does not name
+ * one of `ids` as a KMS; an absent or empty `ids` means phalaKMSKeyProviderIds(). Mirrors
+ * Go's attest.VerifyKeyProvider, whose godoc carries why: the event is the
+ * measured record of the KMS a guest took its keys from, which a document's
+ * key_provider_id is not. An absent event refuses.
+ */
+export function verifyKeyProvider(measurements: Record<string, string>, ids?: readonly string[]): void {
+    const trusted = ids === undefined || ids.length === 0 ? phalaKMSKeyProviderIds() : ids
+    const refuse = (why: string): never => {
+        throw new AttestError('key_provider_untrusted', `attest: the replay's key provider is not a trusted KMS (${why})`)
+    }
+    if (!Object.hasOwn(measurements, EVENT_KEY_PROVIDER)) refuse('no key-provider event')
+    const raw = measurements[EVENT_KEY_PROVIDER] ?? ''
+    // The bound keeps a decoder's own limits out of the verdict: Go's
+    // encoding/json refuses nesting that JSON.parse accepts.
+    if (raw.length > 2 * MAX_KEY_PROVIDER_PAYLOAD) refuse(`payload is longer than ${MAX_KEY_PROVIDER_PAYLOAD} bytes`)
+    // Go's hex.DecodeString: hex digits only, even length, no 0x prefix.
+    if (raw.length % 2 !== 0 || !/^[0-9a-fA-F]*$/.test(raw)) refuse('payload is not hex')
+    const bytes = new Uint8Array(raw.length / 2)
+    for (let i = 0; i < bytes.length; i++) bytes[i] = Number.parseInt(raw.slice(i * 2, i * 2 + 2), 16)
+    let text = ''
+    try {
+        // ignoreBOM keeps a leading BOM in the text, so JSON.parse refuses it
+        // as Go's json.Unmarshal does; by default the decoder drops it.
+        text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
+    } catch {
+        refuse('payload is not UTF-8')
+    }
+    let fields: unknown
+    try {
+        fields = JSON.parse(text)
+    } catch {
+        refuse('payload is not a JSON object')
+    }
+    if (typeof fields !== 'object' || fields === null || Array.isArray(fields)) refuse('payload is not a JSON object')
+    const obj = fields as Record<string, unknown>
+    const read = (key: string): string => {
+        if (!Object.hasOwn(obj, key)) refuse(`payload has no ${JSON.stringify(key)}`)
+        const v = obj[key]
+        if (typeof v !== 'string') refuse(`payload ${JSON.stringify(key)} is not a string`)
+        return v as string
+    }
+    const name = read('name')
+    const id = read('id')
+    if (name !== 'kms') refuse(`key provider ${JSON.stringify(name)}, not a KMS`)
+    const want = normalizeHex(id)
+    if (want !== '' && trusted.some((t) => normalizeHex(t) === want)) return
+    refuse(`KMS ${JSON.stringify(id)}`)
 }
 
 /**

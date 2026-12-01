@@ -6,12 +6,14 @@
 package tee
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"slices"
 	"strings"
@@ -27,28 +29,152 @@ import (
 // nothing else. Driving the verifier with them is what makes these
 // tests statements about real evidence rather than about a mock that
 // agrees with the verifier by construction.
+// The capture is a production node's evidence bundle as it served it on
+// 2026-12-01: dstack-0.6.5 on tdx.small, keyed by Phala's 2026-11 KMS, under a
+// published zs-node release. The key, operator id and both measurements are
+// the ones its quote and log carry.
 const (
-	capturedKey         = "age1probeplaceholderrecipientvalue000000000000000000"
-	capturedOperatorID  = 42
-	capturedComposeHash = "6e6f3898b6c20ee50c12713a80453da2c992de95e857d64791b909037f157485"
-	capturedOSImage     = "bd369a8c2f9edb2b52dad48ac8e0b32dde5f1337c423a506b48d07403a7d8033"
+	capturedBundlePath  = "testdata/dstack065_bundle.json"
+	capturedKey         = "age12786xm4a7du76smh54ldfp3u6c9qul67zddff2skm9a7ulxc3cnq8sxsv6"
+	capturedOperatorID  = 1
+	capturedComposeHash = "2f9830d792253b000a9a9fd2270e047ec07c5dced7411f4872769f5244123c05"
+	capturedOSImage     = "4771a29e03e93f0e2d5e37174cd8bb1112942c9689deb36b16c5df9e183d8623"
 )
+
+// TestCapturedBundle_MatchesTheRepoCopy. The capture is kept twice: here,
+// inside the module, where zs-proxy's tests find it through `go list`, and in
+// the repo's testdata, which the TypeScript suites read. Outside this repo
+// (the module cache) only the first exists, so the comparison skips.
+func TestCapturedBundle_MatchesTheRepoCopy(t *testing.T) {
+	repo, err := os.ReadFile("../../../testdata/attest/dstack065_bundle.json")
+	if errors.Is(err, fs.ErrNotExist) {
+		t.Skip("not in the repo")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	mod, err := os.ReadFile(capturedBundlePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(repo, mod) {
+		t.Fatal("the two copies of the 0.6.5 capture differ; copy one over the other")
+	}
+}
+
+// probeComposeHash is the digest of the document in testdata/ds_info.json, a
+// 2026-08 probe CVM's compose that `phala deploy` gave an operator-held root
+// SSH key. probeFixture measures it into the capture, so the compose rules
+// are tested on a document that breaks them.
+const probeComposeHash = "6e6f3898b6c20ee50c12713a80453da2c992de95e857d64791b909037f157485"
+
+// leakedKMSKeyProvider is the key-provider payload of a guest keyed by Phala's
+// earlier KMS, whose root leaked: what the 0.5.9 capture's log records.
+const leakedKMSKeyProvider = `{"name":"kms","id":"3059301306072a8648ce3d020106082a8648ce3d030107034200048844eb42ccdf8c52fd4f174f362fcb9bbd19c45fd48f1edec2d8f1ca23536ec1a74021b4cee610c074f8294d431b2b7fee2c39e5333fdaf0a4522d43fb159d9f"}`
 
 func loadDstackVectors(t *testing.T) (quote []byte, eventLog string) {
 	t.Helper()
-	qhex, err := os.ReadFile("testdata/ds_quote_hex.txt")
+	raw, err := os.ReadFile(capturedBundlePath)
 	if err != nil {
-		t.Fatalf("read quote vector: %v", err)
+		t.Fatalf("read the captured bundle: %v", err)
 	}
-	quote, err = hex.DecodeString(strings.TrimSpace(string(qhex)))
+	var b inject.TEEEvidenceBundle
+	if err := json.Unmarshal(raw, &b); err != nil {
+		t.Fatalf("parse the captured bundle: %v", err)
+	}
+	quote, err = base64.StdEncoding.DecodeString(b.CPUReport)
 	if err != nil {
-		t.Fatalf("decode quote vector: %v", err)
+		t.Fatalf("decode the captured quote: %v", err)
 	}
-	log, err := os.ReadFile("testdata/ds_event_log.json")
+	return quote, b.EventLog
+}
+
+// capturedAppCompose is the document the capture published, which its log's
+// compose-hash measures. It is a published release, not this suite's fixture
+// release.
+func capturedAppCompose(t *testing.T) string {
+	t.Helper()
+	raw, err := os.ReadFile(capturedBundlePath)
 	if err != nil {
-		t.Fatalf("read event log vector: %v", err)
+		t.Fatalf("read the captured bundle: %v", err)
 	}
-	return quote, string(log)
+	var b inject.TEEEvidenceBundle
+	if err := json.Unmarshal(raw, &b); err != nil {
+		t.Fatalf("parse the captured bundle: %v", err)
+	}
+	if b.AppCompose == "" {
+		t.Fatal("the captured bundle carries no app_compose")
+	}
+	return b.AppCompose
+}
+
+// remeasure returns the capture's log edited by edit, and quote with the
+// edited log's replay written into RTMR3, so a test reaches the checks after
+// the replay instead of stopping at it. Only a stubbed chain lets the
+// edited quote through.
+func remeasure(t *testing.T, quote []byte, eventLog string, edit func([]map[string]json.RawMessage) []map[string]json.RawMessage) ([]byte, string) {
+	t.Helper()
+	var events []map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(eventLog), &events); err != nil {
+		t.Fatalf("parse event log: %v", err)
+	}
+	logBytes, err := json.Marshal(edit(events))
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := attest.ParseEventLog(string(logBytes))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rtmr3, _, err := attest.ReplayRTMR3(parsed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := slices.Clone(quote)
+	reg, ok := attest.QuoteRTMR(out, 3)
+	if !ok {
+		t.Fatal("the capture has no RTMR3")
+	}
+	copy(reg, rtmr3)
+	return out, string(logBytes)
+}
+
+// setEventPayload is a remeasure edit that sets every event named name to
+// payload, written as JSON. It fails the test when the log has no such event,
+// so an edit cannot silently measure the unedited log.
+func setEventPayload(t *testing.T, name, payload string) func([]map[string]json.RawMessage) []map[string]json.RawMessage {
+	return func(events []map[string]json.RawMessage) []map[string]json.RawMessage {
+		found := false
+		for _, e := range events {
+			var got string
+			if json.Unmarshal(e["event"], &got) == nil && got == name {
+				e["event_payload"], _ = json.Marshal(payload)
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("the capture's log has no %s event", name)
+		}
+		return events
+	}
+}
+
+// probeFixture is dstackFixture with the probe's compose measured in place of
+// the capture's and attached to the bundle: a node whose boot chain, KMS and
+// binding all pass, so the compose rules are what a refusal comes from.
+func probeFixture(t *testing.T) (*BundleVerifier, Node, inject.TEEEvidenceBundle) {
+	t.Helper()
+	v, op, bundle := dstackFixture(t)
+	quote, err := base64.StdEncoding.DecodeString(bundle.CPUReport)
+	if err != nil {
+		t.Fatal(err)
+	}
+	quote, bundle.EventLog = remeasure(t, quote, bundle.EventLog,
+		setEventPayload(t, attest.EventComposeHash, probeComposeHash))
+	bundle.CPUReport = base64.StdEncoding.EncodeToString(quote)
+	bundle.AppCompose = probeAppCompose(t)
+	v.TrustedComposeHashes = []string{probeComposeHash}
+	return v, op, bundle
 }
 
 // capturedNodeID is the fixture's chain-resolved node id. Deliberately
@@ -119,13 +245,11 @@ func dstackFixture(t *testing.T) (*BundleVerifier, Node, inject.TEEEvidenceBundl
 		NodeID:                   capturedNodeID,
 		EphemeralRecipientPubkey: capturedKey,
 	}
-	// The capture is a PRE-9.9 quote: its upper 32 bytes are the guest
-	// agent's zero padding, which 9.9 refuses. Splicing in the aux
-	// binding this operator/catalog pair produces is what makes the
-	// fixture a 9.9 node. The spliced quote is NOT signature-valid, which
-	// is harmless here only because dstackFixture stubs VerifyChain — see
-	// its godoc. A genuine 9.9 capture replaces this once a 9.9 node runs
-	// on real hardware.
+	// The capture's upper 32 bytes bind its own node id, catalog and
+	// posture. Splicing in the aux binding this fixture's catalog produces
+	// lets a test vary those inputs. The spliced quote is NOT
+	// signature-valid, which is harmless here only because dstackFixture
+	// stubs VerifyChain — see its godoc.
 	quote = withAuxBinding(t, quote, capturedNodeID, capturedModels(), fixturePosture(), nil)
 	bundle := inject.TEEEvidenceBundle{
 		Mode:           inject.TEEModeDstackTDX,

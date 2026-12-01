@@ -164,6 +164,15 @@ function policyFor(name: string): ComposePolicy {
 }
 
 describe('compose golden vectors — the shared policy', () => {
+    // Named rather than left to the vectors: re-adding the key to both lists
+    // and regenerating would otherwise pin it as trusted in both languages.
+    it("never trusts Phala's leaked KMS root", () => {
+        const leaked =
+            '3059301306072a8648ce3d020106082a8648ce3d030107034200048844eb42ccdf8c52fd4f174f362fcb9bbd19c45fd48f1edec2d8f1ca23536ec1a74021b4cee610c074f8294d431b2b7fee2c39e5333fdaf0a4522d43fb159d9f'
+        const ids = phalaKMSKeyProviderIds().map((id) => id.toLowerCase().replace(/^0x/, ''))
+        expect(ids).not.toContain(leaked)
+    })
+
     // Pinned against GO's values, not against a hand-typed list. The previous
     // version of this assertion in attest-compose.test.ts typed the four env
     // names out here, so deleting one from the Go slice — a widening of the

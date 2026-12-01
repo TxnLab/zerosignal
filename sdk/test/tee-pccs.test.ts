@@ -24,7 +24,9 @@ import {
     auxBinding,
     hApp,
     hPosture,
+    parseEventLog,
     reportData,
+    runtimeMeasurements,
     trustedComposeSkeletons,
     trustedDstackOSImages,
     trustedNodeImages,
@@ -111,11 +113,15 @@ function platformVerify(onPlatform: () => string) {
 }
 
 const testdata = (p: string) => new URL(`../../testdata/${p}`, import.meta.url)
-const quote = Uint8Array.from(Buffer.from(readFileSync(testdata('attest/ds_quote_hex.txt'), 'utf8').trim(), 'hex'))
-const eventLog = readFileSync(testdata('attest/ds_event_log.json'), 'utf8')
-const measured = (JSON.parse(readFileSync(testdata('attest_vectors.json'), 'utf8')) as {
-    measurements: Record<string, string>
-}).measurements
+// A production node's evidence bundle as served: dstack-0.6.5 on Phala's
+// current KMS.
+const capture = JSON.parse(readFileSync(testdata('attest/dstack065_bundle.json'), 'utf8')) as {
+    cpu_report: string
+    event_log: string
+}
+const quote = Uint8Array.from(Buffer.from(capture.cpu_report, 'base64'))
+const eventLog = capture.event_log
+const measured = runtimeMeasurements(parseEventLog(eventLog))
 const OS_IMAGE = measured['os-image-hash']!
 const COMPOSE_HASH = measured['compose-hash']!
 
@@ -988,9 +994,9 @@ describe('defaultComposePolicy', () => {
 })
 
 describe('defaultVerifier', () => {
-    // The capture's OS image is a production one and it publishes no compose,
-    // so under the shipped policy a verification that gets past the chain
-    // stops at the release match. That stop is the proof the chain passed.
+    // The capture's OS image is a production one and bundleAt publishes no
+    // compose, so under the shipped policy a verification that gets past the
+    // chain stops at the release match. That stop is the proof the chain passed.
     it('passes the chain step through the real verifier and stops at the release match', async () => {
         expect(trustedDstackOSImages()).toContain(OS_IMAGE)
         const { getCollateral, verify } = mockLib(async () => ({ from: 'pccs' }))

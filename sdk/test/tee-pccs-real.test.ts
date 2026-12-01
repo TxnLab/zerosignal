@@ -48,8 +48,7 @@ const at = (ms: number) => () => ms
  * The recording in the shape getCollateral returns: DER and signatures as byte
  * arrays, and the asking quote's own chain attached.
  */
-function fetched(q: Uint8Array): Record<string, unknown> {
-    const c = recorded.collateral
+function fetched(q: Uint8Array, c: TEECollateral = recorded.collateral): Record<string, unknown> {
     const bytes = (hex: string) => Array.from(Buffer.from(hex, 'hex'))
     const v = new DataView(q.buffer, q.byteOffset, q.byteLength)
     const inner = 770 + 384 + 64 + 2 + v.getUint16(770 + 384 + 64, true)
@@ -138,29 +137,63 @@ describe('the real library on the real capture', () => {
         await expect(v(quote)).rejects.toBeInstanceOf(StaleCollateralRejectedError)
     })
 
-    it('carries defaultVerifier through the chain step to the release match', async () => {
-        // The unpatched capture binds a key we do not hold, but the chain and
-        // the measurement checks come first: the shipped policy stops it at
-        // the missing compose, after the real chain step passed.
+    it('refuses the 0.5.9 capture after the real chain step passed: its image is no longer trusted', async () => {
+        // The image's nodes took their keys from the KMS whose root leaked.
+        // The shipped image list refuses it, so the compose step never runs.
         fetcher.getCollateral = async (_url, q) => fetched(q)
-        const v = await defaultVerifier({ now: at(AT) }).verify(ADVERTISED, captureBundle(), CAPTURE_NODE)
+        const warns: string[] = []
+        const log = { debug() {}, info() {}, warn: (msg: string) => void warns.push(msg), error() {} }
+        const v = await defaultVerifier({ now: at(AT), log }).verify(ADVERTISED, captureBundle(), CAPTURE_NODE)
         expect(v.detail?.tcbStatus).toBe('UpToDate')
         expect(v.failureTag).toBe('measurement_mismatch')
-        expect(v.detail?.composeViolations).toEqual(['missing_app_compose'])
+        expect(warns).toContain('attestation: OS image hash is not in the trusted set')
+        expect(v.detail?.composeViolations).toBeUndefined()
+    })
+})
+
+// A production node's evidence bundle as served, unmodified: dstack-0.6.5 on
+// Phala's current KMS, with the collateral the node carried. Nothing is
+// patched, so it verifies only as the node it is.
+describe('the real library on a production bundle', () => {
+    const served = JSON.parse(readFileSync(testdata('attest/dstack065_bundle.json'), 'utf8')) as TEEEvidenceBundle & {
+        collateral: TEECollateral
+    }
+    const servedQuote = Uint8Array.from(Buffer.from(served.cpu_report, 'base64'))
+    const servedNode = { operatorId: BigInt(served.operator_id), nodeId: 3n, ephemeralRecipientPubkey: served.node_pubkey }
+    // Inside the bundle's freshness window and its collateral's validity.
+    const SERVED_AT = Date.parse(served.generated_at) + 5 * 60_000
+
+    it('passes defaultVerifier on fetched collateral, as a release match', async () => {
+        fetcher.getCollateral = async (_url, q) => fetched(q, served.collateral)
+        const v = await defaultVerifier({ now: at(SERVED_AT) }).verify(ADVERTISED, served, servedNode)
+        expect(v.pass, v.failureTag).toBe(true)
+        expect(v.detail?.tcbStatus).toBe('UpToDate')
+        expect(v.detail?.measurementChecks).toEqual({ osImage: true, composeRelease: true, composeHash: false })
     })
 
-    it("falls back to Intel's recorded set when the PCCS is unreachable", async () => {
-        // Intel's root CA CRL is reissued about yearly, so the recording's is
-        // usually months old at verify_at. The carried gate once held it to the
-        // 14-day floor, and so refused every honest carried set.
+    it('passes defaultVerifier on its carried collateral when the PCCS is unreachable', async () => {
+        // Intel's root CA CRL is reissued about yearly, so a carried set's is
+        // usually months old. The carried gate once held it to the 14-day
+        // floor, and so refused every honest carried set.
         fetcher.getCollateral = async () => Promise.reject(new TypeError('fetch failed'))
-        const v = await defaultVerifier({ now: at(AT) }).verify(
-            ADVERTISED,
-            { ...captureBundle(), collateral: recorded.collateral },
-            CAPTURE_NODE,
-        )
+        const v = await defaultVerifier({ now: at(SERVED_AT) }).verify(ADVERTISED, served, servedNode)
+        expect(v.pass, v.failureTag).toBe(true)
         expect(v.detail?.tcbStatus).toBe('UpToDate')
-        expect(v.failureTag).toBe('measurement_mismatch')
+    })
+
+    it('binds the served quote to its own node and no other', async () => {
+        fetcher.getCollateral = async (_url, q) => fetched(q, served.collateral)
+        const sibling = await defaultVerifier({ now: at(SERVED_AT) }).verify(ADVERTISED, served, {
+            ...servedNode,
+            nodeId: servedNode.nodeId + 1n,
+        })
+        expect(sibling.failureTag).toBe('aux_binding_mismatch')
+    })
+
+    it('verifies the served quote against its carried collateral directly', async () => {
+        expect(await carriedChainVerifier({ now: at(SERVED_AT) })(servedQuote, served.collateral)).toStrictEqual(
+            UP_TO_DATE,
+        )
     })
 })
 
@@ -168,6 +201,7 @@ const CAPTURE_PUBKEY = 'age1ysu8p4akgwu3rj8h5hcqntxmmhum9rxuy5mz9xsxgkju5q42sd4s
 const ADVERTISED = { mode: TEE_MODE_DSTACK_TDX, evidence_url: '/v1/zs/attestation' }
 const CAPTURE_NODE = { operatorId: 42n, nodeId: 1n, ephemeralRecipientPubkey: CAPTURE_PUBKEY }
 
+/** The 0.5.9 capture, which binds a key we do not hold. */
 function captureBundle(): TEEEvidenceBundle {
     const pubkey = CAPTURE_PUBKEY
     return {

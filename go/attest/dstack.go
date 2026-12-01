@@ -32,6 +32,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 )
 
 // DstackRuntimeEventType is the event type dstack stamps on the
@@ -282,6 +283,91 @@ func VerifyStorageEncrypted(measurements map[string]string) error {
 		return nil
 	}
 	return fmt.Errorf("%w (storage-encrypted payload %q)", ErrStorageUnencrypted, v)
+}
+
+// ErrKeyProviderUntrusted means the replay records no key-provider event, or
+// one naming a KMS outside the trusted list.
+var ErrKeyProviderUntrusted = errors.New("attest: the replay's key provider is not a trusted KMS")
+
+// maxKeyProviderPayload bounds the decoded key-provider payload; dstack writes
+// about 200 bytes (204 in the 0.6.5 capture). Without it a decoder's own
+// limits would decide the verdict: encoding/json refuses nesting that
+// JSON.parse accepts.
+const maxKeyProviderPayload = 1024
+
+// VerifyKeyProvider refuses replayed measurements whose key-provider event
+// does not name one of ids as a KMS. A nil or empty ids means
+// PhalaKMSKeyProviderIDs, so a caller with no compose policy still refuses a
+// KMS whose root leaked.
+//
+// THE MEASURED RECORD, not the document's. A compose's key_provider_id is
+// checked by VerifyAppCompose, but a 0.5.x document never carries one and a
+// 0.6 document may omit it, while the guest extends the KMS it actually took
+// its keys from into RTMR3 on every boot. A node on a KMS whose root leaked
+// keeps no secret from whoever holds that root, so it is refused here
+// whatever its document says.
+//
+// An absent event refuses: by this point the log has replayed to RTMR3, so
+// the guest never wrote one, and every trusted image does (the 0.6.5 capture
+// does). The payload is read strictly, exact field names and string values
+// only, because the TypeScript twin reads it with JSON.parse and a
+// case-folding decoder would accept a payload the other side refuses.
+func VerifyKeyProvider(measurements map[string]string, ids []string) error {
+	if len(ids) == 0 {
+		ids = PhalaKMSKeyProviderIDs()
+	}
+	raw, ok := measurements[EventKeyProvider]
+	if !ok {
+		return fmt.Errorf("%w (no key-provider event)", ErrKeyProviderUntrusted)
+	}
+	name, id, err := decodeKeyProvider(raw)
+	if err != nil {
+		return fmt.Errorf("%w (%v)", ErrKeyProviderUntrusted, err)
+	}
+	if name != "kms" {
+		return fmt.Errorf("%w (key provider %q, not a KMS)", ErrKeyProviderUntrusted, name)
+	}
+	if want := normalizeHex(id); want != "" {
+		for _, t := range ids {
+			if normalizeHex(t) == want {
+				return nil
+			}
+		}
+	}
+	return fmt.Errorf("%w (KMS %q)", ErrKeyProviderUntrusted, id)
+}
+
+// decodeKeyProvider reads the key-provider payload, the hex of a JSON object
+// {"name": ..., "id": ...}.
+func decodeKeyProvider(raw string) (name, id string, err error) {
+	if len(raw) > 2*maxKeyProviderPayload {
+		return "", "", fmt.Errorf("payload is longer than %d bytes", maxKeyProviderPayload)
+	}
+	payload, err := hex.DecodeString(raw)
+	if err != nil {
+		return "", "", errors.New("payload is not hex")
+	}
+	if !utf8.Valid(payload) {
+		return "", "", errors.New("payload is not UTF-8")
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &fields); err != nil || fields == nil {
+		return "", "", errors.New("payload is not a JSON object")
+	}
+	for _, f := range []struct {
+		key string
+		dst *string
+	}{{"name", &name}, {"id", &id}} {
+		key, dst := f.key, f.dst
+		v, ok := fields[key]
+		if !ok {
+			return "", "", fmt.Errorf("payload has no %q", key)
+		}
+		if err := json.Unmarshal(v, dst); err != nil || !strings.HasPrefix(strings.TrimSpace(string(v)), `"`) {
+			return "", "", fmt.Errorf("payload %q is not a string", key)
+		}
+	}
+	return name, id, nil
 }
 
 // ---------------------------------------------------------------------------
