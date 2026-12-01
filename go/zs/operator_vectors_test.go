@@ -382,6 +382,7 @@ type probeVerdictVector struct {
 	AttestedModelIDs  []string                 `json:"attested_model_ids"`
 	MeasurementChecks *measurementChecksVector `json:"measurement_checks"`
 	UpstreamCarveOuts []string                 `json:"upstream_carve_outs,omitempty"`
+	UpstreamAppraised bool                     `json:"upstream_appraised,omitempty"`
 }
 
 type measurementChecksVector struct {
@@ -402,6 +403,7 @@ type teeStatusVector struct {
 	ComposeReleaseChecked bool     `json:"composeReleaseChecked"`
 	AttestedModelIDs      []string `json:"attestedModelIds"`
 	UpstreamCarveOuts     []string `json:"upstreamCarveOuts,omitempty"`
+	UpstreamAppraised     bool     `json:"upstreamAppraised,omitempty"`
 }
 
 type teeNodeVector struct {
@@ -503,6 +505,10 @@ func probeAttestationScenarios() []probeAttestationScenario {
 	})
 	add("a passing verdict's upstream carve-outs are copied", func(sc *probeAttestationScenario) {
 		sc.Verdict.UpstreamCarveOuts = []string{"root_backdoor_env:DSTACK_ROOT_PUBLIC_KEY"}
+		sc.Verdict.UpstreamAppraised = true
+	})
+	add("a passing verdict's upstream appraisal is copied", func(sc *probeAttestationScenario) {
+		sc.Verdict.UpstreamAppraised = true
 	})
 	add("a signed empty catalog stays an empty list", func(sc *probeAttestationScenario) { sc.Verdict.AttestedModelIDs = []string{} })
 	add("a failing verdict keeps its tag and evidence time", func(sc *probeAttestationScenario) {
@@ -582,6 +588,7 @@ func runProbeAttestationScenario(t *testing.T, sc *probeAttestationScenario) {
 		v := tee.Verdict{
 			Pass: sc.Verdict.Pass, FailureTag: sc.Verdict.FailureTag, VerifierID: sc.Verdict.VerifierID,
 			AttestedModelIDs: sc.Verdict.AttestedModelIDs, UpstreamCarveOuts: sc.Verdict.UpstreamCarveOuts,
+			UpstreamAppraised: sc.Verdict.UpstreamAppraised,
 		}
 		if c := sc.Verdict.MeasurementChecks; c != nil {
 			v.MeasurementChecks = &tee.MeasurementChecks{OSImage: c.OSImage, ComposeRelease: c.ComposeRelease, ComposeHash: c.ComposeHash}
@@ -609,6 +616,7 @@ func runProbeAttestationScenario(t *testing.T, sc *probeAttestationScenario) {
 			OSImageChecked: op.TEE.OSImageChecked, ComposeReleaseChecked: op.TEE.ComposeReleaseChecked,
 			AttestedModelIDs:  op.TEE.AttestedModelIDs,
 			UpstreamCarveOuts: op.TEE.UpstreamCarveOuts,
+			UpstreamAppraised: op.TEE.UpstreamAppraised,
 		}
 	}
 	sc.Attested = op.IsTEEAttested()

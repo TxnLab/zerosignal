@@ -15,27 +15,25 @@ import (
 	"testing"
 
 	"github.com/TxnLab/zerosignal/go/attest"
-	"github.com/TxnLab/zerosignal/go/inject"
 )
 
-// capturedAppCompose recovers the app-compose document from the same live
-// Phala CVM the quote and event log came from.
+// probeAppCompose recovers the app-compose document a 2026-08 Phala probe CVM
+// published, with the root SSH key `phala deploy` gave it.
 //
-// ONE CVM, three files. Splitting the document across captures would let the
-// hash gate pass while the two halves described different machines — which is
-// precisely the substitution the gate exists to catch, so a fixture that
-// allowed it would make every test here vacuous.
+// probeFixture measures it into the 0.6.5 capture's quote, so the hash gate
+// binds it as the measured document. The probe's own quote and log are not
+// used: its image, dstack-0.5.9, is no longer trusted, and a node on it is
+// refused at the boot chain before any compose rule runs.
 //
 // THE FILE IS 56 KB AND ONLY tcb_info.app_compose IS READ, which looks like
 // waste and is deliberate. It is the guest agent's /Info response VERBATIM:
-// an 18 KB app_cert, a tcb_info.event_log duplicating ds_event_log.json, and
-// the measurement fields, none of which any test here touches. Trimming to the
-// used field would turn a real capture into an edited artifact, and the
-// property every test in this file rests on — that these bytes came off one
-// machine, unmodified — is exactly the one an edit makes unverifiable. It is
-// also why proxy/ keeps its own copy rather than reading proto/testdata: an
+// an 18 KB app_cert, a tcb_info.event_log, and the measurement fields, none
+// of which any test here touches. Trimming to the used field would turn a
+// real capture into an edited artifact, and that the document came off a
+// machine unmodified is exactly what an edit makes unverifiable. It is also
+// why proxy/ keeps its own copy rather than reading proto/testdata: an
 // out-of-workspace CI build clones this repo alone.
-func capturedAppCompose(t *testing.T) string {
+func probeAppCompose(t *testing.T) string {
 	t.Helper()
 	raw, err := os.ReadFile("testdata/ds_info.json")
 	if err != nil {
@@ -62,18 +60,20 @@ func capturedAppCompose(t *testing.T) string {
 // TestDstackVerifier_RefusesABackdooredCompose is the point of wiring the
 // content rules in at all.
 //
-// The captured CVM's compose hash IS in the trusted list — this fixture is
-// the one the rest of the suite treats as healthy — and it installs an
-// operator-held root SSH key anyway (`phala deploy` appended the deploying
-// machine's public key as DSTACK_AUTHORIZED_KEYS without a prompt). A hash
-// allowlist cannot see that; only reading the document can.
+// The probe's compose hash IS in the trusted list and every earlier check
+// passes, and it installs an operator-held root SSH key anyway (`phala
+// deploy` appended the deploying machine's public key as
+// DSTACK_AUTHORIZED_KEYS without a prompt). A hash allowlist cannot see that;
+// only reading the document can.
 //
 // So this asserts the thing the whole phase is for: a node can be
-// hand-blessed and still refused on what it actually runs.
+// hand-blessed and still refused on what it actually runs. The log names the
+// rule, so a refusal at an earlier gate cannot stand in for it.
 func TestDstackVerifier_RefusesABackdooredCompose(t *testing.T) {
-	v, op, bundle := dstackFixture(t)
+	v, op, bundle := probeFixture(t)
 	v.ComposePolicy = attest.ZeroSignalComposePolicy()
-	bundle.AppCompose = capturedAppCompose(t)
+	var logs bytes.Buffer
+	v.Log = slog.New(slog.NewTextHandler(&logs, nil))
 
 	verdict := v.Verify(context.Background(), dstackAdvertisement(), bundle, op)
 	if verdict.Pass {
@@ -82,6 +82,9 @@ func TestDstackVerifier_RefusesABackdooredCompose(t *testing.T) {
 	}
 	if verdict.FailureTag != FailureMeasurementMismatch {
 		t.Errorf("FailureTag = %q, want %q", verdict.FailureTag, FailureMeasurementMismatch)
+	}
+	if !strings.Contains(logs.String(), string(attest.ViolationRootBackdoorEnv)) {
+		t.Errorf("refused, but not on the root back door:\n%s", logs.String())
 	}
 }
 
@@ -213,12 +216,7 @@ func TestDstackVerifier_ComposeHashPinNarrowsButDoesNotSubstitute(t *testing.T) 
 	// refused by the absent-preimage branch above and passes no matter what
 	// the pin does — measured: all of them were green with the pin change
 	// reverted until the document was attached.
-	withDoc := func(t *testing.T) (*BundleVerifier, Node, inject.TEEEvidenceBundle) {
-		t.Helper()
-		v, op, bundle := dstackFixture(t)
-		bundle.AppCompose = capturedAppCompose(t)
-		return v, op, bundle
-	}
+	withDoc := probeFixture
 
 	t.Run("empty pin is skipped under the release match", func(t *testing.T) {
 		v, op, bundle := withDoc(t)
@@ -295,7 +293,7 @@ func TestDstackVerifier_ComposeHashPinNarrowsButDoesNotSubstitute(t *testing.T) 
 		// contributes no refusal of its own. The release match must still
 		// run and still refuse — a pin that substituted would leave nothing
 		// complaining about the skeleton at all.
-		v.TrustedComposeHashes = []string{capturedComposeHash}
+		v.TrustedComposeHashes = []string{probeComposeHash}
 		v.ComposePolicy = enforcing()
 		logs := &bytes.Buffer{}
 		v.Log = slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelWarn}))
@@ -333,8 +331,8 @@ func TestDstackVerifier_ComposeHashPinNarrowsButDoesNotSubstitute(t *testing.T) 
 // an unthreaded one produce identical Verdicts and differ only in which
 // violations the warning names.
 func TestDstackVerifier_PolicyIsActuallyThreadedThrough(t *testing.T) {
-	doc := capturedAppCompose(t)
-	measured := map[string]string{attest.EventComposeHash: capturedComposeHash}
+	doc := probeAppCompose(t)
+	measured := map[string]string{attest.EventComposeHash: probeComposeHash}
 
 	// Precondition: with the shared policy the capture must fail on the
 	// env allowlist specifically, not only on the back door. If it stops
@@ -355,10 +353,9 @@ func TestDstackVerifier_PolicyIsActuallyThreadedThrough(t *testing.T) {
 	}
 
 	var logs bytes.Buffer
-	v, op, bundle := dstackFixture(t)
+	v, op, bundle := probeFixture(t)
 	v.Log = slog.New(slog.NewTextHandler(&logs, nil))
 	v.ComposePolicy = attest.ZeroSignalComposePolicy()
-	bundle.AppCompose = doc
 
 	if verdict := v.Verify(context.Background(), dstackAdvertisement(), bundle, op); verdict.Pass {
 		t.Fatal("the captured compose verified clean")
@@ -403,16 +400,16 @@ func TestDstackVerifier_ComposePolicyIsTheSharedOne(t *testing.T) {
 // RefusesABackdooredCompose would still pass — for the wrong reason, on the
 // hash gate rather than on the backdoor rule it is named for.
 func TestCapturedCompose_IsTheMeasuredOne(t *testing.T) {
-	doc := capturedAppCompose(t)
+	doc := probeAppCompose(t)
 	if err := attest.VerifyComposeHash(doc,
-		map[string]string{attest.EventComposeHash: capturedComposeHash}); err != nil {
+		map[string]string{attest.EventComposeHash: probeComposeHash}); err != nil {
 		t.Fatalf("the captured document does not hash to the captured measurement: %v", err)
 	}
 
 	// And it really does carry the back door, or the refusal test is
 	// asserting against a clean document.
 	_, err := attest.VerifyAppCompose(doc,
-		map[string]string{attest.EventComposeHash: capturedComposeHash},
+		map[string]string{attest.EventComposeHash: probeComposeHash},
 		attest.ZeroSignalComposePolicy())
 	if err == nil || !strings.Contains(err.Error(), "root_backdoor_env") {
 		t.Fatalf("the capture no longer carries the root back door: %v", err)

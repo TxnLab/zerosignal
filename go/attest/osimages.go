@@ -143,20 +143,14 @@ func TrustedDstackOSImages() []string {
 // IMAGE, not the upstream's own containers; see ComposePolicy
 // .RootBackdoorSafeOSImages for that half.
 //
-// dstack-0.5.9: rootfs 2310 inodes, initramfs 637 entries.
-// dstack-0.5.12: rootfs 2850 inodes, initramfs 637 entries; the login-relevant
-// set is identical to 0.5.9's.
-//
-// dstack-nvidia-0.5.12 AND THE 0.6 LINE (0.6.1, 0.6.4, 0.6.5) ARE NOT HERE, and
-// their absence is a fact rather than an oversight: they are trusted, but their
-// rootfs has not been enumerated. The nvidia rootfs is a different, larger
-// image, and the 0.6 images are a different build (Debian/mkosi), so none
-// inherits a scan, and no 0.6 release inherits another's. An upstream on any of
-// them gets the STRICT root-backdoor rule. Add an image once its scan is run,
-// not before.
+// THE LIST IS EMPTY. The two images scanned, dstack-0.5.9 and 0.5.12, are no
+// longer trusted (TrustedDstackBootChains), and this list must stay a subset
+// of that one. dstack-nvidia-0.5.12 and the 0.6 line (0.6.4, 0.6.5) are
+// trusted, but their rootfs has not been enumerated. The nvidia rootfs is a
+// different, larger image, and the 0.6 images are a different build
+// (Debian/mkosi), so none inherits a scan, and no 0.6 release inherits
+// another's. An upstream on any of them gets the STRICT root-backdoor rule.
+// Add an image once its scan is run, not before.
 func OSImagesWithoutSSHDaemon() []string {
-	return []string{
-		"bd369a8c2f9edb2b52dad48ac8e0b32dde5f1337c423a506b48d07403a7d8033", // dstack-0.5.9
-		"8db40cb23008d6213668b5816702d100b37b859a8a5bfd18d938ae3a1b3715bd", // dstack-0.5.12
-	}
+	return []string{}
 }

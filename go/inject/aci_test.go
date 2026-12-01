@@ -161,6 +161,10 @@ func TestUpstreamAttestation_WireShape(t *testing.T) {
 			"that does not recognize it must treat the block as unverifiable",
 			inject.UpstreamProtocolACI1)
 	}
+	if inject.UpstreamProtocolTinfoilV3 != "tinfoil/v3" {
+		t.Errorf("UpstreamProtocolTinfoilV3 = %q — SPEC § 3e names the value",
+			inject.UpstreamProtocolTinfoilV3)
+	}
 
 	full := inject.UpstreamAttestation{
 		Protocol:       inject.UpstreamProtocolACI1,

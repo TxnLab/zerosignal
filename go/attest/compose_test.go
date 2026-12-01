@@ -181,8 +181,14 @@ func sealedOn(doc, osImage string) map[string]string {
 	return m
 }
 
-// safeImage is an image the scan cleared — see attest.OSImagesWithoutSSHDaemon.
-func safeImage() string { return OSImagesWithoutSSHDaemon()[0] }
+// safeImage stands for an image the scan cleared. OSImagesWithoutSSHDaemon is
+// empty while no trusted image has been scanned, and the gate under test
+// reads only the list its policy names, never the trusted one, so a
+// synthetic digest exercises it as a scanned image would.
+func safeImage() string { return strings.Repeat("5a", 32) }
+
+// scannedImages is the safe-image list for a policy that concedes on safeImage.
+func scannedImages() []string { return []string{safeImage()} }
 
 // unscannedTrustedImage is an image TrustedDstackOSImages names and the scan
 // has not cleared. Derived rather than written out because the gate under test
@@ -302,7 +308,7 @@ func TestVerifyUpstreamAppCompose_ReportsTheExemptionOnSuccess(t *testing.T) {
 	doc := loadAppCompose(t)
 	p := ComposePolicy{
 		AllowedRootBackdoorEnvs:  []string{"DSTACK_AUTHORIZED_KEYS"},
-		RootBackdoorSafeOSImages: OSImagesWithoutSSHDaemon(),
+		RootBackdoorSafeOSImages: scannedImages(),
 		// The capture's own boot hook, so the only rule that can fire
 		// here is the one under test. An empty digest list permits only
 		// an EMPTY script — the strictest setting, not the absent one.
@@ -349,7 +355,7 @@ func TestExemption_WireTagUsesTheCanonicalName(t *testing.T) {
 	doc := `{"manifest_version":2,"runner":"docker-compose",` +
 		`"docker_compose_file":"services: {}",` +
 		`"allowed_envs":[" dstack_root_password "]}`
-	p := ComposePolicy{AllowedRootBackdoorEnvs: []string{"DSTACK_ROOT_PASSWORD"}, RootBackdoorSafeOSImages: OSImagesWithoutSSHDaemon()}
+	p := ComposePolicy{AllowedRootBackdoorEnvs: []string{"DSTACK_ROOT_PASSWORD"}, RootBackdoorSafeOSImages: scannedImages()}
 
 	_, ex, err := VerifyUpstreamAppCompose(doc, sealedOn(doc, safeImage()), p)
 	if err != nil {
@@ -377,7 +383,7 @@ func TestExemption_TheEXEMPTINGNameIsFoldedToo(t *testing.T) {
 		`"docker_compose_file":"services: {}",` +
 		`"allowed_envs":["DSTACK_ROOT_PASSWORD"]}`
 	// Sloppy in the POLICY this time; the document is canonical.
-	p := ComposePolicy{AllowedRootBackdoorEnvs: []string{" dstack_root_password "}, RootBackdoorSafeOSImages: OSImagesWithoutSSHDaemon()}
+	p := ComposePolicy{AllowedRootBackdoorEnvs: []string{" dstack_root_password "}, RootBackdoorSafeOSImages: scannedImages()}
 
 	_, ex, err := VerifyUpstreamAppCompose(doc, sealedOn(doc, safeImage()), p)
 	if err != nil {
@@ -402,7 +408,7 @@ func TestVerifyUpstreamAppCompose_StillRefusesAnUnexemptedBackdoor(t *testing.T)
 	// reason that has nothing to do with what it asserts.
 	p := ComposePolicy{
 		AllowedRootBackdoorEnvs:  []string{"DSTACK_AUTHORIZED_KEYS"},
-		RootBackdoorSafeOSImages: OSImagesWithoutSSHDaemon(),
+		RootBackdoorSafeOSImages: scannedImages(),
 	}
 
 	_, ex, err := VerifyUpstreamAppCompose(doc, sealedOn(doc, safeImage()), p)
@@ -433,7 +439,7 @@ func TestVerifyUpstreamAppCompose_AConcessionAndAFailureCoexist(t *testing.T) {
 		`"docker_compose_file":"services: {}",` +
 		`"allowed_envs":["DSTACK_AUTHORIZED_KEYS","DSTACK_ROOT_PASSWORD"]}`
 	// Exempts one of the two present backdoors.
-	p := ComposePolicy{AllowedRootBackdoorEnvs: []string{"DSTACK_AUTHORIZED_KEYS"}, RootBackdoorSafeOSImages: OSImagesWithoutSSHDaemon()}
+	p := ComposePolicy{AllowedRootBackdoorEnvs: []string{"DSTACK_AUTHORIZED_KEYS"}, RootBackdoorSafeOSImages: scannedImages()}
 
 	_, ex, err := VerifyUpstreamAppCompose(doc, sealedOn(doc, safeImage()), p)
 	var pe *ComposePolicyError
@@ -462,7 +468,7 @@ func TestExemption_OnlyForNamesThatAreActuallyBackdoors(t *testing.T) {
 	// non-backdoor name earns nothing even when every precondition is met.
 	p := ComposePolicy{
 		AllowedRootBackdoorEnvs:  []string{"HF_TOKEN"},
-		RootBackdoorSafeOSImages: OSImagesWithoutSSHDaemon(),
+		RootBackdoorSafeOSImages: scannedImages(),
 	}
 
 	_, ex, err := VerifyUpstreamAppCompose(doc, sealedOn(doc, safeImage()), p)
@@ -524,22 +530,31 @@ func TestACIUpstreamPolicy_IsNotTheNodePolicy(t *testing.T) {
 func TestACIUpstreamPolicy_AppraisesAThirdPartyDocument(t *testing.T) {
 	// A third party's env names are theirs. HF_TOKEN is not on any list of
 	// ours, and no ZeroSignal policy would admit it.
-	doc := `{"manifest_version":2,"runner":"docker-compose",` +
+	const head = `{"manifest_version":2,"runner":"docker-compose",` +
 		`"docker_compose_file":"services: {}",` +
 		`"features":["kms","tproxy-net"],` +
-		`"kms_enabled":true,"local_key_provider_enabled":false,` +
-		`"allowed_envs":["HF_TOKEN","DSTACK_AUTHORIZED_KEYS"]}`
+		`"kms_enabled":true,"local_key_provider_enabled":false,`
+	doc := head + `"allowed_envs":["HF_TOKEN"]}`
 
-	_, ex, err := VerifyUpstreamAppCompose(doc, sealedOn(doc, safeImage()),
-		ACIUpstreamComposePolicy([]string{"DSTACK_AUTHORIZED_KEYS"}))
+	_, ex, err := VerifyUpstreamAppCompose(doc, sealedOn(doc, safeImage()), ACIUpstreamComposePolicy(nil))
 	if err != nil {
 		t.Fatalf("the upstream policy refused an ordinary third-party document: %v\n"+
 			"An env allowlist or a key-custody toggle inherited from our own node "+
 			"policy refuses every upstream release, which reads as the gateway "+
 			"having changed rather than as our policy being wrong.", err)
 	}
-	if len(ex) != 1 || ex[0].Subject != "DSTACK_AUTHORIZED_KEYS" {
-		t.Fatalf("exemptions = %v, want the one conceded root-shell channel", ex)
+	if len(ex) != 0 {
+		t.Fatalf("exemptions = %v, want none: nothing was conceded", ex)
+	}
+
+	// The concession rides the constructed safe-image set, which is empty
+	// while no trusted image has been scanned, so it is withheld on any image.
+	withKey := head + `"allowed_envs":["HF_TOKEN","DSTACK_AUTHORIZED_KEYS"]}`
+	_, _, err = VerifyUpstreamAppCompose(withKey, sealedOn(withKey, safeImage()),
+		ACIUpstreamComposePolicy([]string{"DSTACK_AUTHORIZED_KEYS"}))
+	var pe *ComposePolicyError
+	if !errors.As(err, &pe) || !hasCode(pe.Violations, ViolationRootBackdoorEnv) {
+		t.Fatalf("a root-shell concession was honoured with no scanned image: %v", err)
 	}
 }
 
@@ -1519,7 +1534,7 @@ func TestRootBackdoorExemption_NeedsAKnownSafeImage(t *testing.T) {
 			// satisfying it.
 			name:  "no os-image-hash in the replay",
 			meas:  sealed(doc),
-			safeL: OSImagesWithoutSSHDaemon(),
+			safeL: scannedImages(),
 		},
 		{
 			// TRUSTED IS NOT SCANNED. An image in TrustedDstackOSImages
@@ -1527,12 +1542,12 @@ func TestRootBackdoorExemption_NeedsAKnownSafeImage(t *testing.T) {
 			// been enumerated. A node there gets the strict rule.
 			name:  "a trusted image that has not been scanned",
 			meas:  sealedOn(doc, unscannedTrustedImage(t)),
-			safeL: OSImagesWithoutSSHDaemon(),
+			safeL: scannedImages(),
 		},
 		{
 			name:  "an image nobody has heard of",
 			meas:  sealedOn(doc, strings.Repeat("ab", 32)),
-			safeL: OSImagesWithoutSSHDaemon(),
+			safeL: scannedImages(),
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1563,7 +1578,7 @@ func TestRootBackdoorExemption_HonouredOnAScannedImage(t *testing.T) {
 	doc := backdoorDoc()
 	p := ComposePolicy{
 		AllowedRootBackdoorEnvs:  []string{"DSTACK_ROOT_PUBLIC_KEY"},
-		RootBackdoorSafeOSImages: OSImagesWithoutSSHDaemon(),
+		RootBackdoorSafeOSImages: scannedImages(),
 	}
 	_, ex, err := VerifyUpstreamAppCompose(doc, sealedOn(doc, safeImage()), p)
 	if err != nil {
@@ -1575,17 +1590,24 @@ func TestRootBackdoorExemption_HonouredOnAScannedImage(t *testing.T) {
 }
 
 // TestACIUpstreamPolicy_ShipsTheSafeImageSet. The constructor has to supply it,
-// or every caller that passes a concession gets a refusal it cannot explain —
-// and the obvious fix for that confusing refusal is to widen the concession,
-// which is the wrong direction.
+// or a concession is refused on an image the scan cleared. The set is empty
+// while no trusted image has been scanned, so today every concession is
+// refused, which is the strict rule the godoc names.
 func TestACIUpstreamPolicy_ShipsTheSafeImageSet(t *testing.T) {
 	got := ACIUpstreamComposePolicy([]string{"DSTACK_ROOT_PUBLIC_KEY"}).RootBackdoorSafeOSImages
-	if len(got) == 0 {
-		t.Fatal("ACIUpstreamComposePolicy names no safe image, so it can never honour " +
-			"the concession its own signature accepts")
-	}
 	if !slices.Equal(got, OSImagesWithoutSSHDaemon()) {
 		t.Errorf("safe images = %v, want %v", got, OSImagesWithoutSSHDaemon())
+	}
+}
+
+// TestACIUpstreamPolicy_PinsPhalasKMS. A caller judging the replay's
+// key-provider event reads this list; an empty one falls back to the same
+// list in VerifyKeyProvider, but the upstream appraisal refuses it outright, so
+// a policy that lost it would refuse every upstream.
+func TestACIUpstreamPolicy_PinsPhalasKMS(t *testing.T) {
+	got := ACIUpstreamComposePolicy(nil).KeyProviderIDs
+	if len(got) == 0 || !slices.Equal(got, PhalaKMSKeyProviderIDs()) {
+		t.Errorf("KeyProviderIDs = %v, want %v", got, PhalaKMSKeyProviderIDs())
 	}
 }
 
@@ -1616,10 +1638,9 @@ func TestOSImagesWithoutSSHDaemon_IsASubsetOfTrusted(t *testing.T) {
 // root-backdoor concession. Changing this literal is the point at which a scan
 // record has to exist (see OSImagesWithoutSSHDaemon's godoc).
 func TestOSImagesWithoutSSHDaemon_IsTheScannedSet(t *testing.T) {
-	want := []string{
-		"bd369a8c2f9edb2b52dad48ac8e0b32dde5f1337c423a506b48d07403a7d8033", // dstack-0.5.9, scanned 2026-09-25, re-run 2026-10-19
-		"8db40cb23008d6213668b5816702d100b37b859a8a5bfd18d938ae3a1b3715bd", // dstack-0.5.12, scanned 2026-10-19
-	}
+	// dstack-0.5.9 and 0.5.12 were scanned, and left this list with the
+	// boot chain: no trusted image has been scanned since.
+	want := []string{}
 	if got := OSImagesWithoutSSHDaemon(); !slices.Equal(got, want) {
 		t.Fatalf("OSImagesWithoutSSHDaemon() = %v, want %v\nAn image joins this list only "+
 			"after its filesystem has been enumerated by the procedure in its godoc; record the "+
@@ -1678,7 +1699,7 @@ func TestRootBackdoorWithheld_TheMessageNamesTheImage(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p := ComposePolicy{
 				AllowedRootBackdoorEnvs:  []string{"DSTACK_ROOT_PUBLIC_KEY"},
-				RootBackdoorSafeOSImages: OSImagesWithoutSSHDaemon(),
+				RootBackdoorSafeOSImages: scannedImages(),
 			}
 			m := sealed(doc)
 			if tc.osImage != "" {
@@ -1717,7 +1738,7 @@ func TestRootBackdoorWithheld_OnlyForTheNameActuallyConceded(t *testing.T) {
 	doc := backdoorDoc() // names DSTACK_ROOT_PUBLIC_KEY
 	p := ComposePolicy{
 		AllowedRootBackdoorEnvs:  []string{"DSTACK_AUTHORIZED_KEYS"},
-		RootBackdoorSafeOSImages: OSImagesWithoutSSHDaemon(),
+		RootBackdoorSafeOSImages: scannedImages(),
 	}
 
 	_, _, err := VerifyUpstreamAppCompose(doc, sealedOn(doc, "deadbeef"), p)
@@ -1770,7 +1791,7 @@ func TestRootBackdoorExemption_DoesNotMutateTheCallersPolicy(t *testing.T) {
 	doc := backdoorDoc()
 	p := ComposePolicy{
 		AllowedRootBackdoorEnvs:  []string{"DSTACK_ROOT_PUBLIC_KEY"},
-		RootBackdoorSafeOSImages: OSImagesWithoutSSHDaemon(),
+		RootBackdoorSafeOSImages: scannedImages(),
 	}
 
 	if _, _, err := VerifyUpstreamAppCompose(doc, sealedOn(doc, "deadbeef"), p); err == nil {

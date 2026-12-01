@@ -71,41 +71,11 @@ func TrustedDstackBootChains() []BootChain {
 		rtmr0Small = "68102e7b524af310f7b7d426ce75481e36c40f5d513a9009c046e9d37e31551f0134d954b496a3357fd61d03f07ffe96" // tdx.small, 1 vCPU / 2 GiB
 		rtmr0Large = "fb14dc139f33d6fcf474bc8332cac001259fb31cfbcb6b34d4ceeb552a2c4466884a0cbde45ad98a05c5c060c23ad65a" // tdx.large, 4 vCPU / 8 GiB
 	)
+	// dstack-0.5.9, 0.5.12 and 0.6.1 are not listed: the nodes measured on
+	// them took their keys from Phala's earlier KMS, whose root leaked
+	// (PhalaKMSKeyProviderIDs), and our fleet has moved to 0.6.5. A node on
+	// any of them is refused at the boot chain whatever its KMS.
 	return []BootChain{
-		{
-			// dstack-0.5.9 (meta-dstack v0.5.9, confirmed 2026-09-25). No
-			// longer offered by `phala os-images`, and kept for two reasons:
-			// Phala's ACI gateway (inference.phala.com) still replays this
-			// digest as of 2026-10-19, and it is in OSImagesWithoutSSHDaemon,
-			// which must stay a subset of this list. Drop it once the gateway
-			// and our own fleet have moved off it. The same digest is pinned by
-			// proto/testdata/attest_vectors.json and the dstack verifier's
-			// tests, which were captured on it.
-			//
-			// Measured on our 2026-08 tdx.small capture and on the ACI gateway's
-			// quotes of 2026-10-21, which agree on MRTD/RTMR1/RTMR2. The
-			// gateway's RTMR0 is its own shape, which we could not deploy:
-			// the image is gone from Phala's catalogue.
-			OSImage: "bd369a8c2f9edb2b52dad48ac8e0b32dde5f1337c423a506b48d07403a7d8033",
-			Name:    "dstack-0.5.9",
-			MRTD:    "f06dfda6dce1cf904d4e2bab1dc370634cf95cefa2ceb2de2eee127c9382698090d7a4a13e14c536ec6c9c3c8fa87077",
-			RTMR1:   "07e6f51aa763abfe75c3ddfbf4f425fe3f0ceff66d807a75e049303dce9addf68e7218729bd419638af63a370f65878c",
-			RTMR2:   "df67e467e60edc1737bcf8e682d48131bfb427f523226aa7f197a7608e9b3784783fa759ef5b28191fa12f9ddb36b858",
-			RTMR0: []string{
-				rtmr0Small,
-				"46a83f6bbbeaa274aaf04861ef47d7e8898d4e699126b642f72f582e8d7f5349cb266a188bbabf619940d4fece06594b", // Phala's ACI gateway
-			},
-		},
-		{
-			// dstack-0.5.12 (meta-dstack v0.5.12, confirmed 2026-10-19).
-			// Measured 2026-10-23: tdx.small twice and tdx.large.
-			OSImage: "8db40cb23008d6213668b5816702d100b37b859a8a5bfd18d938ae3a1b3715bd",
-			Name:    "dstack-0.5.12",
-			MRTD:    "7fe60787222bd394cb516abca2435f22f035ab2cc9c0a4b4b3b148e46297f3d931a237b72f359052c6e657d8c1409173",
-			RTMR1:   "4ae609807c765916a31d724786ed74bcb97e168a9d937b04936aeef2015c907eba5ac352c6bcd749c246fd62ffb659ec",
-			RTMR2:   "764489f277a8540189761e72b4238ba36d4d647e11bd958d8ab5522af2a4867b0ff63e06b0c4967f1857236244040a5d",
-			RTMR0:   []string{rtmr0Small, rtmr0Large},
-		},
 		{
 			// dstack-nvidia-0.5.12, the GPU line (meta-dstack v0.5.12,
 			// confirmed 2026-10-19). It replaced dstack-nvidia-0.5.9, which was
@@ -117,22 +87,11 @@ func TrustedDstackBootChains() []BootChain {
 			Name:    "dstack-nvidia-0.5.12",
 		},
 		{
-			// dstack-0.6.1 (Dstack-TEE/dstack mkosi-os-v0.6.1, confirmed
-			// 2026-10-19; also the os_image_hash in that release's
-			// image-hashes.txt). CPU only: the release ships no nvidia image.
-			// Measured 2026-10-23: tdx.small on two hosts and tdx.large.
-			OSImage: "ec43cb8c5e04b6bb6c53b33b16076a01d83d01f7f4b703f2f78a0d947d6247e6",
-			Name:    "dstack-0.6.1",
-			MRTD:    "2a674327c50218dba880066b349b8d559d749ed68dce33fd651c184a877d084b07a9e583767a7ad5da13ed91deec2b70",
-			RTMR1:   "89ef86c5125b986c325f0a94acfa87718a4ef3a4d4f237dbb72dda3cf777fd2c054555fb4407eb53338d7d67329a7333",
-			RTMR2:   "e9000e338f33233e8f51b7fd031e1c158bdcf8572eab041c0bc8eb7fef48b23259a6a556e6c8e2af99999fc39c793179",
-			RTMR0:   []string{rtmr0Small, rtmr0Large},
-		},
-		{
 			// dstack-0.6.4 (Dstack-TEE/dstack mkosi-os-v0.6.4, confirmed
 			// 2026-11-20). CPU only. Measured 2026-11-20: tdx.small and
 			// tdx.large on Phala's prod5 host, read from `phala cvms
-			// attestation` as 0.6.5's were. MRTD and RTMR0 are 0.6.1's.
+			// attestation` as 0.6.5's were. MRTD and RTMR0 are the ones
+			// dstack-0.6.1 measured.
 			OSImage: "feff3645893ad910d4f0e06d8f553cf80a7c9fede2ce0698fa63116283260366",
 			Name:    "dstack-0.6.4",
 			MRTD:    "2a674327c50218dba880066b349b8d559d749ed68dce33fd651c184a877d084b07a9e583767a7ad5da13ed91deec2b70",
@@ -145,8 +104,9 @@ func TrustedDstackBootChains() []BootChain {
 			// 2026-11-20; the release ships no image-hashes.txt). CPU only.
 			// Measured 2026-11-20: tdx.small twice and tdx.large, all on
 			// Phala's prod5 host, read from `phala cvms attestation` because
-			// the container log was not served. MRTD and RTMR0 are 0.6.1's;
-			// RTMR1 and RTMR2 are its own, and match a production node's quote.
+			// the container log was not served. MRTD and RTMR0 are the ones
+			// dstack-0.6.1 measured; RTMR1 and RTMR2 are its own, and match a
+			// production node's quote.
 			OSImage: "4771a29e03e93f0e2d5e37174cd8bb1112942c9689deb36b16c5df9e183d8623",
 			Name:    "dstack-0.6.5",
 			MRTD:    "2a674327c50218dba880066b349b8d559d749ed68dce33fd651c184a877d084b07a9e583767a7ad5da13ed91deec2b70",

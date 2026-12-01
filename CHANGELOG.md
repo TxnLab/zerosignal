@@ -31,6 +31,74 @@ Kept above the version history rather than inside it because a heading here that
 generation would make "does this peer speak it?" unanswerable — nothing on the wire carries
 the answer.
 
+### 2026-11-30 — Phala's earlier KMS is no longer trusted
+
+Phala's earlier KMS, whose root key leaked, served the keys of every node on `dstack-0.5.x`
+and `dstack-0.6.1`. A node keyed by it is no longer TEE-routable, whatever its compose says.
+
+- `PhalaKMSKeyProviderIDs` ↔ `phalaKMSKeyProviderIds` drops the earlier KMS (`…8844eb42…`),
+  leaving the 2026-11 KMS (`…04e8e325…`). This reverses the 2026-11-20 entry's "the first key
+  stays". A document whose `key_provider_id` names it fails `compose_policy`;
+  `compose_vectors.json` pins both 0.6.1 captures as refused.
+- Both SDK verifiers check the replayed `key-provider` event, the measured record of the KMS
+  the guest took its keys from, against the policy's `key_provider_ids` (`VerifyKeyProvider`
+  ↔ `verifyKeyProvider`, after the `storage-encrypted` record; SPEC § 3e). An event naming
+  another KMS, an absent one, or a malformed payload refuses with `measurement_mismatch`
+  (`ErrKeyProviderUntrusted` ↔ `key_provider_untrusted`). A policy naming no KMS, the zero
+  `ComposePolicy` of the hash-pinned mode included, is judged against Phala's list, so it
+  refuses the leaked KMS too. The payload is bounded at 1 KiB. The `kms_*` cases of
+  `tee_verdict_vectors.json` pin the payload rules in both languages, except that an empty
+  id never matches an empty list entry, which each language's unit tests pin, since a
+  vector's policy carries no KMS list of its own. `boot_policy_rtmr0_on_another_row` pins
+  RTMR0 to the replayed image's own row.
+- `zs-proxy tee inspect` reads `go/zs/tee/testdata` through `go list`: the 0.5.9 copies
+  `ds_quote_hex.txt` and `ds_event_log.json` are gone from there, and
+  `dstack065_bundle.json` is added. A consumer reading the removed files breaks on this
+  version.
+- `TrustedDstackBootChains` ↔ `trustedDstackBootChains`, and so `TrustedDstackOSImages`,
+  drop `dstack-0.5.9`, `dstack-0.5.12` and `dstack-0.6.1`. A node on one of them is refused at
+  the boot chain. `dstack-0.6.4`, `dstack-0.6.5` and `dstack-nvidia-0.5.12` (unmeasured, so
+  still refused) remain.
+- `OSImagesWithoutSSHDaemon` is empty: its two entries were the dropped 0.5.x images. An
+  upstream's root-backdoor concession is withheld on every image until a 0.6 image is scanned.
+- The fixtures move to a production node's bundle on `dstack-0.6.5`
+  (`testdata/attest/dstack065_bundle.json`, also `go/zs/tee/testdata/` for consumers reading
+  it through the module). The verdict vectors measure the 0.5.9 probe compose into it where a
+  case needs a document that breaks the compose rules. The 0.5.9 capture stays for the
+  replay, quote-chain and collateral tests, which read no trust list.
+
+### 2026-11-29 — `tinfoil/v3` upstreams, and the `upstream_attested` retention tier
+
+A node can appraise a Tinfoil router as its upstream, so payers need to recognize what it
+publishes.
+
+- `UpstreamAttested` ↔ `upstreamAttested` accepts `tinfoil/v3` beside `aci/1`
+  (`UpstreamProtocolTinfoilV3` ↔ `UPSTREAM_PROTOCOL_TINFOIL_V3`; `dialect_vectors.json`). A
+  payer on an older release reads a Tinfoil node's block as unverifiable, so the node fails
+  verifier step 7 there and is not TEE-routable. That fails closed, and it is why a node may
+  ship the protocol only after payers pin this release.
+- `retention` gains `upstream_attested`, between `tee_attested` and `upstream_confirmed`
+  (`RetentionUpstreamAttested` ↔ `RETENTION_UPSTREAM_ATTESTED`; `details_vectors.json`). An
+  older payer reads it as unknown. That includes an existing ACI/1 node: it advertised
+  `operator_declared` or nothing before, and advertises `upstream_attested` once it upgrades.
+- SPEC § 3c defines the tier as the node's quote plus its appraisal of the upstream's
+  **front** enclave (router or gateway), not of the model enclave behind it. It also requires
+  a consumer to render it as unknown unless its own verdict for the node passed, the bound
+  posture sets `upstream_attested`, step 7 took the attested branch, and `carve_outs` is
+  empty, since `retention` is unbound. The trust-ceiling text now names the tier as the one
+  exception to "describes only the destination".
+- The verdict and the node's TEE status carry what that check needs:
+  `Verdict.UpstreamAppraised` ↔ `upstreamAppraised`, copied to `TEEStatus` beside
+  `UpstreamCarveOuts` ↔ `upstreamCarveOuts` (`tee_verdict_vectors.json`, `operator_vectors.json`),
+  and `zs-proxy`'s `/v1/zs/operators` publishes both as `upstream_appraised` and
+  `upstream_carve_outs`.
+- Consumers that keep their own tier tables need the tier **and** that demotion:
+  `client/src/operators/retention.ts` (`RETENTION_TIERS`, the copy, and
+  `effectiveRetentionTier`) and `ui/src/types/operator.ts` (`RETENTION_COPY`).
+- SPEC § 3e says what `report_url` and `keyset_digest` mean for each protocol, including
+  Tinfoil's `REPORT_DATA` formula, and no longer says the payer re-fetches `report_url`:
+  neither SDK does.
+
 ### 2026-11-20 — dstack 0.6.4 and 0.6.5 guest images are trusted; Phala's 2026-11 KMS key
 
 Phala no longer offers `dstack-0.6.1`, so a dstack node deployed now boots `dstack-0.6.5`,

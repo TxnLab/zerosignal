@@ -522,10 +522,14 @@ type ComposePolicy struct {
 	//
 	// A document with no key_provider_id is accepted: every 0.5.x document is
 	// one. That guest pins no KMS and takes keys from whichever KMS the host
-	// configures, so this rule binds only the documents that carry the field;
-	// it does not establish which KMS a node actually used. A non-empty id
-	// must be on the list, and an empty list permits none, the
-	// PreLaunchScriptDigests reading.
+	// configures, so this rule binds only the documents that carry the field.
+	// A non-empty id must be on the list, and for this rule an empty list
+	// permits none, the PreLaunchScriptDigests reading.
+	//
+	// The SDK verifiers also judge the replay's key-provider event, the KMS a
+	// node actually used, against this list (VerifyKeyProvider). There an
+	// empty list means PhalaKMSKeyProviderIDs, so emptying it to relax the
+	// document rule does not admit a KMS whose root leaked.
 	KeyProviderIDs []string
 
 	// Toggles pins the document's boolean switches. A nil entry reports
@@ -725,19 +729,21 @@ func PhalaPreLaunchDigests() []string {
 // PhalaKMSKeyProviderIDs are the key_provider_id values of Phala Cloud's KMS:
 // the DER-encoded P-256 public key of its CA.
 //
-// Read off a dstack-0.6.1 CVM's app_compose on dstack-pha-prod5 (2026-10-19).
-// The same key is the `id` in key_provider_info of the 2026-08 dstack-0.5.9
-// capture, so it has held across a guest-image generation. A KMS Phala runs
-// that is not listed here refuses nodes deployed against it with
-// key_provider_id until it is added, which is the fail-closed direction.
+// "Phala KMS 2026-11" (`phala kms list`, its ca_pubkey), the KMS a
+// dstack-0.6.5 CVM redeployed onto dstack-pha1-prod5 named in its app_compose
+// on 2026-11-20. A KMS Phala runs that is not listed here refuses nodes
+// deployed against it with key_provider_id until it is added, which is the
+// fail-closed direction.
 //
-// The second is "Phala KMS 2026-11" (`phala kms list`, its ca_pubkey), the KMS
-// a dstack-0.6.5 CVM redeployed onto dstack-pha1-prod5 named in its
-// app_compose on 2026-11-20. The first stays for CVMs still deployed against
-// it.
+// Phala's earlier KMS (`…8844eb42…`, the key in the 0.5.9 and 0.6.1 captures)
+// is not listed: its root leaked, so a guest taking its keys from it keeps no
+// secret from whoever holds that root. The list judges a document's own
+// key_provider_id (ComposePolicy.KeyProviderIDs) and the replay's
+// key-provider event (VerifyKeyProvider, which falls back to it when a policy
+// names no KMS), so a node keyed by that KMS is refused whatever its document
+// says.
 func PhalaKMSKeyProviderIDs() []string {
 	return []string{
-		"3059301306072a8648ce3d020106082a8648ce3d030107034200048844eb42ccdf8c52fd4f174f362fcb9bbd19c45fd48f1edec2d8f1ca23536ec1a74021b4cee610c074f8294d431b2b7fee2c39e5333fdaf0a4522d43fb159d9f",
 		"3059301306072a8648ce3d020106082a8648ce3d03010703420004e8e325a477b0bf22800dc927a46c68638938d283fe73d1f9028eeac7028193f3470122193875f598b7addc503e534712ab437b4120776bbac32ddf8897f844ee",
 	}
 }
@@ -917,11 +923,13 @@ func ACIUpstreamComposePolicy(allowedBackdoorEnvs []string) ComposePolicy {
 
 		PreLaunchScriptDigests: ACIUpstreamPreLaunchDigests(),
 
-		// Not yet observed on an upstream: Phala's gateway is still on
-		// dstack-0.5.9, whose documents carry neither field. Pinned to
-		// Phala's KMS ahead of their move rather than left open, because the
-		// gateway is a Phala CVM and any other KMS would be a different
-		// key-custody story than the one appraised.
+		// Pinned to Phala's KMS, because the gateway is a Phala CVM and any
+		// other KMS is a different key-custody story than the one appraised.
+		// The gateway's documents carry neither field (dstack 0.5.x), so the
+		// document check passes them; KeyProviderIDs also judges the
+		// replay's key-provider event, which a caller must run itself. On
+		// 2026-12-01 Phala's gateway ran dstack-0.5.12 keyed by a KMS outside
+		// this list, so it is refused.
 		KeyProvider:    "kms",
 		KeyProviderIDs: PhalaKMSKeyProviderIDs(),
 

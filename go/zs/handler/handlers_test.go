@@ -602,6 +602,54 @@ func TestHandleOperators_AttestedModelIDsNullVersusEmpty(t *testing.T) {
 	}
 }
 
+// A host reading /v1/zs/operators needs both facts to apply SPEC § 3c before it
+// shows upstream_attested; a node without them carries neither key.
+func TestHandleOperators_CarriesTheUpstreamAppraisal(t *testing.T) {
+	op := func(id uint64, appraised bool, carveOuts []string) zs.Operator {
+		return zs.Operator{
+			ID: id, BaseURL: fmt.Sprintf("http://%d", id), Reachable: true,
+			ProtoVersion: wire.ProtoVersion, Models: []string{"m"},
+			TEE: &zs.TEEStatus{Mode: "dstack-tdx", Verified: true, OSImageChecked: true, ComposeReleaseChecked: true,
+				UpstreamAppraised: appraised, UpstreamCarveOuts: carveOuts},
+		}
+	}
+	carveOuts := []string{"root_backdoor_env:DSTACK_ROOT_PUBLIC_KEY"}
+	reg, err := zs.NewStaticRegistryProvider([]zs.Operator{op(1, true, nil), op(2, true, carveOuts), op(3, false, nil)})
+	if err != nil {
+		t.Fatalf("registry: %v", err)
+	}
+	s := testServer(testConfig(), deps{RegistryProvider: reg})
+	w := httptest.NewRecorder()
+	s.handleOperators(w, httptest.NewRequest(http.MethodGet, "/v1/zs/operators", nil))
+
+	var got struct {
+		Operators []struct {
+			OperatorID uint64                     `json:"operator_id"`
+			TEE        map[string]json.RawMessage `json:"tee"`
+		} `json:"operators"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	want := map[uint64][2]string{
+		1: {"true", ""},
+		2: {"true", `["root_backdoor_env:DSTACK_ROOT_PUBLIC_KEY"]`},
+		3: {"", ""},
+	}
+	for _, o := range got.Operators {
+		w := want[o.OperatorID]
+		if g := string(o.TEE["upstream_appraised"]); g != w[0] {
+			t.Errorf("operator %d upstream_appraised = %q, want %q", o.OperatorID, g, w[0])
+		}
+		if g := string(o.TEE["upstream_carve_outs"]); g != w[1] {
+			t.Errorf("operator %d upstream_carve_outs = %q, want %q", o.OperatorID, g, w[1])
+		}
+	}
+	if len(got.Operators) != 3 {
+		t.Fatalf("%d operators, want 3", len(got.Operators))
+	}
+}
+
 func TestHandleOperators_EmptyRegistryReturnsEmptyList(t *testing.T) {
 	s := testServer(testConfig(), deps{})
 

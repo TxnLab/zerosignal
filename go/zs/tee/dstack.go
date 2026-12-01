@@ -144,7 +144,10 @@ type DstackVerifier struct {
 	// The zero value runs no content rules and enforces no release match.
 	// That is a widening, and it is safe only in the configuration where
 	// TrustedComposeHashes gates instead; Verify enforces that pairing
-	// rather than trusting a caller to construct it correctly.
+	// rather than trusting a caller to construct it correctly. Its
+	// KeyProviderIDs also judge the replay's key-provider event, where an
+	// empty list means Phala's KMS (attest.VerifyKeyProvider), so the zero
+	// value still refuses a node keyed by a KMS whose root leaked.
 	ComposePolicy attest.ComposePolicy
 
 	// VerifyChain defaults to the real Intel PCK verification when nil.
@@ -341,6 +344,14 @@ func (v *DstackVerifier) verify(ctx context.Context, bundle inject.TEEEvidenceBu
 	// host's choice.
 	if err := attest.VerifyStorageEncrypted(measurements); err != nil {
 		v.log().Warn("attestation: the node's data disk is not encrypted",
+			slog.Uint64("operator_id", op.OperatorID), slog.Any("err", err))
+		return FailureMeasurementMismatch
+	}
+	// The KMS the guest took its keys from, as measured, which the compose's
+	// key_provider_id below is not: a document may name none. Unconditional,
+	// so a node that publishes no document is held to it too.
+	if err := attest.VerifyKeyProvider(measurements, v.ComposePolicy.KeyProviderIDs); err != nil {
+		v.log().Warn("attestation: the node's keys come from an untrusted KMS",
 			slog.Uint64("operator_id", op.OperatorID), slog.Any("err", err))
 		return FailureMeasurementMismatch
 	}

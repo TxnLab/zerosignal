@@ -74,6 +74,7 @@ interface VerdictCase {
             rtmr1: string
             rtmr2: string
         }[]
+        key_provider_ids?: string[]
     }
     allow_stub: boolean
     chain: string
@@ -94,6 +95,8 @@ interface Expected {
     measurement_checks: { os_image: boolean; compose_release: boolean; compose_hash: boolean } | null
     /** Absent unless the verdict reports some. */
     upstream_carve_outs?: string[]
+    /** Absent unless step 7 took the attested branch. */
+    upstream_appraised?: true
 }
 
 interface VerdictVectors {
@@ -113,7 +116,14 @@ const vectors = JSON.parse(
     readFileSync(new URL('../../testdata/tee_verdict_vectors.json', import.meta.url), 'utf8'),
 ) as VerdictVectors
 
+// The case's own KMS list, when it carries one, over the named rules. Absent
+// keeps the rules' list; present-and-empty must reach the verifier as empty.
 function composePolicy(p: VerdictCase['policy']): ComposePolicy {
+    const rules = composeRules(p)
+    return p.key_provider_ids === undefined ? rules : { ...rules, keyProviderIds: p.key_provider_ids }
+}
+
+function composeRules(p: VerdictCase['policy']): ComposePolicy {
     switch (p.compose_policy) {
         case 'none':
             return {}
@@ -235,6 +245,7 @@ async function replay(c: VerdictCase): Promise<Expected> {
                 ? null
                 : { os_image: checks.osImage, compose_release: checks.composeRelease, compose_hash: checks.composeHash },
         ...(verdict.upstreamCarveOuts !== undefined && { upstream_carve_outs: verdict.upstreamCarveOuts }),
+        ...(verdict.upstreamAppraised !== undefined && { upstream_appraised: verdict.upstreamAppraised }),
     }
 }
 

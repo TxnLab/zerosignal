@@ -110,6 +110,11 @@ export function namedUpstreamAdmissible(posture: unknown, attested: boolean): bo
   return p['zero_retention'] === true && inferDialect(url) === DialectXAI
 }
 
+/** Go's inject.UpstreamProtocolACI1. */
+export const UPSTREAM_PROTOCOL_ACI1 = 'aci/1'
+/** Go's inject.UpstreamProtocolTinfoilV3: the V3 document, which binds a caller's nonce. */
+export const UPSTREAM_PROTOCOL_TINFOIL_V3 = 'tinfoil/v3'
+
 /**
  * Whether a bundle's raw upstream_attestation value counts for
  * namedUpstreamAdmissible: an object whose protocol this build recognizes.
@@ -118,7 +123,8 @@ export function namedUpstreamAdmissible(posture: unknown, attested: boolean): bo
  */
 export function upstreamAttested(block: unknown): boolean {
   if (typeof block !== 'object' || block === null || Array.isArray(block)) return false
-  return (block as Record<string, unknown>)['protocol'] === 'aci/1'
+  const protocol = (block as Record<string, unknown>)['protocol']
+  return protocol === UPSTREAM_PROTOCOL_ACI1 || protocol === UPSTREAM_PROTOCOL_TINFOIL_V3
 }
 
 /**

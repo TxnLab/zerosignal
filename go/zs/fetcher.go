@@ -1387,6 +1387,7 @@ func (s *ChainOperatorSource) probeAttestation(ctx context.Context, op *Operator
 		FailureTag:        verdict.FailureTag,
 		AttestedModelIDs:  verdict.AttestedModelIDs,
 		UpstreamCarveOuts: verdict.UpstreamCarveOuts,
+		UpstreamAppraised: verdict.UpstreamAppraised,
 	}
 	if c := verdict.MeasurementChecks; c != nil {
 		op.TEE.OSImageChecked = c.OSImage

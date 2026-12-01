@@ -942,21 +942,31 @@ describe('attest failure modes', () => {
     // Mirrors Go's TestVerifyBootChain: which code each refusal carries.
     it('verifyBootChain refuses each register and names why', () => {
         const img059 = 'bd369a8c2f9edb2b52dad48ac8e0b32dde5f1337c423a506b48d07403a7d8033'
+        const img065 = '4771a29e03e93f0e2d5e37174cd8bb1112942c9689deb36b16c5df9e183d8623'
+        const bundle = JSON.parse(fs.readFileSync(path.join(testdataDir, 'attest/dstack065_bundle.json'), 'utf8')) as {
+            cpu_report: string
+        }
+        const quote065 = new Uint8Array(Buffer.from(bundle.cpu_report, 'base64'))
         const chains = trustedDstackBootChains()
+        const own = chains.find((c) => c.osImage === img065)
+        if (!own) throw new Error('no built-in boot chain for the 0.6.5 image')
         const code = (c: string) => expect.objectContaining({ code: c })
-        expect(() => verifyBootChain(quote, img059, chains)).not.toThrow()
-        expect(() => verifyBootChain(quote, img059.toUpperCase(), chains)).not.toThrow()
+        expect(() => verifyBootChain(quote065, img065, chains)).not.toThrow()
+        expect(() => verifyBootChain(quote065, img065.toUpperCase(), chains)).not.toThrow()
+        // dstack-0.5.9 is no longer trusted: its nodes took their keys from the
+        // KMS whose root leaked.
+        expect(() => verifyBootChain(quote, img059, chains)).toThrow(code('boot_chain_unknown'))
 
         for (const img of ['ab'.repeat(32), '91fd5d69ccee3e5ea4f2aeb8c9b632c4358c4ecfc29ba1aa6fb1e402af209829', '']) {
-            expect(() => verifyBootChain(quote, img, chains)).toThrow(code('boot_chain_unknown'))
+            expect(() => verifyBootChain(quote065, img, chains)).toThrow(code('boot_chain_unknown'))
         }
-        expect(() => verifyBootChain(quote, '', [{ ...chains[0]!, osImage: '' }])).toThrow(code('boot_chain_unknown'))
+        expect(() => verifyBootChain(quote065, '', [{ ...own, osImage: '' }])).toThrow(code('boot_chain_unknown'))
         // ASCII folding only, as Go's: toLowerCase would fold the Kelvin sign to k.
-        expect(() => verifyBootChain(quote, 'K', [{ ...chains[0]!, osImage: 'k' }])).toThrow(code('boot_chain_unknown'))
+        expect(() => verifyBootChain(quote, 'K', [{ ...own, osImage: 'k' }])).toThrow(code('boot_chain_unknown'))
         for (const field of ['mrtd', 'rtmr1', 'rtmr2'] as const) {
-            expect(() => verifyBootChain(quote, img059, [{ ...chains[0]!, [field]: '' }])).toThrow(code('boot_chain_unknown'))
+            expect(() => verifyBootChain(quote065, img065, [{ ...own, [field]: '' }])).toThrow(code('boot_chain_unknown'))
         }
-        expect(() => verifyBootChain(quote, img059, [{ ...chains[0]!, rtmr0: [] }])).toThrow(code('boot_chain_unknown'))
+        expect(() => verifyBootChain(quote065, img065, [{ ...own, rtmr0: [] }])).toThrow(code('boot_chain_unknown'))
 
         const getters: [string, (q: Uint8Array) => Uint8Array | null][] = [
             ['MRTD', quoteMRTD],
@@ -965,17 +975,17 @@ describe('attest failure modes', () => {
             ['RTMR2', (q) => quoteRTMR(q, 2)],
         ]
         for (const [, get] of getters) {
-            const q = quote.slice()
+            const q = quote065.slice()
             get(q)![47]! ^= 1
-            expect(() => verifyBootChain(q, img059, chains)).toThrow(code('boot_chain_mismatch'))
+            expect(() => verifyBootChain(q, img065, chains)).toThrow(code('boot_chain_mismatch'))
         }
-        const q3 = quote.slice()
+        const q3 = quote065.slice()
         quoteRTMR(q3, 3)![0]! ^= 1
-        expect(() => verifyBootChain(q3, img059, chains)).not.toThrow()
+        expect(() => verifyBootChain(q3, img065, chains)).not.toThrow()
 
         const end = 48 + 328 + 3 * 48
-        expect(() => verifyBootChain(quote.subarray(0, end - 1), img059, chains)).toThrow(code('short_quote'))
-        expect(() => verifyBootChain(quote.subarray(0, end), img059, chains)).not.toThrow()
+        expect(() => verifyBootChain(quote065.subarray(0, end - 1), img065, chains)).toThrow(code('short_quote'))
+        expect(() => verifyBootChain(quote065.subarray(0, end), img065, chains)).not.toThrow()
     })
 
     it('keeps the first occurrence of a duplicated event name', () => {

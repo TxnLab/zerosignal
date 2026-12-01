@@ -124,6 +124,10 @@ type verdictPolicy struct {
 	// trust-list generator test pins, and present (possibly empty) for a
 	// caller's own, so the vectors pin that absent and empty differ.
 	TrustedBootChains *[]verdictBootChain `json:"trusted_boot_chains,omitempty"`
+	// KeyProviderIDs replaces the named rules' KMS list when present, so the
+	// vectors pin that the verifier judges the replay against the caller's
+	// list, and that an empty one falls back to Phala's like an absent one.
+	KeyProviderIDs *[]string `json:"key_provider_ids,omitempty"`
 }
 
 type verdictBootChain struct {
@@ -150,6 +154,8 @@ type verdictExpect struct {
 	MeasurementChecks *verdictChecks `json:"measurement_checks"`
 	// UpstreamCarveOuts is absent unless the verdict reports some.
 	UpstreamCarveOuts []string `json:"upstream_carve_outs,omitempty"`
+	// UpstreamAppraised is absent unless step 7 took the attested branch.
+	UpstreamAppraised bool `json:"upstream_appraised,omitempty"`
 }
 
 type verdictChecks struct {
@@ -360,6 +366,7 @@ func replayVerdictCase(f *verdictVectorsFile, c verdictCase) (verdictExpect, err
 		AttestedModelIDs:  verdict.AttestedModelIDs,
 		CarriedCalled:     called,
 		UpstreamCarveOuts: verdict.UpstreamCarveOuts,
+		UpstreamAppraised: verdict.UpstreamAppraised,
 	}
 	if c := verdict.MeasurementChecks; c != nil {
 		got.MeasurementChecks = &verdictChecks{OSImage: c.OSImage, ComposeRelease: c.ComposeRelease, ComposeHash: c.ComposeHash}
@@ -368,6 +375,14 @@ func replayVerdictCase(f *verdictVectorsFile, c verdictCase) (verdictExpect, err
 }
 
 func verdictComposePolicy(p verdictPolicy) (attest.ComposePolicy, error) {
+	pol, err := verdictComposeRules(p)
+	if err == nil && p.KeyProviderIDs != nil {
+		pol.KeyProviderIDs = *p.KeyProviderIDs
+	}
+	return pol, err
+}
+
+func verdictComposeRules(p verdictPolicy) (attest.ComposePolicy, error) {
 	switch p.ComposePolicy {
 	case "none":
 		return attest.ComposePolicy{}, nil
@@ -657,11 +672,12 @@ func (fx *verdictFixture) measuredRelease(doc string) (quote []byte, eventLog, c
 	return quote, eventLog, composeHash
 }
 
-// withStorageEvents is the capture's log with a storage-encrypted event
-// appended per payload, as dstack 0.6 emits it. The 0.5.9 capture carries
-// none, which is the absent case.
+// withStorageEvents is the capture's log with its own storage-encrypted event
+// removed and one appended per payload, as dstack 0.6 emits it. No payloads
+// is the absent case, the 0.5.x line.
 func (fx *verdictFixture) withStorageEvents(payloads ...string) (quote []byte, eventLog string) {
 	return fx.remeasured(func(events []map[string]json.RawMessage) []map[string]json.RawMessage {
+		events = withoutEvent(fx.t, events, attest.EventStorageEncrypted)
 		for _, p := range payloads {
 			payload, _ := json.Marshal(p)
 			events = append(events, map[string]json.RawMessage{
@@ -673,6 +689,35 @@ func (fx *verdictFixture) withStorageEvents(payloads ...string) (quote []byte, e
 			})
 		}
 		return events
+	})
+}
+
+// withoutEvent drops every event named name, failing the test when the log
+// has none, so an edit cannot silently measure the unedited log.
+func withoutEvent(t *testing.T, events []map[string]json.RawMessage, name string) []map[string]json.RawMessage {
+	t.Helper()
+	out := events[:0:0]
+	for _, e := range events {
+		var got string
+		if json.Unmarshal(e["event"], &got) == nil && got == name {
+			continue
+		}
+		out = append(out, e)
+	}
+	if len(out) == len(events) {
+		t.Fatalf("the capture's log has no %s event", name)
+	}
+	return out
+}
+
+// withKeyProvider is the capture's log with its key-provider event's payload
+// set to the hex of payload, or the event removed when payload is nil.
+func (fx *verdictFixture) withKeyProvider(payload *string) (quote []byte, eventLog string) {
+	return fx.remeasured(func(events []map[string]json.RawMessage) []map[string]json.RawMessage {
+		if payload == nil {
+			return withoutEvent(fx.t, events, attest.EventKeyProvider)
+		}
+		return setEventPayload(fx.t, attest.EventKeyProvider, hex.EncodeToString([]byte(*payload)))(events)
 	})
 }
 
@@ -1069,11 +1114,19 @@ func (fx *verdictFixture) cases() []verdictCase {
 		if err := json.Unmarshal([]byte(fx.eventLog), &events); err != nil {
 			t.Fatal(err)
 		}
+		// A runtime event's: the boot events in IMR 0-2 are not replayed
+		// into RTMR3, so editing one of those changes nothing.
+		tamperedOne := false
 		for _, e := range events {
-			if p, _ := e["event_payload"].(string); p != "" {
+			imr, _ := e["imr"].(float64)
+			if p, _ := e["event_payload"].(string); p != "" && imr == 3 {
 				e["event_payload"] = "aabb"
+				tamperedOne = true
 				break
 			}
+		}
+		if !tamperedOne {
+			t.Fatal("the capture's log has no runtime event with a payload")
 		}
 		tampered, err := json.Marshal(events)
 		if err != nil {
@@ -1097,8 +1150,8 @@ func (fx *verdictFixture) cases() []verdictCase {
 		c.refuse(FailureMeasurementMismatch, VerifierIDDstack)
 	})
 
-	// dstack 0.6's storage-encrypted record. The capture is 0.5.9 and
-	// carries none, so every base case is the absent one. The refusals
+	// dstack 0.6's storage-encrypted record. The capture is 0.6.5 and
+	// records "1", so every base case is the encrypted one. The refusals
 	// share their construction with the passes, so a pass proves the
 	// edited log replays and a refusal can only come from the record.
 	storage := func(name string, pass bool, payloads ...string) {
@@ -1113,6 +1166,8 @@ func (fx *verdictFixture) cases() []verdictCase {
 		})
 	}
 	storage("storage_encrypted_recorded", true, "31")
+	// The 0.5.x line records nothing, and passes.
+	storage("storage_absent", true)
 	storage("storage_unencrypted", false, "30")
 	// A 0x prefix is trimmed, as for every measurement.
 	storage("storage_encrypted_hex_prefixed", true, "0x31")
@@ -1154,9 +1209,14 @@ func (fx *verdictFixture) cases() []verdictCase {
 		c.refuse(FailureVendorChainInvalid, VerifierIDDstack)
 	})
 
-	// The boot chain. The capture is dstack-0.5.9 on tdx.small, which the
+	// The boot chain. The capture is dstack-0.6.5 on tdx.small, which the
 	// built-in table lists, so the base cases pass it; each case below edits
 	// one register or the image the replay names, with the chain stubbed.
+	//
+	// dstack-0.6.4 shares 0.6.5's MRTD and RTMR0s and differs in RTMR1 and
+	// RTMR2, which is what makes it the image to borrow from: a register
+	// lifted from it matches some row, just not the one the replay names.
+	const image064 = "feff3645893ad910d4f0e06d8f553cf80a7c9fede2ce0698fa63116283260366"
 	builtin := attest.TrustedDstackBootChains()
 	rowOf := func(osImage string) attest.BootChain {
 		for _, b := range builtin {
@@ -1167,7 +1227,7 @@ func (fx *verdictFixture) cases() []verdictCase {
 		fx.t.Fatalf("no built-in boot chain for %s", osImage)
 		return attest.BootChain{}
 	}
-	captured059 := rowOf(capturedOSImage)
+	captured065 := rowOf(capturedOSImage)
 	setReg := func(q []byte, reg int, hexValue string) {
 		var dst []byte
 		var ok bool
@@ -1194,17 +1254,16 @@ func (fx *verdictFixture) cases() []verdictCase {
 	}
 	// One flipped register each, MRTD as -1.
 	flip := func(v string) string { return "00" + v[2:] }
-	bootReg("boot_mrtd_other", false, -1, flip(captured059.MRTD))
-	bootReg("boot_rtmr0_other", false, 0, flip(captured059.RTMR0[0]))
-	bootReg("boot_rtmr1_other", false, 1, flip(captured059.RTMR1))
-	bootReg("boot_rtmr2_other", false, 2, flip(captured059.RTMR2))
-	// RTMR0 is a set per image: the gateway's shape passes on 0.5.9, and
-	// tdx.large, measured on other images only, does not.
-	bootReg("boot_rtmr0_second_shape", true, 0, captured059.RTMR0[1])
-	bootReg("boot_rtmr0_shape_of_another_image", false, 0, rowOf("8db40cb23008d6213668b5816702d100b37b859a8a5bfd18d938ae3a1b3715bd").RTMR0[1])
-	// A 0.6.1 RTMR1 on a quote whose MRTD is 0.5.9's: each register is
-	// checked against the one row, not against any row.
-	bootReg("boot_rtmr1_of_another_image", false, 1, rowOf("ec43cb8c5e04b6bb6c53b33b16076a01d83d01f7f4b703f2f78a0d947d6247e6").RTMR1)
+	bootReg("boot_mrtd_other", false, -1, flip(captured065.MRTD))
+	bootReg("boot_rtmr0_other", false, 0, flip(captured065.RTMR0[0]))
+	bootReg("boot_rtmr1_other", false, 1, flip(captured065.RTMR1))
+	bootReg("boot_rtmr2_other", false, 2, flip(captured065.RTMR2))
+	// RTMR0 is a set per image: tdx.large passes on 0.6.5 too.
+	bootReg("boot_rtmr0_second_shape", true, 0, captured065.RTMR0[1])
+	// 0.6.4's RTMR1 on a quote whose MRTD both images share: each register
+	// is checked against the one row the replay names, not against any row.
+	bootReg("boot_rtmr1_of_another_image", false, 1, rowOf(image064).RTMR1)
+	bootReg("boot_rtmr2_of_another_image", false, 2, rowOf(image064).RTMR2)
 
 	// The replay names a trusted image whose boot this is not: the forgery
 	// the boot chain exists to catch, a guest writing a friendlier
@@ -1227,7 +1286,7 @@ func (fx *verdictFixture) cases() []verdictCase {
 			c.refuse(FailureMeasurementMismatch, VerifierIDDstack)
 		})
 	}
-	claimImage("boot_claims_another_image", "ec43cb8c5e04b6bb6c53b33b16076a01d83d01f7f4b703f2f78a0d947d6247e6")
+	claimImage("boot_claims_another_image", image064)
 	// Trusted but not yet measured: refused until the grid fills the row.
 	claimImage("boot_image_not_measured", "91fd5d69ccee3e5ea4f2aeb8c9b632c4358c4ecfc29ba1aa6fb1e402af209829")
 
@@ -1241,17 +1300,27 @@ func (fx *verdictFixture) cases() []verdictCase {
 		c.refuse(FailureMeasurementMismatch, VerifierIDDstack)
 	})
 	add(fx.base("boot_policy_own_row"), func(c *verdictCase) {
-		c.Policy.TrustedBootChains = &[]verdictBootChain{toVector(captured059)}
+		c.Policy.TrustedBootChains = &[]verdictBootChain{toVector(captured065)}
 	})
 	add(fx.base("boot_policy_own_row_other_shape"), func(c *verdictCase) {
-		row := toVector(captured059)
-		row.RTMR0 = []string{captured059.RTMR0[1]}
+		row := toVector(captured065)
+		row.RTMR0 = []string{captured065.RTMR0[1]}
 		c.Policy.TrustedBootChains = &[]verdictBootChain{row}
+		c.refuse(FailureMeasurementMismatch, VerifierIDDstack)
+	})
+	// The quote's RTMR0 is listed, but only on another image's row: each
+	// register is judged against the replayed image's row, never the union.
+	add(fx.base("boot_policy_rtmr0_on_another_row"), func(c *verdictCase) {
+		own := toVector(captured065)
+		own.RTMR0 = []string{captured065.RTMR0[1]}
+		other := toVector(rowOf(image064))
+		other.RTMR0 = []string{captured065.RTMR0[0]}
+		c.Policy.TrustedBootChains = &[]verdictBootChain{own, other}
 		c.refuse(FailureMeasurementMismatch, VerifierIDDstack)
 	})
 	// Register values compare case-insensitively, as every measurement does.
 	add(fx.base("boot_policy_uppercase_row"), func(c *verdictCase) {
-		row := toVector(captured059)
+		row := toVector(captured065)
 		row.OSImage, row.MRTD, row.RTMR1, row.RTMR2 = strings.ToUpper(row.OSImage), strings.ToUpper(row.MRTD), strings.ToUpper(row.RTMR1), strings.ToUpper(row.RTMR2)
 		row.RTMR0 = []string{strings.ToUpper(row.RTMR0[0])}
 		c.Policy.TrustedBootChains = &[]verdictBootChain{row}
@@ -1259,10 +1328,91 @@ func (fx *verdictFixture) cases() []verdictCase {
 	// The boot chain runs after the OS-image check, so an untrusted image
 	// is still refused there even with a matching row.
 	add(fx.base("boot_row_for_untrusted_image"), func(c *verdictCase) {
-		c.Policy.TrustedOSImages = []string{"ec43cb8c5e04b6bb6c53b33b16076a01d83d01f7f4b703f2f78a0d947d6247e6"}
-		c.Policy.TrustedBootChains = &[]verdictBootChain{toVector(captured059)}
+		c.Policy.TrustedOSImages = []string{image064}
+		c.Policy.TrustedBootChains = &[]verdictBootChain{toVector(captured065)}
 		c.refuse(FailureMeasurementMismatch, VerifierIDDstack)
 	})
+
+	// The measured KMS. The capture's key-provider event names Phala's
+	// 2026-11 KMS, so every base case passes it under the shared policy;
+	// each case below rewrites or removes that one event. "none" pins no
+	// KMS, so it checks nothing.
+	trustedKMS := attest.PhalaKMSKeyProviderIDs()[0]
+	keyProvider := func(name string, pass bool, policy string, payload *string) {
+		q, log := fx.withKeyProvider(payload)
+		fx.quoteNamed(name, q)
+		fx.eventLogs[name] = log
+		add(fx.base(name), func(c *verdictCase) {
+			c.CPUReportQuote = name
+			c.EventLog = name
+			if policy != "" {
+				c.Policy.ComposePolicy = policy
+			}
+			if !pass {
+				c.refuse(FailureMeasurementMismatch, VerifierIDDstack)
+			}
+		})
+	}
+	str := func(s string) *string { return &s }
+	keyProvider("kms_trusted_respelled", true, "",
+		str(`{"name":"kms","id":"0X`+strings.ToUpper(trustedKMS)+`"}`))
+	keyProvider("kms_leaked", false, "", str(leakedKMSKeyProvider))
+	// A policy naming no KMS falls back to Phala's list, so it still refuses
+	// the leaked root and still passes the trusted one.
+	keyProvider("kms_leaked_policy_pins_none", false, "none", str(leakedKMSKeyProvider))
+	keyProvider("kms_trusted_policy_pins_none", true, "none", str(`{"name":"kms","id":"`+trustedKMS+`"}`))
+
+	// A caller's own list judges the replay in place of Phala's, and an
+	// empty one falls back to Phala's as an absent one does. These bundles
+	// carry no app_compose, so the document's key_provider_id is not read.
+	const callerKMS = "3059301306072a8648ce3d0201aa"
+	kmsList := func(name string, pass bool, ids []string, payload *string) {
+		q, log := fx.withKeyProvider(payload)
+		fx.quoteNamed(name, q)
+		fx.eventLogs[name] = log
+		add(fx.base(name), func(c *verdictCase) {
+			c.CPUReportQuote = name
+			c.EventLog = name
+			c.Policy.ComposePolicy = "none"
+			c.Policy.KeyProviderIDs = &ids
+			if !pass {
+				c.refuse(FailureMeasurementMismatch, VerifierIDDstack)
+			}
+		})
+	}
+	kmsList("kms_caller_list_names_the_replay", true, []string{callerKMS}, str(`{"name":"kms","id":"`+callerKMS+`"}`))
+	kmsList("kms_caller_list_omits_phala", false, []string{callerKMS}, str(`{"name":"kms","id":"`+trustedKMS+`"}`))
+	kmsList("kms_empty_list_falls_back_to_phala", true, []string{}, str(`{"name":"kms","id":"`+trustedKMS+`"}`))
+	kmsList("kms_empty_list_refuses_the_leaked_root", false, []string{}, str(leakedKMSKeyProvider))
+	keyProvider("kms_event_absent", false, "", nil)
+	keyProvider("kms_not_a_kms", false, "", str(`{"name":"local","id":"`+trustedKMS+`"}`))
+	// Exact field names: a case-folding decoder would read these as the
+	// trusted KMS.
+	keyProvider("kms_field_names_case_folded", false, "", str(`{"NAME":"kms","ID":"`+trustedKMS+`"}`))
+	keyProvider("kms_id_not_a_string", false, "", str(`{"name":"kms","id":null}`))
+	// Arrays, which JavaScript's loose comparisons coerce: String(["<id>"])
+	// is the id itself and ["kms"] == "kms". Only the string checks refuse.
+	keyProvider("kms_id_array", false, "", str(`{"name":"kms","id":["`+trustedKMS+`"]}`))
+	keyProvider("kms_name_array", false, "", str(`{"name":["kms"],"id":"`+trustedKMS+`"}`))
+	keyProvider("kms_id_empty", false, "", str(`{"name":"kms","id":""}`))
+	keyProvider("kms_payload_not_an_object", false, "", str(`["kms","`+trustedKMS+`"]`))
+	keyProvider("kms_payload_not_json", false, "", str(`kms`))
+	// The bad byte sits in a field nothing reads, beside the trusted id, so
+	// only the UTF-8 check can refuse it: a lossy decoder passes it.
+	keyProvider("kms_payload_not_utf8", false, "", str(`{"name":"kms","id":"`+trustedKMS+`","x":"`+"\xff"+`"}`))
+	keyProvider("kms_name_case_folded", false, "", str(`{"name":"KMS","id":"`+trustedKMS+`"}`))
+	// ASCII whitespace around the id, the tab as a JSON escape.
+	keyProvider("kms_id_padded", true, "", str(`{"name":"kms","id":" `+trustedKMS+`\t"}`))
+	// Past the 1 KiB bound, however well-formed: Go's decoder refuses deep
+	// nesting that JSON.parse accepts, so the bound decides instead.
+	keyProvider("kms_payload_too_long", false, "", str(`{"name":"kms","id":"`+trustedKMS+`","x":"`+strings.Repeat("a", 1024)+`"}`))
+	keyProvider("kms_payload_at_the_bound", true, "", str(`{"name":"kms","id":"`+trustedKMS+`","x":"`+strings.Repeat("a", 1024-len(`{"name":"kms","id":"`+trustedKMS+`","x":""}`))+`"}`))
+	// A text decoder drops a leading BOM unless told not to; JSON refuses it.
+	keyProvider("kms_payload_leading_bom", false, "", str("\xef\xbb\xbf"+`{"name":"kms","id":"`+trustedKMS+`"}`))
+	// Only the two fields are read, and a repeated one reads its last value.
+	keyProvider("kms_extra_field_ignored", true, "", str(`{"name":"kms","id":"`+trustedKMS+`","note":"x"}`))
+	keyProvider("kms_repeated_name_last_wins", true, "", str(`{"name":"local","name":"kms","id":"`+trustedKMS+`"}`))
+	keyProvider("kms_repeated_id_last_wins", false, "", str(`{"name":"kms","id":"`+trustedKMS+`","id":"00"}`))
 
 	// The compose-hash guard: an empty pin is "no constraint" only under the
 	// release match.
@@ -1330,9 +1480,25 @@ func (fx *verdictFixture) cases() []verdictCase {
 		c.Policy = verdictPolicy{TrustedOSImages: []string{capturedOSImage}, TrustedComposeHashes: []string{}, ComposePolicy: "shipped"}
 		c.refuse(FailureMeasurementMismatch, VerifierIDDstack)
 	})
+	// The capture's own document with the root key's name added to
+	// allowed_envs, measured into the capture: a release in every other
+	// respect, so the back door is the one rule that can refuse it.
+	backdoored := withAllowedEnv(t, captured, "DSTACK_AUTHORIZED_KEYS")
+	requireOnlyViolation(t, backdoored, attest.ViolationRootBackdoorEnv)
+	bdQuote, bdLog, bdHash := fx.measuredRelease(backdoored)
+	fx.quoteNamed("measured_backdoor", bdQuote)
+	fx.eventLogs["measured_backdoor"] = bdLog
 	add(fx.base("app_compose_installs_a_root_key"), func(c *verdictCase) {
-		c.Bundle["app_compose"] = captured
+		c.CPUReportQuote = "measured_backdoor"
+		c.EventLog = "measured_backdoor"
+		c.Bundle["app_compose"] = backdoored
+		c.Policy.TrustedComposeHashes = []string{bdHash}
 		c.refuse(FailureMeasurementMismatch, VerifierIDDstack)
+	})
+	// The capture's own document is a published release, clean under the
+	// shared rules.
+	add(fx.base("app_compose_captured_release"), func(c *verdictCase) {
+		c.Bundle["app_compose"] = captured
 	})
 	add(fx.base("app_compose_not_the_measured_one"), func(c *verdictCase) {
 		c.Bundle["app_compose"] = clean
@@ -1422,6 +1588,16 @@ func (fx *verdictFixture) cases() []verdictCase {
 	}
 	posture("posture_gateway_attested_with_aci", attested, func(c *verdictCase) {
 		c.Bundle["upstream_attestation"] = map[string]any{"protocol": inject.UpstreamProtocolACI1, "base_url": verdictGatewayURL}
+		c.Expect.UpstreamAppraised = true
+	})
+	posture("posture_router_attested_with_tinfoil", attested, func(c *verdictCase) {
+		c.Bundle["upstream_attestation"] = map[string]any{"protocol": inject.UpstreamProtocolTinfoilV3, "base_url": verdictGatewayURL}
+		c.Expect.UpstreamAppraised = true
+	})
+	// V2 binds no nonce, so a block naming it is no appraisal at all.
+	posture("posture_router_attested_with_tinfoil_v2", attested, func(c *verdictCase) {
+		c.Bundle["upstream_attestation"] = map[string]any{"protocol": "tinfoil/v2", "base_url": verdictGatewayURL}
+		c.refuse(FailurePostureUpstreamUnverifiable, VerifierIDDstack)
 	})
 	carveOuts := []string{"root_backdoor_env:DSTACK_ROOT_PUBLIC_KEY"}
 	posture("posture_gateway_attested_reports_carve_outs", attested, func(c *verdictCase) {
@@ -1429,11 +1605,13 @@ func (fx *verdictFixture) cases() []verdictCase {
 			"protocol": inject.UpstreamProtocolACI1, "base_url": verdictGatewayURL, "carve_outs": carveOuts,
 		}
 		c.Expect.UpstreamCarveOuts = carveOuts
+		c.Expect.UpstreamAppraised = true
 	})
 	posture("posture_gateway_attested_empty_carve_outs", attested, func(c *verdictCase) {
 		c.Bundle["upstream_attestation"] = map[string]any{
 			"protocol": inject.UpstreamProtocolACI1, "base_url": verdictGatewayURL, "carve_outs": []string{},
 		}
+		c.Expect.UpstreamAppraised = true
 	})
 	// Without the bound appraisal bit the block is not what the node vouches
 	// for, so its list is not reported either.
@@ -1481,4 +1659,47 @@ func wrapBase64(s string, n int) string {
 		b.WriteString(s[i:min(i+n, len(s))])
 	}
 	return b.String()
+}
+
+// withAllowedEnv is doc with name added to its allowed_envs. The other fields
+// are kept as raw JSON; key order changes, which only moves the compose hash
+// the caller measures anyway.
+func withAllowedEnv(t *testing.T, doc, name string) string {
+	t.Helper()
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(doc), &fields); err != nil {
+		t.Fatalf("app_compose: %v", err)
+	}
+	var envs []string
+	if raw, ok := fields["allowed_envs"]; ok {
+		if err := json.Unmarshal(raw, &envs); err != nil {
+			t.Fatalf("allowed_envs: %v", err)
+		}
+	}
+	raw, err := json.Marshal(append(envs, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields["allowed_envs"] = raw
+	out, err := json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
+}
+
+// requireOnlyViolation fails unless the vectors' shared rules refuse doc for
+// want alone, so a case named for that rule cannot pass on another.
+func requireOnlyViolation(t *testing.T, doc string, want attest.ViolationCode) {
+	t.Helper()
+	pol, err := verdictComposePolicy(verdictPolicy{ComposePolicy: "shape_only"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte(doc))
+	_, err = attest.VerifyAppCompose(doc, map[string]string{attest.EventComposeHash: hex.EncodeToString(sum[:])}, pol)
+	var pe *attest.ComposePolicyError
+	if !errors.As(err, &pe) || len(pe.Violations) != 1 || pe.Violations[0].Code != want {
+		t.Fatalf("the document refuses with %v, want %s alone", err, want)
+	}
 }

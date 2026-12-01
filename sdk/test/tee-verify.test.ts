@@ -59,6 +59,7 @@ import {
     quoteRTMR,
     replayRTMR3,
     reportData,
+    runtimeMeasurements,
     trustedComposeSkeletons,
     trustedNodeImages,
     verifyAppCompose,
@@ -98,26 +99,39 @@ import {
 
 const testdata = (p: string) => new URL(`../../testdata/${p}`, import.meta.url)
 
-const quoteHex = readFileSync(testdata('attest/ds_quote_hex.txt'), 'utf8').trim()
-const eventLog = readFileSync(testdata('attest/ds_event_log.json'), 'utf8')
-const measured = (
-    JSON.parse(readFileSync(testdata('attest_vectors.json'), 'utf8')) as { measurements: Record<string, string> }
-).measurements
+// A production node's evidence bundle as served: dstack-0.6.5 on Phala's
+// current KMS.
+const capture = JSON.parse(readFileSync(testdata('attest/dstack065_bundle.json'), 'utf8')) as {
+    cpu_report: string
+    event_log: string
+    app_compose: string
+}
+const eventLog = capture.event_log
+const quote = Uint8Array.from(Buffer.from(capture.cpu_report, 'base64'))
+const measured = runtimeMeasurements(parseEventLog(eventLog))
 
-function measurement(name: string): string {
+// What Go recovers from the same bytes, from the policy its verdict vectors
+// pass the capture under.
+const goCapturedPolicy = (
+    JSON.parse(readFileSync(testdata('tee_verdict_vectors.json'), 'utf8')) as {
+        cases: { name: string; policy: { trusted_os_images: string[]; trusted_compose_hashes: string[] } }[]
+    }
+).cases.find((c) => c.name === 'dstack_pass_with_models')?.policy
+if (goCapturedPolicy === undefined) throw new Error('tee_verdict_vectors.json lost its dstack_pass_with_models case')
+
+function measurement(name: string, goValue?: string): string {
     const v = measured[name]
-    if (v === undefined || v === '') throw new Error(`attest_vectors.json has no ${name} measurement`)
+    if (v === undefined || v === '') throw new Error(`the capture's replay has no ${name} measurement`)
+    if (goValue !== undefined && v !== goValue) throw new Error(`the replay's ${name} is ${v}; Go recovers ${goValue}`)
     return v
 }
 
 // Read off the capture, never typed in: the os-image-hash is the trust anchor
 // the SDK has no default for, and a hand-copied value could drift from the
 // bytes the replay recovers.
-const COMPOSE_HASH = measurement('compose-hash')
-const OS_IMAGE = measurement('os-image-hash')
+const COMPOSE_HASH = measurement('compose-hash', goCapturedPolicy.trusted_compose_hashes[0])
+const OS_IMAGE = measurement('os-image-hash', goCapturedPolicy.trusted_os_images[0])
 const APP_ID = measurement('app-id')
-
-const quote = Uint8Array.from(Buffer.from(quoteHex, 'hex'))
 
 const b64 = (b: Uint8Array) => Buffer.from(b).toString('base64')
 const hex = (b: Uint8Array) => Buffer.from(b).toString('hex')
@@ -163,8 +177,8 @@ function capturedModels(): ModelEntry[] {
 
 /**
  * A copy of the capture whose report_data binds (pubkey, id) in the lower half
- * and the aux binding in the upper. The capture is pre-9.9 (a zero upper
- * half), so splicing the aux binding in is what makes it a 9.9 node at all.
+ * and the aux binding in the upper. The capture binds the real node's key, id
+ * and catalog, so both halves are replaced.
  */
 function quoteBoundTo(
     pubkey: string,
@@ -1004,9 +1018,12 @@ describe('BundleVerifier: dstack platform checks', () => {
     })
 
     it('refuses an event log that does not replay to the quote', async () => {
-        const tampered = JSON.parse(eventLog) as { event_payload?: string }[]
-        const first = tampered.find((e) => e.event_payload)
-        if (first) first.event_payload = 'aabb'
+        // A runtime event: a boot event's payload extends a register the
+        // boot chain checks, not RTMR3.
+        const tampered = JSON.parse(eventLog) as { imr: number; event_payload?: string }[]
+        const first = tampered.find((e) => e.imr === 3 && e.event_payload)
+        if (first === undefined) throw new Error('the capture has no runtime event with a payload')
+        first.event_payload = 'aabb'
         const v = await verify(bundle({ event_log: JSON.stringify(tampered) }))
         expect(v.failureTag).toBe('measurement_mismatch')
     })
@@ -1085,10 +1102,11 @@ describe('BundleVerifier: dstack platform checks', () => {
     })
 
     it('checks the key half before calling a zero upper half out of date', async () => {
-        // The unmodified capture: a zero upper half, and a lower half binding
-        // the captured node's key rather than ours.
-        expect(quote.subarray(REPORT_DATA_OFF + 32, REPORT_DATA_OFF + 64).every((b) => b === 0)).toBe(true)
-        const v = await verify(bundle({ cpu_report: b64(quote) }))
+        // The capture's lower half, binding the captured node's key rather
+        // than ours, under a zero upper half.
+        const q = Uint8Array.from(quote)
+        q.fill(0, REPORT_DATA_OFF + 32, REPORT_DATA_OFF + 64)
+        const v = await verify(bundle({ cpu_report: b64(q) }))
         expect(v.failureTag).toBe('key_binding_mismatch')
     })
 
@@ -1331,15 +1349,26 @@ describe('BundleVerifier: carried-collateral guard', () => {
 })
 
 describe('BundleVerifier: compose content', () => {
-    // The document the live CVM actually ran, from the same capture the quote
-    // and event log came from. One CVM, three files: splitting them across
-    // captures would let the hash gate pass while the halves described
-    // different machines.
-    function capturedAppCompose(): string {
+    // The document a 2026-08 Phala probe CVM published, with the root SSH key
+    // `phala deploy` gave it, from that CVM's /Info response verbatim. Its own
+    // quote and log are not used: its image, dstack-0.5.9, is no longer
+    // trusted, so a node on it is refused at the boot chain before any compose
+    // rule runs. probeBundle measures it into the 0.6.5 capture instead, as
+    // Go's probeFixture does.
+    function probeAppCompose(): string {
         const info = JSON.parse(readFileSync(testdata('attest/ds_info.json'), 'utf8')) as { tcb_info: string }
         const tcb = JSON.parse(info.tcb_info) as { app_compose: string }
-        if (!tcb.app_compose) throw new Error('the capture carries no app_compose')
+        if (!tcb.app_compose) throw new Error('the probe capture carries no app_compose')
         return tcb.app_compose
+    }
+
+    // The compose hash the probe's own event log measured.
+    const PROBE_COMPOSE_HASH = '6e6f3898b6c20ee50c12713a80453da2c992de95e857d64791b909037f157485'
+
+    function probeBundle(): TEEEvidenceBundle {
+        const { bundle: b, composeHash } = bundleMeasuring(probeAppCompose())
+        if (composeHash !== PROBE_COMPOSE_HASH) throw new Error(`the probe's document hashes to ${composeHash}`)
+        return b
     }
 
     /** A compose in the shape the deploy recipe publishes. */
@@ -1423,13 +1452,13 @@ describe('BundleVerifier: compose content', () => {
         }
     }
 
-    it('pins the root-backdoor rule specifically, not just "the capture fails"', () => {
-        // The capture violates the shared policy several ways, so a test
-        // asserting only that it is refused stays green with the backdoor rule
-        // deleted. The rule is asserted by name here, the refusal below.
+    it('pins the root-backdoor rule specifically, not just "the probe fails"', () => {
+        // The probe's document violates the shared policy several ways, so a
+        // test asserting only that it is refused stays green with the backdoor
+        // rule deleted. The rule is asserted by name here, the refusal below.
         let caught: unknown
         try {
-            verifyAppCompose(capturedAppCompose(), { [EVENT_COMPOSE_HASH]: COMPOSE_HASH }, zeroSignalComposePolicy())
+            verifyAppCompose(probeAppCompose(), { [EVENT_COMPOSE_HASH]: PROBE_COMPOSE_HASH }, zeroSignalComposePolicy())
         } catch (e) {
             caught = e
         }
@@ -1443,16 +1472,25 @@ describe('BundleVerifier: compose content', () => {
         expect(v.detail?.measurementChecks?.composeRelease).toBe(false)
     })
 
-    it('refuses the captured compose, which installs an operator-held root key', async () => {
+    it("accepts the capture's own published compose", async () => {
+        const v = await verify(bundle({ app_compose: capture.app_compose }))
+        expect(v.pass, v.failureTag).toBe(true)
+    })
+
+    it("refuses the probe's compose, which installs an operator-held root key", async () => {
         // Real silicon, a production OS image, a compose hash on the pin list,
         // and `phala deploy` appended the deploying machine's key as
         // DSTACK_AUTHORIZED_KEYS. Only reading the document sees that.
-        const v = await verify(bundle({ app_compose: capturedAppCompose() }), { composePolicy: zeroSignalComposePolicy() })
+        const v = await verify(probeBundle(), {
+            trustedComposeHashes: [PROBE_COMPOSE_HASH],
+            composePolicy: zeroSignalComposePolicy(),
+        })
         expect(v.failureTag).toBe('measurement_mismatch')
+        expect(v.detail?.composeViolations).toContain('root_backdoor_env')
     })
 
     it('tells the payer WHICH rule the node broke, as codes', async () => {
-        const v = await verify(bundle({ app_compose: capturedAppCompose() }))
+        const v = await verify(probeBundle(), { trustedComposeHashes: [PROBE_COMPOSE_HASH] })
         expect(v.failureTag).toBe('measurement_mismatch')
         expect(v.detail?.composeViolations).toContain('root_backdoor_env')
         // The proxy's env allowlist is threaded too, not just the unconditional rule.
@@ -1597,7 +1635,7 @@ describe('BundleVerifier: compose content', () => {
 
             // ...and a non-release is refused by the release match, not the pin.
             const { log, warns } = warnLog()
-            const refused = await verify(bundle({ app_compose: capturedAppCompose() }), {
+            const refused = await verify(probeBundle(), {
                 trustedComposeHashes: [],
                 composePolicy: enforcingBogus(),
                 log,
@@ -1625,8 +1663,8 @@ describe('BundleVerifier: compose content', () => {
         it('does not let a matching pin bypass the release match', async () => {
             // The pin narrows; it must never substitute, or "pin your own
             // hash" is a documented route around the release match.
-            const v = await verify(bundle({ app_compose: capturedAppCompose() }), {
-                trustedComposeHashes: [COMPOSE_HASH],
+            const v = await verify(probeBundle(), {
+                trustedComposeHashes: [PROBE_COMPOSE_HASH],
                 composePolicy: enforcingBogus(),
             })
             expect(v.failureTag).toBe('measurement_mismatch')
@@ -1811,7 +1849,7 @@ describe('checkPosture', () => {
     // The unit cases above pass the attested bit in directly, so they cannot
     // see what the verifier derives it from. Hard-coding true would admit
     // every https gateway; false would de-route every ACI node.
-    it('admits a bound gateway posture only with an aci/1 upstream_attestation block', async () => {
+    it('admits a bound gateway posture only with an aci/1 or tinfoil/v3 upstream_attestation block', async () => {
         const posture = {
             plaintext_terminates: PLAINTEXT_NAMED_UPSTREAM,
             upstream_base_url: 'https://gateway.example/v1',
@@ -1825,6 +1863,8 @@ describe('checkPosture', () => {
             // protocol this build recognizes.
             [{}, false],
             [upstream({ protocol: 'aci/2' }), false],
+            [upstream({ protocol: 'tinfoil/v3' }), true],
+            [upstream({ protocol: 'tinfoil/v2' }), false],
             [true, false],
             [[upstream()], false],
         ]

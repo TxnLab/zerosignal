@@ -26,15 +26,20 @@ import {
     ComposeError,
     ComposeSkeletonError,
     EVENT_COMPOSE_HASH,
+    EVENT_KEY_PROVIDER,
     composeSkeletonDigest,
     engineConfigForbiddenKeys,
     engineConfigViolations,
     extractComposeSkeleton,
     attestHexToBytes,
+    parseEventLog,
+    phalaKMSKeyProviderIds,
     phalaPreLaunchDigests,
+    runtimeMeasurements,
     verifyAppCompose,
     verifyComposeHash,
     verifyEventLog,
+    verifyKeyProvider,
     zeroSignalComposePolicy,
     zeroSignalSecretEnvNames,
 } from '../src/attest/index.js'
@@ -1061,5 +1066,86 @@ describe('engineConfigViolations', () => {
         expect(engineConfigViolations(engineCompose('      m:\n        adapters: [x]\n'))).toContain(
             'adapters',
         )
+    })
+})
+
+describe('verifyKeyProvider', () => {
+    const trusted = phalaKMSKeyProviderIds()[0]!
+    const leaked =
+        '3059301306072a8648ce3d020106082a8648ce3d030107034200048844eb42ccdf8c52fd4f174f362fcb9bbd19c45fd48f1edec2d8f1ca23536ec1a74021b4cee610c074f8294d431b2b7fee2c39e5333fdaf0a4522d43fb159d9f'
+    const untrusted = expect.objectContaining({ code: 'key_provider_untrusted' })
+    const hexOfText = (s: string) => Buffer.from(s, 'utf8').toString('hex')
+    const event = (payloadHex: string): Record<string, string> => ({ [EVENT_KEY_PROVIDER]: payloadHex })
+    const kms = (id: unknown) => event(hexOfText(JSON.stringify({ name: 'kms', id })))
+
+    // The two captures' own events, through the replay a verifier runs: the
+    // 0.5.9 node took its keys from the KMS whose root leaked, the 0.6.5 node
+    // from the one that replaced it.
+    it('passes the 0.6.5 capture and refuses the 0.5.9 one', () => {
+        const bundle = JSON.parse(
+            fs.readFileSync(path.join(testdataDir, 'attest/dstack065_bundle.json'), 'utf8'),
+        ) as { event_log: string }
+        const ids = phalaKMSKeyProviderIds()
+        expect(() => verifyKeyProvider(runtimeMeasurements(parseEventLog(bundle.event_log)), ids)).not.toThrow()
+        expect(() => verifyKeyProvider(runtimeMeasurements(parseEventLog(rawLog)), ids)).toThrow(untrusted)
+    })
+
+    it('matches an id whatever its case or 0x prefix, on either side', () => {
+        expect(() => verifyKeyProvider(kms(trusted), [trusted])).not.toThrow()
+        expect(() => verifyKeyProvider(kms('0X' + trusted.toUpperCase()), [trusted])).not.toThrow()
+        expect(() => verifyKeyProvider(kms(trusted), ['0x' + trusted.toUpperCase()])).not.toThrow()
+    })
+
+    it.each([
+        ['the leaked KMS', kms(leaked)],
+        ['no key-provider event', {}],
+        ['a key provider that is not a KMS', event(hexOfText(JSON.stringify({ name: 'local-sha256', id: trusted })))],
+        ['case-folded field names', event(hexOfText(JSON.stringify({ Name: 'kms', Id: trusted })))],
+        ['a null id', kms(null)],
+        ['a numeric id', kms(1)],
+        ['an empty id', kms('')],
+        ['a JSON array', event(hexOfText(JSON.stringify(['kms', trusted])))],
+        ['JSON null', event(hexOfText('null'))],
+        ['a payload that is not JSON', event(hexOfText('kms ' + trusted))],
+        // The bad byte sits inside a string, where a lossy decode would still
+        // parse to a trusted KMS.
+        [
+            'a payload that is not UTF-8',
+            event(hexOfText(`{"name":"kms","id":"${trusted}","x":"`) + 'ff' + hexOfText('"}')),
+        ],
+        ['a payload with a 0x prefix', event('0x' + hexOfText(JSON.stringify({ name: 'kms', id: trusted })))],
+        ['a payload of odd length', event(hexOfText(JSON.stringify({ name: 'kms', id: trusted })) + '0')],
+        ['a payload that is not hex', event('zz')],
+    ] as const)('refuses %s', (_name, m) => {
+        expect(() => verifyKeyProvider({ ...m }, [trusted])).toThrow(untrusted)
+    })
+
+    it('does not let an empty id match an empty trusted entry', () => {
+        expect(() => verifyKeyProvider(kms(''), [''])).toThrow(untrusted)
+        expect(() => verifyKeyProvider(kms('0x'), ['0x'])).toThrow(untrusted)
+    })
+
+    // Go's TestVerifyKeyProvider has the same rows.
+    it("falls back to Phala's KMS when the list is empty", () => {
+        expect(() => verifyKeyProvider(kms(trusted), [])).not.toThrow()
+        expect(() => verifyKeyProvider(kms(leaked), [])).toThrow(untrusted)
+        expect(() => verifyKeyProvider(kms(trusted))).not.toThrow()
+        expect(() => verifyKeyProvider(kms(leaked))).toThrow(untrusted)
+        expect(() => verifyKeyProvider({}, [])).toThrow(untrusted)
+        expect(() => verifyKeyProvider(event('zz'), [])).toThrow(untrusted)
+    })
+
+    it("judges a caller's own list, not Phala's", () => {
+        const other = '3059301306072a8648ce3d0201'
+        expect(() => verifyKeyProvider(kms(other), [other])).not.toThrow()
+        expect(() => verifyKeyProvider(kms(trusted), [other])).toThrow(untrusted)
+        expect(() => verifyKeyProvider(kms(other), [' 0X' + other.toUpperCase() + ' '])).not.toThrow()
+    })
+
+    it('refuses a payload past 1 KiB, however well-formed', () => {
+        const body = (pad: number) => `{"name":"kms","id":"${trusted}","x":"${'a'.repeat(pad)}"}`
+        const fits = 1024 - body(0).length
+        expect(() => verifyKeyProvider(event(hexOfText(body(fits))), [trusted])).not.toThrow()
+        expect(() => verifyKeyProvider(event(hexOfText(body(fits + 1))), [trusted])).toThrow(untrusted)
     })
 })

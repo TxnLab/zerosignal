@@ -366,6 +366,12 @@ type TEEStatus struct {
 	// Reported for a host to show or refuse on, never used for routing; an
 	// empty list proves nothing, since a relay can strip it.
 	UpstreamCarveOuts []string
+
+	// UpstreamAppraised is tee.Verdict.UpstreamAppraised: verifier step 7
+	// admitted the named upstream on the attested branch. Never used for
+	// routing. A host shows the upstream_attested tier only when this is set,
+	// UpstreamCarveOuts is empty and the status is attested (SPEC § 3c).
+	UpstreamAppraised bool
 }
 
 // TEENode is what a tee.Verifier checks o's evidence against.
@@ -544,8 +550,10 @@ type ModelCapacity struct {
 	// print its own reassuring label into whatever renders this. See
 	// inject.OperatorDetailsModel.Retention for the ladder and its trust
 	// ceiling; the short version is that the ordering is by EVIDENCE, every tier
-	// below tee_attested describes only the destination, and "" means unknown
-	// rather than "retains".
+	// below tee_attested except upstream_attested describes only the
+	// destination, and "" means unknown rather than "retains". This field is
+	// the node's word: a host that renders upstream_attested must first check
+	// the node's TEE verdict (SPEC § 3c).
 	//
 	// DISPLAY ONLY, and deliberately NOT aggregated into a cross-operator
 	// consensus the way Source / CanonicalID / WeightsDigest are. Those describe

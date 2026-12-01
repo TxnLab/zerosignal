@@ -218,6 +218,10 @@ var admissibleCases = []admissibleVector{
 var upstreamAttestedCases = []upstreamAttestedVector{
 	{`{"protocol":"aci/1","base_url":"https://gateway.example/v1"}`, true, ""},
 	{`{"protocol":"aci/1"}`, true, "presence of a recognized protocol is the whole check; nothing else is verified here"},
+	{`{"protocol":"tinfoil/v3","base_url":"https://inference.tinfoil.sh/v1"}`, true, ""},
+	{`{"protocol":"tinfoil/v2"}`, false, "V2 binds no nonce, so it is not a recognized protocol"},
+	{`{"protocol":"tinfoil"}`, false, "the version is part of the value"},
+	{`{"protocol":"Tinfoil/v3"}`, false, "exact match"},
 	{"", false, "absent"},
 	{"null", false, ""},
 	{"{}", false, "an empty block names no protocol, so it is unverifiable"},

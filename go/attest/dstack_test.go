@@ -596,3 +596,36 @@ func keys(m map[string]string) []string {
 	}
 	return out
 }
+
+// TestVerifyKeyProvider covers what the verdict vectors cannot, since their
+// policies carry no KMS list of their own: a caller's list, and an empty id
+// against an empty entry. The fallback to Phala's list is here too, though the
+// vectors' "none" policy pins it as well. The TypeScript suite has the same
+// rows.
+func TestVerifyKeyProvider(t *testing.T) {
+	event := func(id string) map[string]string {
+		return map[string]string{EventKeyProvider: hex.EncodeToString([]byte(`{"name":"kms","id":"` + id + `"}`))}
+	}
+	phala := PhalaKMSKeyProviderIDs()[0]
+	const other = "3059301306072a8648ce3d0201"
+	for _, c := range []struct {
+		name string
+		m    map[string]string
+		ids  []string
+		pass bool
+	}{
+		{"a caller's own KMS", event(other), []string{other}, true},
+		{"Phala's KMS against a caller's list", event(phala), []string{other}, false},
+		{"an empty list falls back to Phala's", event(phala), nil, true},
+		{"an empty non-nil list falls back too", event(phala), []string{}, true},
+		{"the fallback refuses another KMS", event(other), nil, false},
+		{"an empty id never matches an empty entry", event(""), []string{"", "0x"}, false},
+		{"the list's entries are normalized too", event(other), []string{" 0X" + strings.ToUpper(other) + " "}, true},
+		{"no event", map[string]string{}, []string{other}, false},
+	} {
+		err := VerifyKeyProvider(c.m, c.ids)
+		if c.pass != (err == nil) || (err != nil && !errors.Is(err, ErrKeyProviderUntrusted)) {
+			t.Errorf("%s: err = %v, want pass %v", c.name, err, c.pass)
+		}
+	}
+}

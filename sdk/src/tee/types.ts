@@ -55,6 +55,16 @@ export interface Verdict {
      */
     upstreamCarveOuts?: string[]
     /**
+     * True on a passing dstack verdict whose step 7 admitted the named
+     * upstream on the attested branch: the bound posture sets
+     * upstream_attested and the bundle's block names a protocol this build
+     * recognizes. What SPEC § 3c's upstream_attested tier needs from the
+     * verifier, with upstreamCarveOuts empty; the tier itself is unbound, so a
+     * host shows it only on this. Undefined otherwise. Mirrors
+     * tee.Verdict.UpstreamAppraised.
+     */
+    upstreamAppraised?: true
+    /**
      * What the verifier saw. Display only, except measurementChecks, which
      * routing reads through probeAttestation's TEEStatus.
      */
