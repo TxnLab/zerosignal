@@ -177,10 +177,23 @@ func grossRate(usdPer1M, grossFactor float64) float64 {
 // rather than as one operator's terms. See modelEntryFor for what happens to
 // the rates. The authoritative per-request price is the microUSDC the chosen
 // node signs into the reserve ticket.
+//
+// One entry per model rather than per wire id: ids the nodes serve as the same
+// model are listed once, under the group's listed id (zs.ModelGroup), with the
+// aggregate across every spelling.
 func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
+	grossFactor, feeKnown := s.grossFactorNow()
+	if groups, ok := s.ModelGroups(r.Context()); ok {
+		out := inject.NewOpenAIModelList(len(groups))
+		for _, g := range groups {
+			out.Data = append(out.Data, modelEntryFor(groupDetails(g, g.ID), grossFactor, feeKnown))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(out)
+		return
+	}
 	models := s.registryProvider.AllModels(r.Context())
 	byID := s.modelDetailsByID(r.Context())
-	grossFactor, feeKnown := s.grossFactorNow()
 	out := inject.NewOpenAIModelList(len(models))
 	for _, id := range models {
 		d, ok := byID[id]
@@ -326,7 +339,7 @@ func (s *Server) handleDetails(w http.ResponseWriter, r *http.Request) {
 	if feeBps, ok := s.FeeRate(); ok {
 		out.FeeBps = feeBps
 	}
-	for _, d := range s.registryProvider.AllModelDetails(r.Context()) {
+	for _, d := range s.aggregateModelDetails(r.Context()) {
 		out.Models = append(out.Models, modelEntry{
 			ID:                           d.ID,
 			ContextWindow:                d.ContextWindow,
@@ -695,6 +708,20 @@ func (s *Server) handleGetModel(w http.ResponseWriter, r *http.Request) {
 		writeOpenAIError(w, http.StatusBadRequest, "invalid_request_error", "missing_model_id", "model id is required")
 		return
 	}
+	grossFactor, feeKnown := s.grossFactorNow()
+	// Every member of a group answers, under its own id: a tool that saved a
+	// spelling the list no longer shows still resolves it, and can send it.
+	if groups, ok := s.ModelGroups(r.Context()); ok {
+		for _, g := range groups {
+			if slices.Contains(g.Members, id) {
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(modelEntryFor(groupDetails(g, id), grossFactor, feeKnown))
+				return
+			}
+		}
+		notFound()
+		return
+	}
 	if !slices.Contains(s.registryProvider.AllModels(r.Context()), id) {
 		notFound()
 		return
@@ -707,8 +734,34 @@ func (s *Server) handleGetModel(w http.ResponseWriter, r *http.Request) {
 		d = inject.OperatorDetailsModel{ID: id}
 	}
 	w.Header().Set("Content-Type", "application/json")
-	grossFactor, feeKnown := s.grossFactorNow()
 	_ = json.NewEncoder(w).Encode(modelEntryFor(d, grossFactor, feeKnown))
+}
+
+// groupDetails is g's aggregate listed under id, bare when no node declared
+// capability info for it.
+// aggregateModelDetails is the /v1/zs/details model list: one entry per model,
+// as /v1/models lists it, unless the payer keeps spellings apart. `zs-proxy
+// models` and `connect` read this list, so grouping only /v1/models would leave
+// a tool configured with every spelling.
+func (s *Server) aggregateModelDetails(ctx context.Context) []inject.OperatorDetailsModel {
+	groups, ok := s.ModelGroups(ctx)
+	if !ok {
+		return s.registryProvider.AllModelDetails(ctx)
+	}
+	out := make([]inject.OperatorDetailsModel, 0, len(groups))
+	for _, g := range groups {
+		out = append(out, groupDetails(g, g.ID))
+	}
+	return out
+}
+
+func groupDetails(g zs.ModelGroup, id string) inject.OperatorDetailsModel {
+	if g.Details == nil {
+		return inject.OperatorDetailsModel{ID: id}
+	}
+	d := *g.Details
+	d.ID = id
+	return d
 }
 
 // readClientBody buffers r.Body capped at MaxClientBodyBytes. On failure it

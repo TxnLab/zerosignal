@@ -1600,6 +1600,8 @@ describe('the sweep', () => {
         const ops = [op(1), op(2), op(3)]
         const h = harness(ops, {
             deps: { privacy: 'relay_required', sweepDelay: () => 0 },
+            // Pooling other spellings reads allOperators too; off, every read is a relay draw.
+            pick: { splitEquivalentModels: true },
             registry: {
                 allOperators: async () => {
                     draws++
@@ -2404,5 +2406,121 @@ describe('a free credit', () => {
         await h.run(chat())
         expect(sent(h.rc.calls.at(-1)!)).toBeDefined()
         expect(store.held()).toBe(want)
+    })
+})
+
+describe('a node serving the model under another spelling', () => {
+    const spelling = (id: number, model: string, staging = false) =>
+        withCap(op(id, { models: [model], staging }), { inputUsdPer1m: 1, outputUsdPer1m: 1, source: 'hf:org/m' }, model)
+
+    it('is reserved and sealed under its own id', async () => {
+        const pooled = spelling(2, 'other')
+        Object.assign(pooled.modelCapacities.other!, { maxOutputTokens: 64, contextWindow: 100_000 })
+        const h = harness([spelling(1, MODEL, true), pooled])
+        const em = await h.run(chat(',"max_tokens":1000'))
+        expect(em.failed).toBeUndefined()
+        expect(h.rc.calls.map((c) => [c.op.id, c.req.model])).toEqual([[2, 'other']])
+        // The registry's own record, not selection's alias, sized from its own
+        // capacity, the clamp included.
+        expect(h.rc.calls[0]!.op.models).toEqual(['other'])
+        expect(h.rc.calls[0]!.op.modelCapacities).toEqual(pooled.modelCapacities)
+        expect(h.rc.calls[0]!.req.max_output_count).toBe(64)
+        expect(em.runs[0]!.op.models).toEqual(['other'])
+        expect(em.runs[0]!.model).toBe('other')
+        expect(JSON.parse(em.runs[0]!.body as string).model).toBe('other')
+    })
+
+    // As Go's TestDispatch_ResizesAPooledNodeAfterAReprobe.
+    it('is re-sized from its own refreshed capacity after a re-probe', async () => {
+        const healed = spelling(2, 'other')
+        Object.assign(healed.modelCapacities.other!, { maxOutputTokens: 32, contextWindow: 100_000 })
+        const h = harness([spelling(1, MODEL, true), spelling(2, 'other')], {
+            // No estimate for the model: max_output derives from the capacity.
+            deps: { estimatePolicy: { maxOutputByModel: {}, fallbackMaxOutput: 4096 } },
+            registry: { reprobeEphemeral: async () => healed },
+            answer: async (o, req, _hop, n) => {
+                if (n === 0) throw new NoEphemeralError()
+                return reservedFor(o, req)
+            },
+        })
+        await h.run(chat())
+        expect(h.rc.calls.map((c) => [c.op.id, c.req.model])).toEqual([
+            [2, 'other'],
+            [2, 'other'],
+        ])
+        expect(h.rc.calls[1]!.req.max_output_count).toBe(32)
+    })
+
+    // As Go's TestDispatch_ResweepReservesANewlyPooledNodeUnderItsOwnID.
+    it('is reserved under its own id when only a re-sweep pools it', async () => {
+        const fleet = [spelling(1, MODEL)]
+        const h = harness(fleet, {
+            deps: { sweepDelay: () => 0 },
+            answer: async (o, req) => {
+                if (o.id === 1) {
+                    if (fleet.length === 1) fleet.push(spelling(2, 'other'))
+                    throw gateway()
+                }
+                return reservedFor(o, req)
+            },
+        })
+        const em = await h.run(chat())
+        expect(em.failed).toBeUndefined()
+        const pooled = h.rc.calls.filter((c) => c.op.id === 2).map((c) => c.req.model)
+        expect(pooled.length).toBeGreaterThan(0)
+        expect(new Set(pooled)).toEqual(new Set(['other']))
+    })
+
+    // The reserve's price check reads the rates the node declares for its own
+    // id; reading them for the requested id finds none and fails open.
+    it('has its ticket price checked against its own id', async () => {
+        const h = harness([spelling(1, MODEL, true), spelling(2, 'other')], {
+            deps: { feeRate: () => 0 },
+            answer: async (o, req) => {
+                const r = reservedFor(o, req)
+                Object.assign(r.ticket, { input_rate: 1e9, output_rate: 1e9, max_price: 1e9 })
+                return r
+            },
+        })
+        const em = await h.run(chat())
+        expect(em.failed!.code).toBe('ticket_price_rejected')
+    })
+
+    // As Go's TestDispatch_RequireTEEFollowsTheModelAcrossSpellings.
+    it.each([
+        ['other', MODEL, true],
+        [MODEL, 'other', true],
+        ['unrelated', MODEL, false],
+    ])('is gated by require_tee_models naming %s when %s is asked for', async (listed, requested, gated) => {
+        const h = harness([spelling(1, MODEL), spelling(2, 'other')], {
+            deps: { requireTeeModels: [listed] },
+            answer: async () => Promise.reject(new ReserveHTTPError({ status: 400, code: 'invalid_request' })),
+        })
+        const em = await h.run(`{"model":"${requested}","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}`)
+        expect(em.failed!.code === 'no_tee_capacity').toBe(gated)
+    })
+
+    // An image edit never pools, so another spelling's TEE gate doesn't reach
+    // it; as Go's.
+    it('lends no TEE gate to an image edit', async () => {
+        const edits = (id: number, model: string) =>
+            withCap(op(id, { models: [model] }), { imageEditRateMicroUsdc: 40_000, source: 'hf:org/m' }, model)
+        const boundary = 'XBOUNDARY'
+        const body =
+            `--${boundary}\r\nContent-Disposition: form-data; name="model"\r\n\r\n${MODEL}\r\n` +
+            `--${boundary}\r\nContent-Disposition: form-data; name="image"; filename="a.png"\r\nContent-Type: image/png\r\n\r\nPNG\r\n` +
+            `--${boundary}--\r\n`
+        const h = harness([edits(1, MODEL), edits(2, 'other')], { deps: { requireTeeModels: ['other'] } })
+        const em = await h.run(body, { endpoint: '/v1/images/edits', contentType: `multipart/form-data; boundary=${boundary}` })
+        expect(em.failed).toBeUndefined()
+        expect(ids(h.rc.calls)).toEqual([1])
+    })
+
+    it('is left out with splitEquivalentModels', async () => {
+        const h = harness([spelling(1, MODEL, true), spelling(2, 'other')], { pick: { splitEquivalentModels: true } })
+        const em = await h.run(chat())
+        // Only the staging node serves the named spelling.
+        expect(em.failed!.code).toBe('no_production_operator')
+        expect(h.rc.calls).toHaveLength(0)
     })
 })

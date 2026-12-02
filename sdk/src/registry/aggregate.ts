@@ -16,6 +16,7 @@
 import type { ModelCoordinates, ModelReasoning, OperatorDetailsModel } from '@txnlab/zs-proto/inject'
 
 import { type BuiltinToolDef, type ModelCapacity, type Operator, servesImageEdit, servesImageGen } from '../operator.js'
+import { groupIdentityKey, listedId, poolSpellings } from '../routing/equivalent.js'
 import { capacityOf } from '../sizing.js'
 
 /** The models of every node keep admits, first seen first. */
@@ -26,6 +27,48 @@ export function aggregateModels(ops: readonly Operator[], keep: (op: Operator) =
         for (const m of op.models) seen.add(m)
     }
     return [...seen]
+}
+
+/**
+ * One model the catalog lists, Go's zs.ModelGroup: id is the spelling listed
+ * for it, members every wire id the admitted nodes serve it under (id
+ * included), sorted, and details the capability fold across every member,
+ * under id. A model no other id matches is a group of one.
+ */
+export interface ModelGroup {
+    id: string
+    members: string[]
+    details: OperatorDetailsModel | undefined
+}
+
+/**
+ * The ids of every node keep admits, grouped by identity, in the order
+ * aggregateModels lists each group's first member. Go's groupModels; see
+ * routing/equivalent.ts for the identity rules and the listed id.
+ */
+export function aggregateModelGroups(ops: readonly Operator[], keep: (op: Operator) => boolean): ModelGroup[] {
+    const kept = ops.filter(keep)
+    const ids = aggregateModels(kept, () => true)
+    const order: string[] = []
+    const members = new Map<string, string[]>()
+    for (const id of ids) {
+        const key = groupIdentityKey(kept, id)
+        const m = members.get(key)
+        if (m === undefined) {
+            order.push(key)
+            members.set(key, [id])
+        } else m.push(id)
+    }
+    return order.map((key) => {
+        const sorted = [...members.get(key)!].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+        const id = listedId(kept, sorted)
+        // What a request for the listed id reaches: its own nodes and the
+        // nodes routing pools for it, as in Go. A node the vote grouped but
+        // routing never reaches lends the listing no price or window.
+        const reach = [...kept, ...poolSpellings(kept, id).aliases]
+        const details = aggregateModelDetails(reach, (op) => op.models.includes(id)).find((d) => d.id === id)
+        return { id, members: sorted, details }
+    })
 }
 
 /**

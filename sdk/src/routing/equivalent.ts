@@ -3,12 +3,16 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-// Pooling operators that serve the SAME model under a DIFFERENT wire id into
-// one dispatch candidate list, merged by price. Client-side only: Go's
-// pickCandidates dispatches one model id and has no twin. Its display-side
-// relative is registry.go's aggregate (aggregateDigest, aggregateSource,
-// aggregateIdentity), which folds the same three identity fields per id but
-// never pools across ids.
+// Which wire ids name the same model (SPEC §3c "One model, many wire ids").
+// Two users, kept apart:
+//   - The SDK, mirroring proto/go/zs/equivalent.go and pinned with it by
+//     testdata/equivalent_model_vectors.json: identityRowsOf onward
+//     (operatorIdentityMatcher, groupIdentityKey, listedId, poolSpellings,
+//     aliasAs). Dispatch hands poolSpellings' aliases to the one selectTargets.
+//   - The client app's own catalog rows: modelIdentityMatcher over
+//     IdentityRows, equivalentSpellingLists and mergeOrderedByCost. That path
+//     ranks each id apart and merges by price, which undoes selection's steps
+//     after its price sort; the SDK doesn't use it.
 //
 // Identity is layered — published weights digest, else declared HuggingFace
 // source, else the node's curated frontier canonical — and never a name-parser
@@ -20,6 +24,8 @@ import {
     type Operator,
     selectTargets,
 } from '@txnlab/zs-proto/selection'
+
+import { nodeRefString } from '../types.js'
 
 /** The identity fields one operator advertises for one model id. */
 export interface ModelIdentity {
@@ -215,6 +221,137 @@ export function equivalentSpellingLists<R extends IdentityRow>(
         if (list.length > 0) lists.push(list)
     }
     return lists
+}
+
+// --- The same rules over the SDK's own Operator, mirroring proto/go/zs/equivalent.go
+// and pinned with it by testdata/equivalent_model_vectors.json. The functions
+// above serve the client app's catalog rows; these serve the SDK's catalog and
+// dispatch.
+
+/** The identity rows of ops: reachable reads as 'ok', and a served id with no capability entry declares nothing. */
+export function identityRowsOf(ops: readonly IdentityOperator[]): IdentityRow[] {
+    return ops.map((op) => {
+        const modelInfos = new Map<string, ModelIdentity>()
+        for (const id of op.models) modelInfos.set(id, identityOf(op, id))
+        return { reachability: op.reachable ? 'ok' : 'failing', modelInfos }
+    })
+}
+
+/** The fields of an SDK Operator identity reads. */
+export interface IdentityOperator {
+    id: number
+    ownerAddr: string
+    reachable: boolean
+    models: readonly string[]
+    modelCapacities: Readonly<Record<string, { weightsDigest?: string; source?: string; canonicalId?: string } | undefined>>
+}
+
+/**
+ * The identity of model across ops as a predicate on one node's advertisement
+ * of some id, or undefined when no tier yields one. Go's modelIdentityMatcher.
+ */
+export function operatorIdentityMatcher<O extends IdentityOperator>(
+    ops: readonly O[],
+    model: string,
+): ((op: O, id: string) => boolean) | undefined {
+    const rows = identityRowsOf(ops)
+    const matches = modelIdentityMatcher(rows, model)
+    if (matches === undefined) return undefined
+    return (op, id) => op.models.includes(id) && matches(identityOf(op, id))
+}
+
+// op's identity fields for id; a served id with no capability entry declares none.
+function identityOf(op: IdentityOperator, id: string): ModelIdentity {
+    const c = Object.hasOwn(op.modelCapacities, id) ? op.modelCapacities[id] : undefined
+    return { weightsDigest: c?.weightsDigest, source: c?.source, canonicalId: c?.canonicalId }
+}
+
+/**
+ * The nodes that serve model under another wire id whose declaration for it
+ * matches model's identity, each as an alias serving model (aliasAs), by
+ * nodeRef key: the alias, the registry's own record, and the id to send. Go's
+ * poolSpellings, pinned by the vectors' `pooled`.
+ *
+ * Dispatch hands the aliases to the same selectTargets as model's own nodes,
+ * so a pooled node meets every rule of the request under its own capacities,
+ * the caller's provider order and a pin on it included. A node serving model
+ * itself is never aliased; one serving two other matching ids is aliased under
+ * the first it lists.
+ */
+export interface SpellingPool<O> {
+    aliases: O[]
+    /** The wire id each pooled node is sent under, by `${op}/${node}`. */
+    wireIds: Map<string, string>
+    /** The registry's own record of each pooled node, by the same key. */
+    orig: Map<string, O>
+}
+
+export function poolSpellings<O extends IdentityOperator & { nodeId: number }>(all: readonly O[], model: string): SpellingPool<O> {
+    const pool: SpellingPool<O> = { aliases: [], wireIds: new Map(), orig: new Map() }
+    const matches = operatorIdentityMatcher(all, model)
+    if (matches === undefined) return pool
+    for (const op of all) {
+        if (op.models.includes(model)) continue
+        const id = op.models.find((m) => m !== model && matches(op, m))
+        if (id === undefined) continue
+        const key = nodeRefString({ op: op.id, node: op.nodeId })
+        pool.aliases.push(aliasAs(op, id, model))
+        pool.wireIds.set(key, id)
+        pool.orig.set(key, op)
+    }
+    return pool
+}
+
+/**
+ * op presented as serving model with the capacities it declares for id, in
+ * id's place in its catalog, so catalog breadth, the weights vote and the
+ * ranking log read the node as it is. Go's aliasAs.
+ */
+export function aliasAs<O extends IdentityOperator>(op: O, id: string, model: string): O {
+    // Null-prototype, as the probe builds it, so an id like __proto__ stays a key.
+    const modelCapacities: Record<string, unknown> = Object.assign(Object.create(null), op.modelCapacities)
+    if (Object.hasOwn(op.modelCapacities, id)) modelCapacities[model] = op.modelCapacities[id]
+    delete modelCapacities[id]
+    return { ...op, models: op.models.map((m) => (m === id ? model : m)), modelCapacities }
+}
+
+/**
+ * The identity the nodes serving id vote for it, Go's groupIdentityKey: digest,
+ * then source, then canonical, then the bare id. Silence abstains; two distinct
+ * values at a tier withdraw the claim.
+ */
+export function groupIdentityKey(ops: readonly IdentityOperator[], id: string): string {
+    const rows = identityRowsOf(ops)
+    const bare = `id:${id}`
+    const digests = distinct(rows, id, digestOf)
+    if (digests.size > 0) return digests.size === 1 ? `digest:${[...digests][0]!}` : bare
+    const sources = distinct(rows, id, sourceOf)
+    if (sources.size > 0) {
+        const s = sources.size === 1 ? [...sources][0]! : ''
+        return s ? `src:${s}` : bare
+    }
+    const canonicals = distinct(rows, id, canonicalOf)
+    return canonicals.size === 1 ? `canonical:${[...canonicals][0]!}` : bare
+}
+
+/** Who answers for a node: its on-chain owner, else its operator id. */
+export function ownerKey(op: IdentityOperator): string {
+    return op.ownerAddr !== '' ? op.ownerAddr : `operator:${op.id}`
+}
+
+/** The member served by the most distinct owners, ties to the smallest; members is sorted. Go's listedID. */
+export function listedId(ops: readonly IdentityOperator[], members: readonly string[]): string {
+    let best = ''
+    let bestOwners = -1
+    for (const id of members) {
+        const owners = new Set<string>()
+        for (const op of ops) if (op.models.includes(id)) owners.add(ownerKey(op))
+        if (owners.size > bestOwners) {
+            best = id
+            bestOwners = owners.size
+        }
+    }
+    return best
 }
 
 /**

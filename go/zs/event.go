@@ -83,8 +83,12 @@ type ReserveRetrying struct {
 
 // ReserveSucceeded fires once, when a node issues a signed ticket.
 type ReserveSucceeded struct {
-	TicketID  string
-	Target    NodeRef
+	TicketID string
+	Target   NodeRef
+	// Model is the wire id the ticket was reserved under: the request's own,
+	// or the node's spelling of the same model when the request was routed to
+	// a node serving it under another id (Config.SplitEquivalentModels).
+	Model     string
 	MaxPrice  uint64 // microUSDC
 	ExpiresAt time.Time
 }

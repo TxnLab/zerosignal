@@ -32,7 +32,9 @@ func (s *Server) dispatch(w http.ResponseWriter, r *http.Request, endpoint strin
 		// The node's own frames are the response, error frames included.
 		FramesOnly: true,
 	}
-	newHTTPEmitter(w, r, format, s.fundingHint()).serve(s.Client.Stream(r.Context(), req).Events())
+	e := newHTTPEmitter(w, r, format, s.fundingHint())
+	e.requestedModel = zs.ExtractModel(body)
+	e.serve(s.Client.Stream(r.Context(), req).Events())
 }
 
 // fundingHint is the web app, added to a wallet_unfunded error after the
@@ -62,6 +64,10 @@ type httpEmitter struct {
 	usageFrame bool
 	// fundingHint completes a wallet_unfunded message.
 	fundingHint string
+	// requestedModel is the model the caller named, and servedModel the node's
+	// own spelling of it when the turn was reserved under another id; the
+	// response names requestedModel (renameResponseModel).
+	requestedModel, servedModel string
 }
 
 func newHTTPEmitter(w http.ResponseWriter, r *http.Request, format clientFormat, fundingHint string) *httpEmitter {
@@ -95,6 +101,12 @@ func (e *httpEmitter) serve(events iter.Seq2[zs.Event, error]) {
 		switch ev := ev.(type) {
 		case zs.MaxOutputClamped:
 			e.clamped(ev.Ceiling)
+		case zs.ReserveSucceeded:
+			// The last reserve is the one the turn runs on.
+			e.servedModel = ""
+			if e.requestedModel != "" && ev.Model != e.requestedModel {
+				e.servedModel = ev.Model
+			}
 		case zs.ResponseStarted:
 			started = &ev
 			if ev.Streaming && e.open(ev.Status) != nil {
@@ -183,6 +195,7 @@ func (e *httpEmitter) reply(status int, header http.Header, body []byte, usage *
 	if usage != nil {
 		setUsageHeaders(h, *usage)
 	}
+	body = renameResponseModel(body, e.servedModel, e.requestedModel)
 	// A pass-through for anything that isn't a chat completion (a sealed
 	// error).
 	if e.format == formatLegacyCompletions {
@@ -213,6 +226,9 @@ func (e *httpEmitter) open(status int) error {
 }
 
 func (e *httpEmitter) frame(f zs.Frame) error {
+	if f.Sealed {
+		f.Data = renameResponseModel(f.Data, e.servedModel, e.requestedModel)
+	}
 	if f.Sealed && e.format == formatLegacyCompletions {
 		f.Data = completionsChunkFromChat(f.Data)
 	}

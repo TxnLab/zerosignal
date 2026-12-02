@@ -31,6 +31,30 @@ Kept above the version history rather than inside it because a heading here that
 generation would make "does this peer speak it?" unanswerable — nothing on the wire carries
 the answer.
 
+### 2026-12-01 — one model, many wire ids
+
+Both payer SDKs treat the wire ids operators serve one model under as one model (SPEC §3c "One
+model, many wire ids"): the same weights digest, else the same `source` repo, else the same
+`canonical_id`. Before, the chat app merged them in its picker and the SDKs did not, so
+`zs-proxy`'s `/v1/models` listed DeepSeek V4.1 Flash twice and a request for one spelling never
+reached a node serving the other.
+
+- `/v1/models` and the Go handler's `/v1/zs/details` aggregate (what `zs-proxy models` and
+  `connect` read) list one entry per model, under the spelling the most owners serve, priced
+  from what a request for that id reaches; `GET /v1/models/{id}` answers every member. `Client.ModelGroups` ↔ `modelGroups`, over the
+  registries' `ModelGroups` ↔ `modelGroups` (`groupModels` ↔ `aggregateModelGroups`).
+- Dispatch pools the nodes serving another spelling into a request's candidates
+  (`poolSpellings` ↔ `poolSpellings`): each is handed to the one `SelectTargets` as serving the
+  requested id with its own id's capacities, so every selection rule, pin and post-pass applies
+  to it, and the max_output clamp and a `previous_response_id` continuation see it too. Each is
+  reserved and sealed under its own id; the body is renamed with `inject.SetModel` ↔ `setModel`
+  (in `payer_mutator_vectors.json`), and the HTTP surfaces splice the response's `model` value
+  back to the caller's. `RequireTEEModels` ↔ `requireTeeModels` gates every spelling of a
+  listed model. Image edits pool nothing.
+- `ReserveSucceeded.Model` ↔ `reserve.succeeded.model` names the id the ticket was reserved under.
+- `Config.SplitEquivalentModels` ↔ `splitEquivalentModels` turns all of it off.
+- `testdata/equivalent_model_vectors.json` pins the grouping, the per-node match and the pool.
+
 ### 2026-12-01 — Phala's pre-launch script v0.0.21 and `port_policy` (0.24.1)
 
 A node Phala deployed on 2026-12-01 was refused with two `compose_policy` violations, though

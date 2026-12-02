@@ -875,5 +875,104 @@
       "changed": true,
       "want": "{\"store\":false,\"�\":2,\"😀\":1}"
     }
+  ],
+  "set_model_to": "deepseek/deepseek-v4.1-flash",
+  "set_model": [
+    {
+      "name": "empty_body",
+      "body": "",
+      "changed": false,
+      "want": ""
+    },
+    {
+      "name": "not_json",
+      "body": "{\"model\":",
+      "changed": false,
+      "want": "{\"model\":"
+    },
+    {
+      "name": "top_level_array",
+      "body": "[{\"model\":\"m\"}]",
+      "changed": false,
+      "want": "[{\"model\":\"m\"}]"
+    },
+    {
+      "name": "top_level_null",
+      "body": "null",
+      "changed": false,
+      "want": "null"
+    },
+    {
+      "name": "absent",
+      "body": "{\"messages\":[]}",
+      "changed": true,
+      "want": "{\"messages\":[],\"model\":\"deepseek/deepseek-v4.1-flash\"}"
+    },
+    {
+      "name": "other_model",
+      "body": "{\"model\":\"deepseek-v4-1-flash\",\"stream\":true}",
+      "changed": true,
+      "want": "{\"model\":\"deepseek/deepseek-v4.1-flash\",\"stream\":true}"
+    },
+    {
+      "name": "same_model",
+      "body": "{\"model\":\"deepseek/deepseek-v4.1-flash\",\"stream\":true}",
+      "changed": false,
+      "want": "{\"model\":\"deepseek/deepseek-v4.1-flash\",\"stream\":true}"
+    },
+    {
+      "name": "same_model_escaped_slash",
+      "body": "{\"model\":\"deepseek\\/deepseek-v4.1-flash\"}",
+      "changed": false,
+      "want": "{\"model\":\"deepseek\\/deepseek-v4.1-flash\"}"
+    },
+    {
+      "name": "model_null",
+      "body": "{\"model\":null}",
+      "changed": true,
+      "want": "{\"model\":\"deepseek/deepseek-v4.1-flash\"}"
+    },
+    {
+      "name": "model_number",
+      "body": "{\"model\":7}",
+      "changed": true,
+      "want": "{\"model\":\"deepseek/deepseek-v4.1-flash\"}"
+    },
+    {
+      "name": "nested_not_top_level",
+      "body": "{\"metadata\":{\"model\":\"x\"},\"model\":\"y\"}",
+      "changed": true,
+      "want": "{\"metadata\":{\"model\":\"x\"},\"model\":\"deepseek/deepseek-v4.1-flash\"}"
+    },
+    {
+      "name": "repeated_key_last_same",
+      "body": "{\"model\":\"x\",\"model\":\"deepseek/deepseek-v4.1-flash\"}",
+      "changed": false,
+      "want": "{\"model\":\"x\",\"model\":\"deepseek/deepseek-v4.1-flash\"}"
+    },
+    {
+      "name": "repeated_key_last_other",
+      "body": "{\"model\":\"deepseek/deepseek-v4.1-flash\",\"model\":\"x\"}",
+      "changed": true,
+      "want": "{\"model\":\"deepseek/deepseek-v4.1-flash\"}"
+    },
+    {
+      "name": "escaped_key",
+      "body": "{\"m\\u006fdel\":\"x\"}",
+      "changed": true,
+      "want": "{\"model\":\"deepseek/deepseek-v4.1-flash\"}"
+    },
+    {
+      "name": "large_integer_elsewhere",
+      "body": "{\"seed\":12345678901234567890,\"model\":\"x\",\"temperature\":0.10}",
+      "changed": true,
+      "want": "{\"model\":\"deepseek/deepseek-v4.1-flash\",\"seed\":12345678901234567890,\"temperature\":0.10}"
+    },
+    {
+      "name": "leading_bom",
+      "body": "﻿{\"model\":\"x\"}",
+      "changed": false,
+      "want": "﻿{\"model\":\"x\"}"
+    }
   ]
 }

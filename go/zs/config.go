@@ -293,6 +293,12 @@ type Config struct {
 
 	// AllowStaging admits staging nodes. Development only.
 	AllowStaging bool
+	// SplitEquivalentModels keeps every wire id its own model. By default the
+	// catalog lists one model for the ids nodes serve as the same model (one
+	// weights digest, else one declared HuggingFace source, else one frontier
+	// canonical id), and a request for any of them can go to a node serving
+	// another, under that node's own id.
+	SplitEquivalentModels bool
 	// AllowPrivateHosts admits nodes on private addresses. Nil allows them
 	// only on a Local deployment, whose nodes are on this machine; anywhere
 	// else any operator can register any URL, so a private one is refused.

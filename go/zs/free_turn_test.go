@@ -52,6 +52,8 @@ type freeNode struct {
 	paymentRef, openGroup string
 	tagBindsNoTx          bool
 	requests              int
+	// body is the last request body the node opened.
+	body []byte
 }
 
 func newFreeTurn(t *testing.T, charge uint64) (*Client, Operator, *ReservedTicket, *freeNode) {
@@ -82,7 +84,7 @@ func newFreeTurn(t *testing.T, charge uint64) (*Client, Operator, *ReservedTicke
 		}
 		n.mu.Lock()
 		n.requests++
-		n.paymentRef, n.openGroup = dec.AlgorandTxID, dec.OpenGroup
+		n.paymentRef, n.openGroup, n.body = dec.AlgorandTxID, dec.OpenGroup, dec.Body
 		n.tagBindsNoTx = hmac.Equal(dec.AdmissionTag, wire.ComputeAdmissionTag(k, dec.TicketID, "", dec.Body))
 		n.mu.Unlock()
 		body := []byte(`{"id":"c","object":"chat.completion","model":"gpt-test","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"hi"}}],"usage":{"prompt_tokens":8,"completion_tokens":5}}`)

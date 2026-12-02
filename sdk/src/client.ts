@@ -48,6 +48,7 @@ import {
     walletChain,
 } from './reconciler.js'
 import { type RefundWatchdog, Watchdog } from './refund-watchdog.js'
+import type { ModelGroup } from './registry/aggregate.js'
 import { type ChainReader, readDeploymentId } from './registry/chain.js'
 import { SolanaChainReader } from './registry/solana.js'
 import { type ResponderDeps, bufferedResponder } from './responder.js'
@@ -232,6 +233,7 @@ export class Client {
             responseAffinity,
             affinityPolicy: cfg.affinity.policy,
             allowStaging: cfg.allowStaging,
+            splitEquivalentModels: cfg.splitEquivalentModels,
             relayLatency: st.relayLatency,
             targetBackoff: st.targetBackoff,
             nodeExclusions: st.nodeExclusions,
@@ -408,6 +410,18 @@ export class Client {
     /** The operator catalog the Client routes from. */
     get registry(): RegistryProvider {
         return this.#p.registry
+    }
+
+    /**
+     * The catalog grouped by identity, one entry per model however many wire
+     * ids its nodes spell it with; undefined when it is listed one entry per
+     * id: the registry can't group, or splitEquivalentModels. Go's
+     * Client.ModelGroups.
+     */
+    async modelGroups(signal?: AbortSignal): Promise<ModelGroup[] | undefined> {
+        const r = this.#p.registry
+        if (r.modelGroups === undefined || this.#p.cfg.splitEquivalentModels) return undefined
+        return r.modelGroups(signal)
     }
 
     /** The watchdog that recovers escrow for tickets whose settlement never arrived. */

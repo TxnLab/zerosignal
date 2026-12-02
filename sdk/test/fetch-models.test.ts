@@ -164,3 +164,37 @@ describe('catalog routes', () => {
         await expect(openAIFetch(aborting)(`${BASE}/v1/models`, { signal: ac.signal })).rejects.toThrow('caller left')
     })
 })
+
+// Go's TestModels_ListsEachModelOnce.
+describe('the grouped catalog', () => {
+    const grouped = (): FetchTarget => {
+        const t = target({ allModels: async () => ['a', 'b', 'other'] })
+        t.modelGroups = async () => [
+            { id: 'a', members: ['a', 'b'], details: { id: 'a', input_rate_usd_per_1m: 0.4, output_rate_usd_per_1m: 0.4 } },
+            { id: 'other', members: ['other'], details: { id: 'other', input_rate_usd_per_1m: 1, output_rate_usd_per_1m: 1 } },
+        ]
+        return t
+    }
+
+    it('lists each model once, under its listed id', async () => {
+        const res = await openAIFetch(grouped())(`${BASE}/v1/models`)
+        const list = (await res.json()) as { data: { id: string }[] }
+        expect(list.data.map((d) => d.id)).toEqual(['a', 'other'])
+    })
+
+    it('answers any member under its own id, and 404s a non-member', async () => {
+        const res = await openAIFetch(grouped())(`${BASE}/v1/models/b`)
+        expect(res.status).toBe(200)
+        const entry = (await res.json()) as { id: string; pricing: { prompt: string } }
+        expect(entry.id).toBe('b')
+        expect(entry.pricing.prompt).toBe('0.0000004')
+        expect((await openAIFetch(grouped())(`${BASE}/v1/models/nope`)).status).toBe(404)
+    })
+
+    it('lists every id when the source does not group', async () => {
+        const t = grouped()
+        t.modelGroups = async () => undefined
+        const list = (await (await openAIFetch(t)(`${BASE}/v1/models`)).json()) as { data: { id: string }[] }
+        expect(list.data.map((d) => d.id)).toEqual(['a', 'b', 'other'])
+    })
+})

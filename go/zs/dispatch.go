@@ -209,6 +209,17 @@ func (s *Client) dispatch(ctx context.Context, em emitter, t turn) {
 	// has to know which operators this request could actually reach before it
 	// reads their declared ceilings.
 	requireTEE := t.requireTEE || s.cfg.teeRequired(model)
+	// The gate names a model, which the catalog may list under another of its
+	// spellings: a request that can reach a gated spelling is gated whichever
+	// one it named.
+	if !requireTEE && !isImageEdit {
+		for _, id := range s.spellingPool(ctx, model).wireIDs {
+			if s.cfg.teeRequired(id) {
+				requireTEE = true
+				break
+			}
+		}
+	}
 
 	var est tokenize.Estimate
 	if !isImage && !isImageEdit {
@@ -478,13 +489,17 @@ func (s *Client) dispatch(ctx context.Context, em emitter, t turn) {
 		return
 	}
 	candidates := pick.Operators
+	// A candidate pooled in under another spelling is reserved, sealed and
+	// checked under its own id (modelFor).
+	wireIDs := pick.wireIDs
 	em.note(routeCandidates(model, candidates))
 
 	// Admit before any reserve, so a request over the cap costs no node a
 	// reservation. Image routes are priced per image, not from token rates, and
 	// skip it; Reserve checks every route's signed max_price.
 	if s.spend != nil && !isImage && !isImageEdit {
-		if est, ok := s.admitEstimate(candidates, model, body, sizing); ok {
+		modelOf := func(op Operator) string { return modelFor(wireIDs, op, model) }
+		if est, ok := s.admitEstimateFor(candidates, modelOf, body, sizing); ok {
 			if err := s.spend.Admit(est); err != nil {
 				s.log.Warn("spend cap reached before reserve; refusing request",
 					slog.String("endpoint", endpoint),
@@ -631,6 +646,7 @@ func (s *Client) dispatch(ctx context.Context, em emitter, t turn) {
 				break
 			}
 			candidates = repick.Operators
+			wireIDs = repick.wireIDs
 			em.note(routeCandidates(model, candidates))
 			// Re-project the relay pool too. relayPool is this path's only reader
 			// of RelayDownranked (the discovery buildSelAll is the other one, on
@@ -689,14 +705,27 @@ func (s *Client) dispatch(ctx context.Context, em emitter, t turn) {
 					slog.String("endpoint", endpoint))
 				continue
 			}
+			// The model under this node's own spelling, and the body naming it:
+			// the node refuses a body whose model isn't its ticket's.
+			opModel, opBody := modelFor(wireIDs, op, model), body
+			if opModel != model {
+				var err error
+				if opBody, err = inject.SetModel(body, opModel); err != nil {
+					s.log.Warn("could not name another spelling's model in the body; skipping operator",
+						opAttr(op), slog.String("model", opModel), slog.Any("err", err))
+					continue
+				}
+			}
 			// Per-operator max_output: the flat estimate when the caller specified one
 			// (or a per-model default applied), else the derivation from THIS
 			// operator's declared capacity — the identical value the sizing filter
 			// admitted this operator on (Fits ↔ selection.effectiveMaxOutput).
-			opMaxOutput := EffectiveMaxOutput(op, sizing)
-			inputCount, boundVersion := reserveInputCount(op, model, body, opMaxOutput)
+			opSizing := sizing
+			opSizing.Model = opModel
+			opMaxOutput := EffectiveMaxOutput(op, opSizing)
+			inputCount, boundVersion := reserveInputCount(op, opModel, opBody, opMaxOutput)
 			reserveReq := ticket.ReserveRequest{
-				Model:          model,
+				Model:          opModel,
 				InputCount:     inputCount,
 				MaxOutputCount: opMaxOutput,
 				Stream:         wantsStream,
@@ -712,7 +741,7 @@ func (s *Client) dispatch(ctx context.Context, em emitter, t turn) {
 				// params we forward here. The synthetic-token factor basis is retired
 				// — the microUSDC rate is the only basis. Exact; refund variance is
 				// near zero by design.
-				cap := op.ModelCapacities[model]
+				cap := op.ModelCapacities[opModel]
 				if !cap.ServesImageGen() {
 					// Defensive fallback: pickCandidates already drops operators
 					// that don't serve the gen endpoint. Debug, not Warn — the
@@ -732,7 +761,7 @@ func (s *Client) dispatch(ctx context.Context, em emitter, t turn) {
 			if isImageEdit {
 				// Same shape as isImage but the edit route (image_edit_rate). We
 				// skip any operator that doesn't serve edits for this model.
-				cap := op.ModelCapacities[model]
+				cap := op.ModelCapacities[opModel]
 				if !cap.ServesImageEdit() {
 					s.log.Debug("operator does not serve image edits at reserve time; skipping",
 						opAttr(op),
@@ -760,7 +789,7 @@ func (s *Client) dispatch(ctx context.Context, em emitter, t turn) {
 				// relay-gapped — becomes a 400 unsupported_tool rather than a
 				// misleading 503. Nothing is folded into MaxOutputTokens: the node
 				// adds max_n × cap to MaxPrice additively from the budget counts.
-				mc := op.ModelCapacities[model]
+				mc := op.ModelCapacities[opModel]
 				if toolBudgets.GenerationMaxN > 0 && mc.ImageToolRateMicroUSDC == 0 {
 					toolFactorMissing = true
 					s.log.Debug("operator missing image-tool pricing for chat-model image tool; skipping",
@@ -800,9 +829,9 @@ func (s *Client) dispatch(ctx context.Context, em emitter, t turn) {
 			var resize func(Operator, *ticket.ReserveRequest)
 			if !isImage && !isImageEdit {
 				resize = func(o Operator, r *ticket.ReserveRequest) {
-					maxOut := EffectiveMaxOutput(o, sizing)
+					maxOut := EffectiveMaxOutput(o, opSizing)
 					r.MaxOutputCount = maxOut
-					r.InputCount, r.InputBoundVersion = reserveInputCount(o, model, body, maxOut)
+					r.InputCount, r.InputBoundVersion = reserveInputCount(o, opModel, opBody, maxOut)
 				}
 			}
 			// A free Solana reserve carries a credit from an issuer the node
@@ -812,7 +841,7 @@ func (s *Client) dispatch(ctx context.Context, em emitter, t turn) {
 			creditNode := freecredit.Node{Operator: op.ID, Node: op.NodeID}
 			var issuers []string
 			if s.freeCredits != nil && !isImage && !isImageEdit {
-				issuers = creditIssuersFor(s.deployment.Rail, op, model)
+				issuers = creditIssuersFor(s.deployment.Rail, op, opModel)
 			}
 			credit := s.freeCredits.take(ctx, issuers, creditNode)
 			if credit != nil {
@@ -833,7 +862,7 @@ func (s *Client) dispatch(ctx context.Context, em emitter, t turn) {
 					s.log.Info("free credit was already spent at this node; asking again",
 						opAttr(attempt.Op), relayAttr(attempt.Hop), slog.String("endpoint", endpoint))
 					if s.freeCredits != nil {
-						issuers = creditIssuersFor(s.deployment.Rail, attempt.Op, model)
+						issuers = creditIssuersFor(s.deployment.Rail, attempt.Op, opModel)
 					}
 					credit = s.freeCredits.take(ctx, issuers, creditNode)
 				} else {
@@ -972,7 +1001,7 @@ func (s *Client) dispatch(ctx context.Context, em emitter, t turn) {
 				} else {
 					credit.spend()
 				}
-				s.runSealed(ctx, em, endpoint, model, body, op, rt, wantsStream, hop)
+				s.runSealed(ctx, em, endpoint, opModel, opBody, op, rt, wantsStream, hop)
 				return
 			}
 			// The decision is classifyReserveFailure's (candidate_verdict.go, mirrored
@@ -1402,7 +1431,11 @@ func describeReserveSizeRejection(r reserveSizeRejection) string {
 //     why every candidate was filtered — turning a generic
 //     "no operator serves" into actionable diagnostics.
 type pickResult struct {
-	Operators           []Operator
+	Operators []Operator
+	// wireIDs is the wire id of each candidate that serves the requested model
+	// under another spelling, keyed by node; a candidate absent from it serves
+	// the requested id itself. See modelFor.
+	wireIDs             map[NodeRef]string
 	RegistryCount       int
 	AffinityBlocked     bool
 	AffinityBlockReason string
@@ -1598,7 +1631,7 @@ func describeMiss(m sizingMiss) string {
 // Failure modes are all surfaced to the client as 400 invalid_request,
 // not 503 — the client supplied a continuation reference we can't honor,
 // and the only sensible recovery is for them to retry without it.
-func (s *Client) resolveResponseIDPin(ctx context.Context, previousResponseID, model string, sizing SizingRequest) (string, Operator, bool) {
+func (s *Client) resolveResponseIDPin(ctx context.Context, previousResponseID, model string, sizing SizingRequest, pool spellingPool) (string, Operator, bool) {
 	opID, nodeID, ok := s.responseAffinity.Lookup(previousResponseID)
 	if !ok {
 		return fmt.Sprintf("previous_response_id %q not found in routing cache; "+
@@ -1629,16 +1662,23 @@ func (s *Client) resolveResponseIDPin(ctx context.Context, previousResponseID, m
 			"retry without previous_response_id",
 			previousResponseID, opID, nodeID), Operator{}, false
 	}
+	// A session begun on a node serving the model under another id continues
+	// there: the caller only ever saw its own id.
+	fit := op
 	if !op.ServesModel(model) {
-		return fmt.Sprintf("previous_response_id %q is pinned to operator %d which no longer serves model %q",
-			previousResponseID, opID, model), Operator{}, false
+		a, ok := pool.alias(op)
+		if !ok {
+			return fmt.Sprintf("previous_response_id %q is pinned to operator %d which no longer serves model %q",
+				previousResponseID, opID, model), Operator{}, false
+		}
+		fit = a
 	}
-	if !Fits(op, sizing) {
+	if !Fits(fit, sizing) {
 		// Report the max_output this operator was actually fit-checked against
 		// (per-operator derived in derive mode), not the flat display ceiling.
 		return fmt.Sprintf("previous_response_id %q is pinned to operator %d which cannot fit input_tokens=%d max_output_tokens=%d; "+
 			"reduce prompt size or start a new conversation",
-			previousResponseID, opID, sizing.InputTokens, EffectiveMaxOutput(op, sizing)), Operator{}, false
+			previousResponseID, opID, sizing.InputTokens, EffectiveMaxOutput(fit, sizing)), Operator{}, false
 	}
 	return "", op, true
 }
@@ -1670,6 +1710,9 @@ func (s *Client) poolMaxOutput(ctx context.Context, model string, requireTEE boo
 	if err != nil {
 		return 0
 	}
+	// The nodes serving model under another id are routable to under their own
+	// ceilings, so they count as pickCandidates counts them.
+	registry = append(slices.Clip(registry), s.spellingPool(ctx, model).aliases...)
 	routable := make([]Operator, 0, len(registry))
 	for _, op := range registry {
 		if s.routableIgnoringSize(op, requireTEE, prefs) {
@@ -1762,7 +1805,15 @@ func (s *Client) pickCandidates(ctx context.Context, endpoint, model string, bod
 		}
 		registry = filtered
 	}
-	res := pickResult{RegistryCount: len(registry)}
+	// The nodes serving model under another id join as aliases serving model,
+	// so the one selection below ranks them by the same rules (spellingPool).
+	// An image-edit body is multipart, whose model the payer can't rename.
+	var pool spellingPool
+	if endpoint != endpointImageEdits {
+		pool = s.spellingPool(ctx, model)
+		registry = append(slices.Clip(registry), pool.aliases...)
+	}
+	res := pickResult{RegistryCount: len(registry), wireIDs: pool.wireIDs}
 
 	// Responses-API session pin: if the client supplied
 	// previous_response_id, the only correct route is the operator that
@@ -1775,7 +1826,7 @@ func (s *Client) pickCandidates(ctx context.Context, endpoint, model string, bod
 	// natural fallback).
 	if endpoint == endpointResponses && s.responseAffinity != nil {
 		if rid := ExtractPreviousResponseID(body); rid != "" {
-			if reason, op, ok := s.resolveResponseIDPin(ctx, rid, model, sizing); !ok {
+			if reason, op, ok := s.resolveResponseIDPin(ctx, rid, model, sizing, pool); !ok {
 				res.AffinityBlocked = true
 				res.AffinityBlockReason = reason
 				return res, nil
@@ -1876,6 +1927,12 @@ func (s *Client) pickCandidates(ctx context.Context, endpoint, model string, bod
 						slog.Uint64("operator_id", opID),
 						slog.Uint64("node_id", nodeID))
 				} else if op, err := s.registryProvider.Resolve(ctx, opID, nodeID); err == nil {
+					// A pin on a node serving the model under another id is
+					// that node's alias, so selection reads it as serving model
+					// and strict keeps it.
+					if a, ok := pool.alias(op); ok {
+						op = a
+					}
 					sel := op.Selection()
 					preferred = &sel
 					preferredOp = &op
@@ -1902,7 +1959,7 @@ func (s *Client) pickCandidates(ctx context.Context, endpoint, model string, bod
 	// and clamped once for the reserve loop, threaded in here so both read one
 	// source of truth (only >0 matters to the partition, so the clamp is
 	// immaterial to it — but a single parse keeps the two in lockstep).
-	tr := selection.SelectTargets(selOps, selection.Constraints{
+	cons := selection.Constraints{
 		Model:           model,
 		InputTokens:     sizing.InputTokens,
 		InputTokensV2:   sizing.InputTokensV2,
@@ -1929,7 +1986,8 @@ func (s *Client) pickCandidates(ctx context.Context, endpoint, model string, bod
 		MaxInputUSDPer1M:  prefs.MaxInputUSDPer1M,
 		MaxOutputUSDPer1M: prefs.MaxOutputUSDPer1M,
 		RequireTools:      prefs.RequireTools,
-	}, preferred)
+	}
+	tr := selection.SelectTargets(selOps, cons, preferred)
 
 	// Map selection diagnostics back onto pickResult so dispatch emits
 	// the same 503/400 bodies. RegistryCount is already set above and equals
@@ -1973,24 +2031,23 @@ func (s *Client) pickCandidates(ctx context.Context, endpoint, model string, bod
 	// from the full registry and may not be in the model-filtered list, so
 	// include it in the lookup. Leave res.Operators nil when empty (matches
 	// the early-return paths above and dispatch's len() check).
-	if len(tr.Operators) > 0 {
-		// Key by (operator id, node id) via the shared NodeRef: the
-		// registry holds one Operator per node and SelectTargets orders distinct
-		// nodes, so keying by operator id alone would collapse an operator's
-		// nodes to whichever landed last — stranding the rest. With the node id
-		// in the key every node stays independently dispatchable (same key type
-		// the registry uses, and the mirror of the client's catalogRowsByNode).
-		byNode := make(map[NodeRef]Operator, len(registry)+1)
-		for _, op := range registry {
-			byNode[RefOf(op)] = op
-		}
-		if preferredOp != nil {
-			byNode[RefOf(*preferredOp)] = *preferredOp
-		}
-		res.Operators = make([]Operator, 0, len(tr.Operators))
-		for _, so := range tr.Operators {
-			res.Operators = append(res.Operators, byNode[NodeRef{Op: so.ID, Node: so.NodeID}])
-		}
+	// Key by (operator id, node id) via the shared NodeRef: the
+	// registry holds one Operator per node and SelectTargets orders distinct
+	// nodes, so keying by operator id alone would collapse an operator's
+	// nodes to whichever landed last — stranding the rest. With the node id
+	// in the key every node stays independently dispatchable (same key type
+	// the registry uses, and the mirror of the client's catalogRowsByNode).
+	byNode := make(map[NodeRef]Operator, len(registry)+1)
+	for _, op := range registry {
+		byNode[RefOf(op)] = op
+	}
+	if preferredOp != nil {
+		byNode[RefOf(*preferredOp)] = *preferredOp
+	}
+	for _, so := range tr.Operators {
+		res.Operators = append(res.Operators, byNode[NodeRef{Op: so.ID, Node: so.NodeID}])
+	}
+	if len(res.Operators) > 0 {
 		// The tool-affinity pin leads the banding and is exempt from the backoff
 		// demotion: it is where this tool loop's KV cache lives.
 		var ranking []rankDetail
@@ -1999,6 +2056,10 @@ func (s *Client) pickCandidates(ctx context.Context, endpoint, model string, bod
 			res.Operators, preferredOp, preferredOp, s.relayLatency, prefs.Sort, registry, model, s.targetBackoff)
 		s.warnWeightsContradiction(model, weightsDemoted)
 		s.logRanking(ctx, model, prefs.Sort, res.Operators, ranking)
+		// Dispatch reserves each node under its own id from its own record.
+		for i, op := range res.Operators {
+			res.Operators[i] = pool.original(op)
+		}
 	}
 	return res, nil
 }

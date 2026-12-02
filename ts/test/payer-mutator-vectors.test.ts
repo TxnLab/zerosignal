@@ -21,6 +21,7 @@ import {
   dropPromptCacheKey,
   dropRoutingPreferences,
   maxOutputFields,
+  setModel,
 } from '../src/inject/index.js'
 
 type Json = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -63,7 +64,7 @@ function asGoReads(s: string): Json {
 describe('payer_mutator_vectors.json', () => {
   it('is the schema this test expects', () => {
     expect(v.version).toBe(1)
-    for (const k of ['drop_routing_preferences', 'drop_prompt_cache_key', 'drop_empty_tools', 'clamp_max_output', 'default_store_false']) {
+    for (const k of ['drop_routing_preferences', 'drop_prompt_cache_key', 'drop_empty_tools', 'clamp_max_output', 'default_store_false', 'set_model']) {
       expect(v[k].length).toBeGreaterThan(0)
     }
   })
@@ -78,6 +79,10 @@ describe('payer_mutator_vectors.json', () => {
     ['drop_prompt_cache_key', dropPromptCacheKey],
     ['drop_empty_tools', dropEmptyTools],
     ['default_store_false', defaultStoreFalse],
+    [
+      'set_model',
+      ((b: string | Uint8Array) => setModel(b as string, v.set_model_to as string)) as Drop,
+    ],
   ]
   for (const [key, fn] of drops) {
     describe(key, () => {
