@@ -7,6 +7,7 @@ package main
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -410,15 +411,22 @@ func TestCollectForbiddenSkipsBareDirectorySegments(t *testing.T) {
 // authors stay internal either way. Built against a real repo because the name
 // comes from remote.origin.url.
 func TestCollectForbiddenRemoteNameFollowsSourceVisibility(t *testing.T) {
+	// Both products are public now; a private one still flags even its own repo.
+	private := profiles["zs-node"]
+	private.publicSource = false
 	for _, tc := range []struct {
-		case_, product, remote, name string
-		flagged                      bool
+		case_        string
+		p            profile
+		remote, name string
+		flagged      bool
 	}{
-		{"private", "zs-node", "git@github.com:TxnLab/hayai-node.git", "hayai-node", true},
-		{"public own repo ssh", "zs-proxy", "git@github.com:txnlab/zs-proxy.git", "zs-proxy", false},
-		{"public own repo https", "zs-proxy", "https://github.com/TxnLab/zs-proxy", "zs-proxy", false},
-		{"public product, private origin", "zs-proxy", "git@github.com:TxnLab/hayai-proxy.git", "hayai-proxy", true},
-		{"public product, lookalike owner", "zs-proxy", "git@github.com:xtxnlab/zs-proxy.git", "zs-proxy", true},
+		{"private source, own repo", private, "git@github.com:TxnLab/zs-node.git", "zs-node", true},
+		{"node own repo", profiles["zs-node"], "git@github.com:TxnLab/zs-node.git", "zs-node", false},
+		{"node, private origin", profiles["zs-node"], "git@github.com:TxnLab/hayai-node.git", "hayai-node", true},
+		{"public own repo ssh", profiles["zs-proxy"], "git@github.com:txnlab/zs-proxy.git", "zs-proxy", false},
+		{"public own repo https", profiles["zs-proxy"], "https://github.com/TxnLab/zs-proxy", "zs-proxy", false},
+		{"public product, private origin", profiles["zs-proxy"], "git@github.com:TxnLab/hayai-proxy.git", "hayai-proxy", true},
+		{"public product, lookalike owner", profiles["zs-proxy"], "git@github.com:xtxnlab/zs-proxy.git", "zs-proxy", true},
 	} {
 		t.Run(tc.case_, func(t *testing.T) {
 			dir := t.TempDir()
@@ -442,7 +450,7 @@ func TestCollectForbiddenRemoteNameFollowsSourceVisibility(t *testing.T) {
 				}
 			}
 
-			forbidden := collectForbidden(g, "HEAD", profiles[tc.product])
+			forbidden := collectForbidden(g, "HEAD", tc.p)
 			if forbidden[tc.name] != tc.flagged {
 				t.Errorf("forbidden[%q] = %v, want %v", tc.name, forbidden[tc.name], tc.flagged)
 			}
@@ -467,7 +475,13 @@ func TestPromptSourceFramingFollowsVisibility(t *testing.T) {
 		"cannot see the source",
 		" or the private repository's name",
 	}
-	for name, p := range profiles {
+	// Every product's source is public now, so the private framing is pinned
+	// on a private copy of one.
+	cases := maps.Clone(profiles)
+	private := profiles["zs-node"]
+	private.publicSource = false
+	cases["private zs-node"] = private
+	for name, p := range cases {
 		sys := strings.Join(strings.Fields(p.systemPrompt()), " ")
 		for _, ph := range privatePhrases {
 			if got := strings.Contains(sys, ph); got == p.publicSource {
@@ -475,8 +489,8 @@ func TestPromptSourceFramingFollowsVisibility(t *testing.T) {
 			}
 		}
 	}
-	if !profiles["zs-proxy"].publicSource || profiles["zs-node"].publicSource {
-		t.Error("zs-proxy's source is public and zs-node's is private")
+	if !profiles["zs-proxy"].publicSource || !profiles["zs-node"].publicSource {
+		t.Error("zs-proxy's and zs-node's sources are both public")
 	}
 }
 

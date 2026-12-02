@@ -15,14 +15,15 @@
 //	cd node  && go run github.com/TxnLab/zerosignal/go/cmd/releasenotes -product zs-node
 //
 // The output is published verbatim to a GitHub release body and a Discord
-// embed, and zs-node's source repo is PRIVATE, so publish-safety is the
-// governing constraint: commit hashes, author names, branch names, and changed
-// file paths are never sent to the model at all, the prompt forbids emitting
-// internals, and the result is scanned for leaks (locally, against data the
-// model never saw) before it is written. zs-proxy's source is public, which
-// changes only what its prompt says about the repo and whether the repo's own
-// name counts as a leak (profile.publicSource). It is still a model — the
-// output is a DRAFT for review.
+// embed, so publish-safety is the governing constraint: commit hashes, author
+// names, branch names, and changed file paths are never sent to the model at
+// all, the prompt forbids emitting internals, and the result is scanned for
+// leaks (locally, against data the model never saw) before it is written. Both
+// products' sources are public, which changes only what the prompt says about
+// the repo and whether the repo's own name counts as a leak
+// (profile.publicSource); a checkout whose origin is still a private
+// predecessor keeps flagging that name. It is still a model — the output is a
+// DRAFT for review.
 //
 // This file MUST stay stdlib-only. The protocol module is a real dependency of
 // both zs-proxy and zs-node, so a third-party import here lands in both of their
@@ -473,7 +474,8 @@ var profiles = map[string]profile{
 			"hand-tune a YAML config, care about uptime, correct billing, and not losing money on\n" +
 			"mispriced requests, and they read release notes specifically to decide whether an upgrade\n" +
 			"needs a config change before they restart.",
-		releaseRepo: "txnlab/zs-node",
+		releaseRepo:  "txnlab/zs-node",
+		publicSource: true,
 	},
 }
 
