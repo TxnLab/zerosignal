@@ -466,6 +466,48 @@ func TestCollectForbiddenRemoteNameFollowsSourceVisibility(t *testing.T) {
 	}
 }
 
+// A rename commit names what a thing used to be called, and the model repeats
+// it. Whatever the repo and its visibility, the old name is flagged, in the
+// capitalized form the notes write it in, and the prompt tells the model so.
+func TestFormerNamesAreForbidden(t *testing.T) {
+	if len(formerNames) == 0 {
+		t.Fatal("no former names to forbid")
+	}
+	dir := t.TempDir()
+	g := &git{dir: dir}
+	for _, args := range [][]string{
+		{"init", "-q", "-b", "main"},
+		{"config", "user.email", "t@example.com"},
+		{"config", "user.name", "Test Person"},
+		{"remote", "add", "origin", "https://github.com/TxnLab/zs-node"},
+		{"commit", "-q", "--allow-empty", "-m", "feat: start"},
+	} {
+		if _, err := g.run(args...); err != nil {
+			t.Skipf("git unavailable: %v", err)
+		}
+	}
+	for product, p := range profiles {
+		if rule := "former name (" + strings.Join(formerNames, ", ") + ")"; !strings.Contains(p.systemPrompt(), rule) {
+			t.Errorf("%s: the prompt lacks %q", product, rule)
+		}
+		for _, name := range formerNames {
+			capitalized := strings.ToUpper(name[:1]) + name[1:]
+			notes := "- The usage line says ZeroSignal, not " + capitalized + ".\n"
+			if leaks := findLeaks(notes, collectForbidden(g, "HEAD", p)); !contains(leakTokens(leaks), name) {
+				t.Errorf("%s: %q not flagged in %q (leaks %v)", product, name, notes, leaks)
+			}
+		}
+	}
+}
+
+func leakTokens(leaks []leak) []string {
+	out := make([]string, len(leaks))
+	for i, l := range leaks {
+		out[i] = l.token
+	}
+	return out
+}
+
 // The prompt must not tell the model a public repo is private, and must keep
 // telling it a private one is.
 func TestPromptSourceFramingFollowsVisibility(t *testing.T) {

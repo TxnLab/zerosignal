@@ -201,6 +201,8 @@ func run() error {
 		if err != nil {
 			return err
 		}
+		// Raw subjects reach the file unedited, so a scan matters more here.
+		scanForLeaks(g, rng, notes, profile)
 		return writeOut(o.out, notes, offlineBanner(o.out, rng, len(commits)))
 	}
 
@@ -232,6 +234,7 @@ func run() error {
 		if offErr != nil {
 			return err
 		}
+		scanForLeaks(g, rng, notes, profile)
 		return writeOut(o.out, notes, offlineBanner(o.out, rng, len(commits)))
 	}
 
@@ -507,6 +510,7 @@ func (p profile) systemPrompt() string {
 		"{{SOURCE_RULE}}", sourceRule,
 		"{{READERS}}", readers,
 		"{{REPO_NAME}}", repoName,
+		"{{FORMER_NAMES}}", strings.Join(formerNames, ", "),
 	).Replace(systemPromptTemplate)
 }
 
@@ -540,7 +544,8 @@ change when they upgrade, and what it costs them. They do not care how the code 
    branch names, author names, or PR/issue numbers; internal module paths{{REPO_NAME}};
    unreleased or in-progress work, internal roadmap, security findings not
    already fixed and shipped in THIS release, customer names, credentials, hostnames, wallet
-   addresses, or private endpoints.
+   addresses, or private endpoints. Never name the project's former name ({{FORMER_NAMES}}), even
+   where a commit renames something away from it: say only what the thing is called now.
    Things a user already types or already sees are PUBLIC, and you SHOULD name them precisely:
    CLI commands and subcommands, config file keys, environment variables, HTTP endpoint paths,
    flag names, error codes returned to clients, and model ids. When in doubt, describe the
@@ -1274,6 +1279,11 @@ var publicFilenames = map[string]bool{
 	"release_notes.md": true, ".goreleaser.yaml": true, "makefile": true,
 }
 
+// formerNames are the project's names from before ZeroSignal. A commit that
+// renames something says what it used to be called, and a model summarizing
+// that commit repeats the old name to users who never knew it.
+var formerNames = []string{"hayai"}
+
 var (
 	goFileRe   = regexp.MustCompile(`\b[\w./-]+\.go\b`)
 	internalRe = regexp.MustCompile(`\binternal/\w+`)
@@ -1358,6 +1368,9 @@ func collectForbidden(g *git, rng string, p profile) map[string]bool {
 			add(remote)
 			add(strings.TrimSuffix(filepath.Base(remote), ".git"))
 		}
+	}
+	for _, n := range formerNames {
+		add(n)
 	}
 	return forbidden
 }

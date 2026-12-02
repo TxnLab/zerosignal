@@ -28,6 +28,8 @@ allowed=(
   'ts/test/version\.test\.ts'               'hayai→zs transport-label rename'
   # The private repositories' real names, which release notes rewrite.
   'go/cmd/releasenotes/main(_test)?\.go'    'hayai-(node|proxy)'
+  # The former name itself, which release notes must never repeat.
+  'go/cmd/releasenotes/main\.go'            'formerNames = \[\]string\{"hayai"\}'
 )
 
 # The files are listed NUL-separated and each is searched on its own, so a
