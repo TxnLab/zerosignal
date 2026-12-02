@@ -24,14 +24,25 @@ import (
 // raise max_price. It can still exceed the signed ticket: the node may sign
 // below its advertised rate, or clamp input_count to a tighter context window
 // of its own, which can also drop it below the long-context threshold.
+//
+// Every candidate is priced under model; admitEstimateFor prices each under
+// its own wire id.
 func (s *Client) admitEstimate(candidates []Operator, model string, body []byte, sizing SizingRequest) (uint64, bool) {
+	return s.admitEstimateFor(candidates, func(Operator) string { return model }, body, sizing)
+}
+
+// admitEstimateFor is admitEstimate with each candidate's own wire id, since a
+// candidate pooled in under another spelling prices the model under that id.
+func (s *Client) admitEstimateFor(candidates []Operator, modelOf func(Operator) string, body []byte, sizing SizingRequest) (uint64, bool) {
 	feeBps, ok := s.feeRateNow()
 	if !ok || len(candidates) == 0 {
 		return 0, false
 	}
 	var lowest uint64
 	for i, op := range candidates {
-		price, ok := advertisedMaxPrice(op, model, body, sizing, feeBps)
+		opSizing := sizing
+		opSizing.Model = modelOf(op)
+		price, ok := advertisedMaxPrice(op, opSizing.Model, body, opSizing, feeBps)
 		if !ok {
 			return 0, false
 		}

@@ -15,10 +15,13 @@
 // /v1/zs/details and /v1/zs/operators GETs. The model catalog GETs are
 // models.ts's.
 
+import { extractModel } from '@txnlab/zs-proto/selection'
+
 import { NodeReply, findError, isZsError } from '../errors.js'
 import type { Event, ReceiptVerified, ResponseStarted } from '../events.js'
 import { goJSON } from '../gojson.js'
 import { goDecodeRune } from '../gotext.js'
+import { bodyText } from '../pick.js'
 import type { Fetch, Logger } from '../ports.js'
 import { nodeRetryAfter } from '../responder.js'
 import { emptyFrame, frameSSE } from '../stream.js'
@@ -27,6 +30,7 @@ import type { Endpoint } from '../types.js'
 import { chatRequestFromCompletions, completionsChunkFromChat, completionsResponseFromChat } from './completions.js'
 import { errorResponse, openAIErrorResponse, setRetryAfter, setShouldRetry, shouldRetry } from './errors.js'
 import { copyResponseHeaders, snapshotZsHeaders, stripNodeZsHeaders } from './headers.js'
+import { renameResponseModel } from './model-rename.js'
 import { type CatalogSource, catalogRoute, serveCatalog } from './models.js'
 import { USAGE_FRAME_HEADER, setUsageHeaders, usageFrame } from './usage.js'
 
@@ -157,6 +161,7 @@ export function openAIFetch(target: FetchTarget, opts: FetchOptions = {}): Fetch
                 fundingHint: hint,
                 caller: req.signal,
                 stop,
+                requestedModel: extractModel(bodyText(body)),
             })
         } catch (err) {
             if (req.signal.aborted) throw req.signal.reason
@@ -258,6 +263,11 @@ export interface ServeOptions {
     caller?: AbortSignal | undefined
     /** Ends the turn as a departed client's, beyond leaving its events. */
     stop?: (() => void) | undefined
+    /**
+     * The model the caller named. A turn reserved under another spelling of it
+     * answers under this one. Empty or absent renames nothing.
+     */
+    requestedModel?: string | undefined
 }
 
 // Statuses a Response can't carry a body under, so the body is left out. Go's
@@ -309,6 +319,9 @@ export async function serveTurn(events: AsyncIterable<Event>, o: ServeOptions): 
     let started: ResponseStarted | undefined
     let body: Uint8Array | undefined
     let usage: ReceiptVerified | undefined
+    // The spelling the node answering serves the model under, when it isn't the
+    // caller's. Reset on each reserve: an earlier candidate's doesn't carry.
+    const rename = { served: '' }
     for (;;) {
         let r: IteratorResult<Event>
         try {
@@ -327,12 +340,15 @@ export async function serveTurn(events: AsyncIterable<Event>, o: ServeOptions): 
             case 'max_output.clamped':
                 h.set('X-Zs-Max-Output-Clamped', String(ev.ceiling))
                 break
+            case 'reserve.succeeded':
+                rename.served = o.requestedModel && ev.model !== o.requestedModel ? ev.model : ''
+                break
             case 'response.started':
                 started = ev
-                if (ev.streaming) return openStream(it, h, ev.status, o, stop)
+                if (ev.streaming) return openStream(it, h, ev.status, o, stop, rename.served)
                 break
             case 'frame':
-                body = ev.data
+                body = renameResponseModel(ev.data, rename.served, o.requestedModel ?? '')
                 break
             case 'receipt.verified':
                 usage = ev
@@ -439,7 +455,7 @@ const INTERRUPTED = (() => {
     return out
 })()
 
-function openStream(it: AsyncIterator<Event>, h: Headers, nodeStatus: number, o: ServeOptions, stop: () => void): Response {
+function openStream(it: AsyncIterator<Event>, h: Headers, nodeStatus: number, o: ServeOptions, stop: () => void, served: string): Response {
     const status = responseStatus(nodeStatus)
     h.set('Content-Type', 'text/event-stream')
     h.set('Cache-Control', 'no-cache')
@@ -493,7 +509,8 @@ function openStream(it: AsyncIterator<Event>, h: Headers, nodeStatus: number, o:
                 const ev = r.value
                 try {
                     if (ev.type === 'frame') {
-                        const data = ev.sealed && o.legacy ? completionsChunkFromChat(ev.data) : ev.data
+                        let data = ev.sealed ? renameResponseModel(ev.data, served, o.requestedModel ?? '') : ev.data
+                        if (ev.sealed && o.legacy) data = completionsChunkFromChat(data)
                         controller.enqueue(frameSSE({ event: ev.event, id: ev.id, data, comment: ev.comment, retry: ev.retry, sealed: ev.sealed }))
                         return
                     }

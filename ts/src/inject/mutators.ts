@@ -4,7 +4,7 @@
  */
 
 // The request-body mutators a payer applies before sealing: dropRoutingPreferences,
-// dropPromptCacheKey, dropEmptyTools, clampMaxOutput and defaultStoreFalse.
+// dropPromptCacheKey, dropEmptyTools, clampMaxOutput, defaultStoreFalse and setModel.
 // Mirrors the functions of the same names in proto/go/inject; their godoc carries
 // the reasons for each. The other Go mutators (safety_identifier, stream_options,
 // reasoning, upstream privacy) are applied by the node and have no TS port.
@@ -312,6 +312,33 @@ export function defaultStoreFalse(body: string | Uint8Array): string | Uint8Arra
     obj,
     () => true,
     (e) => (e === store ? 'false' : undefined),
+  )
+}
+
+/**
+ * Sets the top-level `model` to model. A payer routing a request to a node that
+ * serves the model under another wire id renames it before sealing: the node
+ * refuses a body whose model isn't its ticket's. A body already naming model is
+ * returned as is.
+ */
+export function setModel(body: string, model: string): string
+export function setModel(body: Uint8Array, model: string): Uint8Array
+export function setModel(body: string | Uint8Array, model: string): string | Uint8Array {
+  const obj = parseObject(body)
+  if (obj === null) return body
+  const cur = lastEntry(obj, 'model')
+  const value = JSON.stringify(model)
+  if (cur === undefined) return rebuild(body, obj, () => true, undefined, `"model":${value}`)
+  try {
+    if (JSON.parse(obj.src.text(cur.valueStart, cur.end)) === model) return body
+  } catch {
+    // A value JSON.parse already accepted as part of the whole body reparses.
+  }
+  return rebuild(
+    body,
+    obj,
+    () => true,
+    (e) => (e === cur ? value : undefined),
   )
 }
 

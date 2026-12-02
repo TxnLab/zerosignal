@@ -24,7 +24,7 @@ type Candidate = Pick<
  */
 export function admitEstimate(
     candidates: readonly Candidate[],
-    model: string,
+    model: string | ((op: Candidate) => string),
     body: string | Uint8Array,
     sizing: SizingRequest,
     feeBps: number | null,
@@ -32,7 +32,9 @@ export function admitEstimate(
     if (feeBps === null || candidates.length === 0) return null
     let lowest: number | null = null
     for (const op of candidates) {
-        const price = advertisedMaxPrice(op, model, body, sizing, feeBps)
+        // A candidate pooled in under another spelling is priced under its own id.
+        const m = typeof model === 'string' ? model : model(op)
+        const price = advertisedMaxPrice(op, m, body, m === sizing.model ? sizing : { ...sizing, model: m }, feeBps)
         if (price === null) return null
         if (lowest === null || price < lowest) lowest = price
     }

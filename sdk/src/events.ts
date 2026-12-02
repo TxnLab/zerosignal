@@ -69,6 +69,12 @@ export interface ReserveSucceeded {
     type: 'reserve.succeeded'
     ticketId: string
     target: NodeRef
+    /**
+     * The wire id the ticket was reserved under: the request's own, or the one
+     * a node serves the same model under when it was pooled in for it
+     * (Config.splitEquivalentModels).
+     */
+    model: string
     maxPrice: number
     expiresAt: Date
 }

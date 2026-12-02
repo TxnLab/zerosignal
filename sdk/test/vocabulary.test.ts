@@ -103,7 +103,7 @@ const eventFields = {
     'relay.hop': ['relay', 'target', 'reason'],
     'reserve.started': ['target', 'relay', 'attempt'],
     'reserve.retrying': ['target', 'status', 'code', 'attribution', 'wait', 'attempt'],
-    'reserve.succeeded': ['ticketId', 'target', 'maxPrice', 'expiresAt'],
+    'reserve.succeeded': ['ticketId', 'target', 'model', 'maxPrice', 'expiresAt'],
     'payment.committed': ['ticketId', 'openTxId', 'feesMicroAlgos', 'networkFees'],
     'max_output.clamped': ['ceiling'],
     'response.started': ['status', 'header', 'streaming'],

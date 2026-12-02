@@ -949,6 +949,16 @@ func (p *DynamicRegistryProvider) AllModels(ctx context.Context) []string {
 	return aggregateModels(snap.operators, p.advertisableNow())
 }
 
+// ModelGroups implements ModelGroupsProvider over AllModels' gate.
+func (p *DynamicRegistryProvider) ModelGroups(ctx context.Context) []ModelGroup {
+	p.ensureFresh(ctx)
+	snap := p.snap.Load()
+	if snap == nil {
+		return nil
+	}
+	return groupModels(snap.operators, p.advertisableNow())
+}
+
 // advertisableNow is advertisable with now fixed once, so one aggregate judges
 // every node against the same instant.
 func (p *DynamicRegistryProvider) advertisableNow() func(Operator) bool {

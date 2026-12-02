@@ -275,6 +275,11 @@ func (p *StaticRegistryProvider) AllModels(_ context.Context) []string {
 	return aggregateModels(p.operators, p.advertisable)
 }
 
+// ModelGroups implements ModelGroupsProvider over AllModels' gate.
+func (p *StaticRegistryProvider) ModelGroups(_ context.Context) []ModelGroup {
+	return groupModels(p.operators, p.advertisable)
+}
+
 // AllBuiltinTools returns the deduplicated union of every built-in tool
 // advertised by any advertisable operator; see aggregateBuiltinTools.
 func (p *StaticRegistryProvider) AllBuiltinTools(_ context.Context) []BuiltinToolDef {

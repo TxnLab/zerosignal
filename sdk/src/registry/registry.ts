@@ -76,7 +76,7 @@ import type { RegistryProvider } from '../parts.js'
 import { type Clock, type LogAttrs, type Logger, type StorageAdapter, discardLogger } from '../ports.js'
 import { MAX_TIMER_MS, untilAborted } from '../sleep.js'
 import { type NodeRef, nodeRefString } from '../types.js'
-import { aggregateBuiltinTools, aggregateModelDetails, aggregateModels } from './aggregate.js'
+import { type ModelGroup, aggregateBuiltinTools, aggregateModelDetails, aggregateModelGroups, aggregateModels } from './aggregate.js'
 import { CATALOG_STORAGE_KEY, loadCatalog, marshalCatalog } from './persist.js'
 
 /**
@@ -643,6 +643,16 @@ export class DiscoveryRegistry implements RegistryProvider {
     async allModelDetails(signal?: AbortSignal): Promise<OperatorDetailsModel[]> {
         await this.#ensureFresh(signal)
         return aggregateModelDetails(this.#snap?.view.operators ?? [], this.#advertisableNow())
+    }
+
+    /**
+     * modelGroups is allModels grouped by identity over the same gate: one
+     * entry per model, however many wire ids its nodes spell it with. See
+     * aggregateModelGroups.
+     */
+    async modelGroups(signal?: AbortSignal): Promise<ModelGroup[]> {
+        await this.#ensureFresh(signal)
+        return aggregateModelGroups(this.#snap?.view.operators ?? [], this.#advertisableNow())
     }
 
     // One instant for every node an aggregate judges.

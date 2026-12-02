@@ -237,6 +237,7 @@ func (e *streamEmitter) reserved(rt *ReservedTicket, op Operator) {
 	e.emit(ReserveSucceeded{
 		TicketID:  t.TicketID,
 		Target:    RefOf(op),
+		Model:     t.Model,
 		MaxPrice:  t.MaxPrice,
 		ExpiresAt: time.Unix(t.ExpiresAt, 0),
 	})

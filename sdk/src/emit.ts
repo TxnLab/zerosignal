@@ -130,6 +130,7 @@ export class StreamEmitter implements Emitter {
             type: 'reserve.succeeded',
             ticketId: t.ticket_id,
             target: refOf(op),
+            model: t.model,
             maxPrice: t.max_price,
             expiresAt: new Date(t.expires_at * 1000),
         })

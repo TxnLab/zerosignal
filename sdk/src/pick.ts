@@ -36,6 +36,7 @@ import type { LogAttrs, Logger } from './ports.js'
 import type { TargetBackoffStore } from './routing/backoff.js'
 import { type RankDetail, type ResponsivenessMode, catalogConfidence } from './routing/banding.js'
 import type { NodeExclusionStore } from './routing/exclusion.js'
+import { type SpellingPool, poolSpellings } from './routing/equivalent.js'
 import type { RelayLatencyStore } from './routing/latency.js'
 import { type CandidateOrderInput, orderCandidatesDetailed } from './routing/order.js'
 import { type RelayHop, randomRelaySeed, selectRelayHopWeighted } from './routing/relay.js'
@@ -51,6 +52,8 @@ export interface PickDeps {
     responseAffinity: AffinityStore
     affinityPolicy: AffinityPolicy
     allowStaging: boolean
+    /** Route each wire id alone, never pooling nodes that serve the model under another. */
+    splitEquivalentModels?: boolean | undefined
     relayLatency?: RelayLatencyStore | undefined
     targetBackoff?: TargetBackoffStore | undefined
     nodeExclusions?: NodeExclusionStore | undefined
@@ -80,6 +83,12 @@ export interface PickRequest {
  */
 export interface PickResult {
     operators: Operator[]
+    /**
+     * The wire id of each candidate that serves the requested model under
+     * another spelling, keyed by nodeRefString; a candidate absent from it
+     * serves the requested id itself. See modelFor.
+     */
+    wireIds?: ReadonlyMap<string, string> | undefined
     registryCount: number
     affinityBlocked: boolean
     affinityBlockReason: string
@@ -168,6 +177,7 @@ export async function resolveResponseIdPin(
     model: string,
     sizing: SizingRequest,
     signal?: AbortSignal,
+    pool: SpellingPool<Operator> = EMPTY_POOL,
 ): Promise<{ op: Operator } | { reason: string }> {
     const id = quoted(previousResponseId)
     const ref = deps.responseAffinity.lookup(previousResponseId)
@@ -203,14 +213,21 @@ export async function resolveResponseIdPin(
                 'retry without previous_response_id',
         }
     }
+    // A session begun on a node serving the model under another id continues
+    // there: the caller only ever saw its own id.
+    let fit = op
     if (!op.models.includes(model)) {
-        return { reason: `previous_response_id ${id} is pinned to operator ${ref.op} which no longer serves model ${quoted(model)}` }
+        const alias = aliasIn(pool, op)
+        if (alias === undefined) {
+            return { reason: `previous_response_id ${id} is pinned to operator ${ref.op} which no longer serves model ${quoted(model)}` }
+        }
+        fit = alias
     }
-    if (!fits(op, sizing)) {
+    if (!fits(fit, sizing)) {
         // The max_output this operator was fit-checked against, not the flat display ceiling.
         return {
             reason:
-                `previous_response_id ${id} is pinned to operator ${ref.op} which cannot fit input_tokens=${sizing.inputTokens} max_output_tokens=${effectiveMaxOutput(op, sizing)}; ` +
+                `previous_response_id ${id} is pinned to operator ${ref.op} which cannot fit input_tokens=${sizing.inputTokens} max_output_tokens=${effectiveMaxOutput(fit, sizing)}; ` +
                 'reduce prompt size or start a new conversation',
         }
     }
@@ -253,6 +270,9 @@ export async function poolMaxOutput(
     let registry: Operator[]
     try {
         registry = await deps.registry.operators(model, signal)
+        // The nodes serving model under another id are routable to under their
+        // own ceilings, so they count as pickCandidates counts them.
+        registry = [...registry, ...(await spellingPool(deps, model, signal)).aliases]
     } catch {
         return 0
     }
@@ -276,13 +296,19 @@ export async function pickCandidates(deps: PickDeps, req: PickRequest, signal?: 
     // A node proven to have handed a fraudulent settle group is dropped
     // before counting, so the empty-candidate diagnostics reflect it.
     const registry = (await deps.registry.operators(model, signal)).filter((op) => !excluded(deps, op))
+    // The nodes serving model under another id join as aliases serving model,
+    // so the one selection below ranks them by the same rules (poolSpellings).
+    // An image-edit body is multipart, whose model the payer can't rename.
+    const pool = endpoint === '/v1/images/edits' ? EMPTY_POOL : await spellingPool(deps, model, signal)
+    registry.push(...pool.aliases)
     const res = emptyResult(registry.length)
+    if (pool.wireIds.size > 0) res.wireIds = pool.wireIds
     const text = bodyText(req.body)
 
     if (endpoint === '/v1/responses') {
         const rid = extractPreviousResponseID(text)
         if (rid !== '') {
-            const pin = await resolveResponseIdPin(deps, rid, model, sizing, signal)
+            const pin = await resolveResponseIdPin(deps, rid, model, sizing, signal, pool)
             if ('reason' in pin) {
                 res.affinityBlocked = true
                 res.affinityBlockReason = pin.reason
@@ -340,6 +366,10 @@ export async function pickCandidates(deps: PickDeps, req: PickRequest, signal?: 
                 deps.logger.debug('affinity-preferred node is excluded', { operator_id: ref.op, node_id: ref.node })
             } else {
                 preferredOp = await resolveNode(deps, ref, 'affinity-preferred node not in registry', {}, signal)
+                // A pin on a node serving the model under another id is that
+                // node's alias, so selection reads it as serving model and
+                // strict keeps it.
+                if (preferredOp !== undefined) preferredOp = aliasIn(pool, preferredOp) ?? preferredOp
             }
             break
         }
@@ -401,16 +431,50 @@ export async function pickCandidates(deps: PickDeps, req: PickRequest, signal?: 
     res.toolUnsupported = d.tool_unsupported
     res.sizingMisses = [...(d.sizing_misses ?? [])]
 
-    if (tr.operators.length > 0) {
-        // By (operator, node): the registry holds one entry per node, and the
-        // preferred node may be missing from the model-filtered list.
-        const byNode = new Map<string, Operator>()
-        for (const op of registry) byNode.set(nodeRefString(refOf(op)), op)
-        if (preferredOp) byNode.set(nodeRefString(refOf(preferredOp)), preferredOp)
-        const ops = tr.operators.map((so) => byNode.get(nodeRefString({ op: so.id, node: so.node_id }))!)
-        res.operators = orderOperators(deps, ops, preferredOp, prefs.sort as ResponsivenessMode, registry, model)
+    // By (operator, node): the registry holds one entry per node, and the
+    // preferred node may be missing from the model-filtered list.
+    const byNode = new Map<string, Operator>()
+    for (const op of registry) byNode.set(nodeRefString(refOf(op)), op)
+    if (preferredOp) byNode.set(nodeRefString(refOf(preferredOp)), preferredOp)
+    res.operators = tr.operators.map((so) => byNode.get(nodeRefString({ op: so.id, node: so.node_id }))!)
+    if (res.operators.length > 0) {
+        res.operators = orderOperators(deps, res.operators, preferredOp, prefs.sort as ResponsivenessMode, registry, model)
+        // Dispatch reserves each node under its own id from its own record.
+        res.operators = res.operators.map((op) => pool.orig.get(nodeRefString(refOf(op))) ?? op)
     }
     return res
+}
+
+const EMPTY_POOL: SpellingPool<Operator> = { aliases: [], wireIds: new Map(), orig: new Map() }
+
+/** The registry's spellings of model as one pool (poolSpellings), the excluded nodes out; empty with splitEquivalentModels. */
+async function spellingPool(deps: PickDeps, model: string, signal?: AbortSignal): Promise<SpellingPool<Operator>> {
+    if (deps.splitEquivalentModels) return EMPTY_POOL
+    return poolSpellings((await deps.registry.allOperators(signal)).filter((op) => !excluded(deps, op)), model)
+}
+
+/**
+ * The other wire ids a request for model can be sent under (spellingPool). A
+ * registry failure is none: pickCandidates reads the same registry and
+ * reports it, and with no candidates nothing is sent ungated.
+ */
+export async function pooledModelIds(deps: PickDeps, model: string, signal?: AbortSignal): Promise<string[]> {
+    try {
+        return [...(await spellingPool(deps, model, signal)).wireIds.values()]
+    } catch {
+        return []
+    }
+}
+
+/** op's alias in pool, or undefined when op isn't pooled. */
+function aliasIn(pool: SpellingPool<Operator>, op: Operator): Operator | undefined {
+    const key = nodeRefString(refOf(op))
+    return pool.wireIds.has(key) ? pool.aliases.find((a) => nodeRefString(refOf(a)) === key) : undefined
+}
+
+/** op's wire id for the requested model: its own spelling when it was pooled in under one, else model. Go's modelFor. */
+export function modelFor(wireIds: ReadonlyMap<string, string> | undefined, op: Operator, model: string): string {
+    return wireIds?.get(nodeRefString(refOf(op))) ?? model
 }
 
 /**

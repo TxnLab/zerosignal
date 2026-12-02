@@ -14,6 +14,7 @@ import {
     dropEmptyTools,
     dropPromptCacheKey,
     dropRoutingPreferences,
+    setModel,
 } from '@txnlab/zs-proto/inject'
 import {
     type Operator as SelectionOperator,
@@ -50,7 +51,9 @@ import {
     type PickDeps,
     type PickResult,
     bodyText,
+    modelFor,
     pickCandidates,
+    pooledModelIds,
     poolMaxOutput,
     quoted,
     relayHopForPool,
@@ -270,7 +273,13 @@ export async function dispatch(deps: DispatchDeps, em: Emitter, t: Turn, signal?
     const wantsStream = isImageEdit ? imageEditStream : streamableRequest(body)
     // Resolved ahead of the estimate: the max_output clamp reads the
     // ceilings of only the operators this request could reach.
-    const requireTee = t.requireTee || deps.requireTeeModels.includes(model)
+    let requireTee = t.requireTee || deps.requireTeeModels.includes(model)
+    // The gate names a model, which the catalog may list under another of its
+    // spellings: a request that can reach a gated spelling is gated whichever
+    // one it named. As Go.
+    if (!requireTee && !isImageEdit) {
+        requireTee = (await pooledModelIds(deps.pick, model, signal)).some((id) => deps.requireTeeModels.includes(id))
+    }
 
     let est: Estimate = { inputTokens: 0, maxOutputTokens: 0, deriveMaxOutput: false, maxOutputCeiling: 0 }
     if (!isImage && !isImageEdit) {
@@ -352,12 +361,15 @@ export async function dispatch(deps: DispatchDeps, em: Emitter, t: Turn, signal?
         return
     }
     let candidates = pick.operators
+    // A candidate pooled in under another spelling is reserved, sealed and
+    // checked under its own id (modelFor).
+    let wireIds = pick.wireIds
     em.note(routeCandidates(model, candidates))
 
     // Before any reserve, so a request over the cap costs no node a
     // reservation. Image routes are priced per image and skip it.
     if (deps.spendGuard && !isImage && !isImageEdit) {
-        const admit = admitEstimate(candidates, model, body, sizing, deps.feeRate())
+        const admit = admitEstimate(candidates, (op) => modelFor(wireIds, op as Operator, model), body, sizing, deps.feeRate())
         if (admit !== null) {
             try {
                 const guard = deps.spendGuard
@@ -472,6 +484,7 @@ export async function dispatch(deps: DispatchDeps, em: Emitter, t: Turn, signal?
             }
             if (repick.operators.length === 0) break
             candidates = repick.operators
+            wireIds = repick.wireIds
             em.note(routeCandidates(model, candidates))
             // So a relay this request just proved dead isn't drawn again at full weight.
             if (usePrivacy) relaySel = await relayPool(deps.pick, signal)
@@ -511,6 +524,11 @@ export async function dispatch(deps: DispatchDeps, em: Emitter, t: Turn, signal?
             }
             admittedCount++
             let op = judged
+            // The model under this node's own spelling, and the body naming it:
+            // the node refuses a body whose model isn't its ticket's.
+            const opModel = modelFor(wireIds, op, model)
+            const opBody = opModel === model ? body : setModel(body as string, opModel)
+            const opSizing = opModel === model ? sizing : { ...sizing, model: opModel }
             let hop: RelayHop | null = null
             if (usePrivacy) {
                 hop = relayHopForPool(deps.pick, relaySel, op)
@@ -523,10 +541,10 @@ export async function dispatch(deps: DispatchDeps, em: Emitter, t: Turn, signal?
             // The flat estimate, or the derivation from this operator's
             // capacity: the value the filter admitted it on.
             const requestFor = (o: Operator): ReserveCallRequest => {
-                const maxOut = effectiveMaxOutput(o, sizing)
-                const input = reserveInputCount(o, model, body, maxOut)
+                const maxOut = effectiveMaxOutput(o, opSizing)
+                const input = reserveInputCount(o, opModel, opBody, maxOut)
                 const r: ReserveCallRequest = {
-                    model,
+                    model: opModel,
                     input_count: input.count,
                     max_output_count: maxOut,
                     stream: wantsStream,
@@ -543,7 +561,7 @@ export async function dispatch(deps: DispatchDeps, em: Emitter, t: Turn, signal?
             if (isImage || isImageEdit) {
                 // The node sizes a dedicated image route from these parameters
                 // and its per-image rate, not from tokens.
-                const mc = capacityOf(op, model)
+                const mc = capacityOf(op, opModel)
                 const serves = mc !== undefined && (isImage ? servesImageGen(mc) : servesImageEdit(mc))
                 if (!serves) {
                     // Debug: an edit-only (or generation-only) model is legitimate.
@@ -551,7 +569,7 @@ export async function dispatch(deps: DispatchDeps, em: Emitter, t: Turn, signal?
                         isImage
                             ? 'operator does not serve image generation at reserve time; skipping'
                             : 'operator does not serve image edits at reserve time; skipping',
-                        { ...opAttrs(op), ...relayAttrs(hop), model },
+                        { ...opAttrs(op), ...relayAttrs(hop), model: opModel },
                     )
                     continue
                 }
@@ -561,7 +579,7 @@ export async function dispatch(deps: DispatchDeps, em: Emitter, t: Turn, signal?
                 // The per-tool cap lives on the chat model's tool rates. A
                 // candidate that publishes none can't size the budget: skipped,
                 // remembered, and a 400 unsupported_tool if nothing else answered.
-                const mc = capacityOf(op, model)
+                const mc = capacityOf(op, opModel)
                 if (toolBudgets.generationMaxN > 0 && (mc?.imageToolRateMicroUsdc ?? 0) === 0) {
                     toolFactorMissing = true
                     log.debug('operator missing image-tool pricing for chat-model image tool; skipping', {
@@ -601,7 +619,7 @@ export async function dispatch(deps: DispatchDeps, em: Emitter, t: Turn, signal?
             const creditNode = refOf(op)
             const issuers =
                 deps.freeCredits !== undefined && !isImage && !isImageEdit
-                    ? (creditIssuersFor(deps.rail, op, model) ?? [])
+                    ? (creditIssuersFor(deps.rail, op, opModel) ?? [])
                     : []
             let credit = issuers.length === 0 ? undefined : await deps.freeCredits?.take(issuers, creditNode, signal)
             em.note({ type: 'relay.hop', relay: relayOf(hop), target: refOf(op), reason: 'chosen' })
@@ -669,7 +687,7 @@ export async function dispatch(deps: DispatchDeps, em: Emitter, t: Turn, signal?
                     // The store held a credit the node already consumed, as
                     // after a reload; another may be good.
                     log.info('free credit was already spent at this node; asking again', attrs)
-                    const again = creditIssuersFor(deps.rail, attempt.target, model) ?? []
+                    const again = creditIssuersFor(deps.rail, attempt.target, opModel) ?? []
                     credit = again.length === 0 ? undefined : await deps.freeCredits?.take(again, creditNode, signal)
                 } else {
                     deps.freeCredits?.refuse(creditNode)
@@ -706,7 +724,7 @@ export async function dispatch(deps: DispatchDeps, em: Emitter, t: Turn, signal?
                 const sent = lastSent
                 const v = await verifyReservePrice({
                     ticket: rt.ticket,
-                    pricing: operatorPricingOf(op, model),
+                    pricing: operatorPricingOf(op, opModel),
                     feeBps: async () => deps.feeRate(),
                     reserveInputCount: sent.input_count,
                     imageToolBudget: sent.image_tool_budget ?? 0,
@@ -785,7 +803,7 @@ export async function dispatch(deps: DispatchDeps, em: Emitter, t: Turn, signal?
                 // priced the turn after all left it unused.
                 if (opensOnChain(deps.rail, rt.ticket.max_price)) await credit?.giveBack()
                 else credit?.spend()
-                await deps.runSealed(em, { endpoint, model, body, op, reserved: rt, stream: wantsStream, hop }, signal)
+                await deps.runSealed(em, { endpoint, model: opModel, body: opBody, op, reserved: rt, stream: wantsStream, hop }, signal)
                 return
             }
 

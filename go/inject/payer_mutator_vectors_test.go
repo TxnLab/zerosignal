@@ -5,8 +5,9 @@
 
 package inject_test
 
-// Cross-impl vectors for the four mutators a payer runs before sealing:
-// DropRoutingPreferences, DropPromptCacheKey, DropEmptyTools, ClampMaxOutput.
+// Cross-impl vectors for the mutators a payer runs before sealing:
+// DropRoutingPreferences, DropPromptCacheKey, DropEmptyTools, ClampMaxOutput,
+// DefaultStoreFalse and SetModel.
 // proto/ts/test/payer-mutator-vectors.test.ts replays them against
 // proto/ts/src/inject/mutators.ts.
 //
@@ -136,6 +137,28 @@ var clampBodies = []struct {
 	{"escaped_key", `{"max_t` + "\x5c" + `u006fkens":500}`, 100},
 }
 
+// Bodies for SetModel, each set to setModelTo.
+const setModelTo = "deepseek/deepseek-v4.1-flash"
+
+var setModelBodies = []struct{ name, body string }{
+	{"empty_body", ``},
+	{"not_json", `{"model":`},
+	{"top_level_array", `[{"model":"m"}]`},
+	{"top_level_null", `null`},
+	{"absent", `{"messages":[]}`},
+	{"other_model", `{"model":"deepseek-v4-1-flash","stream":true}`},
+	{"same_model", `{"model":"deepseek/deepseek-v4.1-flash","stream":true}`},
+	{"same_model_escaped_slash", `{"model":"deepseek` + "\x5c" + `/deepseek-v4.1-flash"}`},
+	{"model_null", `{"model":null}`},
+	{"model_number", `{"model":7}`},
+	{"nested_not_top_level", `{"metadata":{"model":"x"},"model":"y"}`},
+	{"repeated_key_last_same", `{"model":"x","model":"deepseek/deepseek-v4.1-flash"}`},
+	{"repeated_key_last_other", `{"model":"deepseek/deepseek-v4.1-flash","model":"x"}`},
+	{"escaped_key", `{"m` + "\x5c" + `u006fdel":"x"}`},
+	{"large_integer_elsewhere", `{"seed":12345678901234567890,"model":"x","temperature":0.10}`},
+	{"leading_bom", "\xef\xbb\xbf{\"model\":\"x\"}"},
+}
+
 type dropCase struct {
 	Name    string `json:"name"`
 	Body    string `json:"body"`
@@ -161,6 +184,8 @@ type payerMutatorVectorsFile struct {
 	DropEmptyTools         []dropCase  `json:"drop_empty_tools"`
 	ClampMaxOutput         []clampCase `json:"clamp_max_output"`
 	DefaultStoreFalse      []dropCase  `json:"default_store_false"`
+	SetModelTo             string      `json:"set_model_to"`
+	SetModel               []dropCase  `json:"set_model"`
 }
 
 func buildDropCases(t *testing.T, fn func([]byte) ([]byte, error)) []dropCase {
@@ -223,6 +248,10 @@ func buildPayerMutatorVectors(t *testing.T) payerMutatorVectorsFile {
 		DropEmptyTools:         buildDropCases(t, inject.DropEmptyTools),
 		ClampMaxOutput:         clamp,
 		DefaultStoreFalse:      buildBodyCases(t, storeBodies, inject.DefaultStoreFalse),
+		SetModelTo:             setModelTo,
+		SetModel: buildBodyCases(t, setModelBodies, func(b []byte) ([]byte, error) {
+			return inject.SetModel(b, setModelTo)
+		}),
 	}
 }
 

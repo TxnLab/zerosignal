@@ -213,6 +213,14 @@ export interface Config {
     /** Development only. */
     allowStaging?: boolean
     /**
+     * Keep every wire id its own model. By default the catalog lists one model
+     * for the ids nodes serve as the same model (one weights digest, else one
+     * declared HuggingFace source, else one frontier canonical id), and a
+     * request for any of them can go to a node serving another, under that
+     * node's own id.
+     */
+    splitEquivalentModels?: boolean
+    /**
      * Let the default fetch reach a node at a private, loopback or link-local
      * address, in Node and in a browser alike. Absent allows it only on a
      * local chain (isLocal), whose nodes are on this machine; anywhere else
@@ -289,6 +297,7 @@ export interface ResolvedConfig {
     streamIdle: StreamIdle | null
     sweepDelay: ((sweep: number) => number) | undefined
     allowStaging: boolean
+    splitEquivalentModels: boolean
     allowPrivateHosts: boolean
     /**
      * Whether the local defaults loosened privacy or allowPrivateHosts, so
@@ -501,6 +510,7 @@ export function resolveConfig(c: Config): ResolvedConfig {
                   },
         sweepDelay: c.sweepDelay,
         allowStaging: c.allowStaging ?? false,
+        splitEquivalentModels: c.splitEquivalentModels ?? false,
         allowPrivateHosts,
         localDefaults: local && (!c.privacy || c.allowPrivateHosts === undefined),
         spendGuard: c.spendGuard,

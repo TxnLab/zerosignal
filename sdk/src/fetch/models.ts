@@ -20,6 +20,7 @@ import { BPS_DENOMINATOR } from '@txnlab/zs-proto/pricing'
 
 import { goJSON } from '../gojson.js'
 import type { RegistryProvider } from '../parts.js'
+import type { ModelGroup } from '../registry/aggregate.js'
 import { openAIErrorResponse } from './errors.js'
 
 /** MODELS_OWNED_BY is every catalog entry's owned_by: the registry speaks for no one operator. */
@@ -30,6 +31,11 @@ export interface CatalogSource {
     readonly registry?: RegistryProvider
     /** The payer's protocol fee in basis points; null until it has been read. */
     feeRate?(): number | null
+    /**
+     * The catalog grouped by identity, or undefined to list one entry per id.
+     * Optional: without it every id is its own entry.
+     */
+    modelGroups?(signal?: AbortSignal): Promise<ModelGroup[] | undefined>
 }
 
 /** A catalog route a path names, or undefined for none. id is the decoded rest of the path, possibly empty. */
@@ -53,9 +59,14 @@ export async function serveCatalog(source: CatalogSource, id: string | undefined
     if (id === '') return openAIErrorResponse(new Headers(), 400, 'invalid_request_error', 'missing_model_id', 'model id is required')
     let models: string[]
     let byId: Map<string, OperatorDetailsModel>
+    let groups: ModelGroup[] | undefined
     try {
-        models = await registry.allModels(signal)
-        byId = new Map((await (registry.allModelDetails?.(signal) ?? Promise.resolve([]))).map((d) => [d.id, d]))
+        groups = await source.modelGroups?.(signal)
+        models = groups === undefined ? await registry.allModels(signal) : []
+        byId =
+            groups === undefined
+                ? new Map((await (registry.allModelDetails?.(signal) ?? Promise.resolve([]))).map((d) => [d.id, d]))
+                : new Map()
     } catch (err) {
         signal.throwIfAborted()
         return openAIErrorResponse(
@@ -70,21 +81,38 @@ export async function serveCatalog(source: CatalogSource, id: string | undefined
     const grossFactor = fee === null ? 1 : 1 + fee / BPS_DENOMINATOR
     const entry = (m: string) => modelEntryFor(byId.get(m) ?? { id: m, input_rate_usd_per_1m: 0, output_rate_usd_per_1m: 0 }, grossFactor, fee !== null)
     let body: OpenAIModel | OpenAIModelList
+    if (groups !== undefined) {
+        // One entry per model under its listed id; every member answers under
+        // its own id, so a tool that saved a spelling the list no longer shows
+        // still resolves it.
+        const groupEntry = (g: ModelGroup, as: string) =>
+            modelEntryFor({ ...(g.details ?? { input_rate_usd_per_1m: 0, output_rate_usd_per_1m: 0 }), id: as }, grossFactor, fee !== null)
+        if (id === undefined) {
+            body = { object: 'list', data: groups.map((g) => groupEntry(g, g.id)) }
+        } else {
+            const g = groups.find((g) => g.members.includes(id))
+            if (g === undefined) return modelNotFound(id)
+            body = groupEntry(g, id)
+        }
+        return new Response(head ? null : `${goJSON(body)}\n`, { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }
     if (id === undefined) {
         body = { object: 'list', data: models.map(entry) }
     } else {
-        if (!models.includes(id)) {
-            return openAIErrorResponse(
-                new Headers(),
-                404,
-                'invalid_request_error',
-                'model_not_found',
-                `The model '${id}' does not exist or you do not have access to it.`,
-            )
-        }
+        if (!models.includes(id)) return modelNotFound(id)
         body = entry(id)
     }
     return new Response(head ? null : `${goJSON(body)}\n`, { status: 200, headers: { 'Content-Type': 'application/json' } })
+}
+
+function modelNotFound(id: string): Response {
+    return openAIErrorResponse(
+        new Headers(),
+        404,
+        'invalid_request_error',
+        'model_not_found',
+        `The model '${id}' does not exist or you do not have access to it.`,
+    )
 }
 
 /**

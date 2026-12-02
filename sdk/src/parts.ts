@@ -26,6 +26,7 @@ import { type Operator, refOf, sealRecipientOf } from './operator.js'
 import type { Clock, Fetch } from './ports.js'
 import { checkOpenOffer, requestTicketId } from './rail.js'
 import type { ClaimVerdict, SettleArgs, TicketRecord } from './reconcile.js'
+import type { ModelGroup } from './registry/aggregate.js'
 import { type ReserveCall, type Reservation, reserve } from './reserve.js'
 import type { TargetBackoffStore } from './routing/backoff.js'
 import type { NodeExclusionStore } from './routing/exclusion.js'
@@ -65,6 +66,12 @@ export interface RegistryProvider {
      * it. Optional: without it each model is listed by id alone.
      */
     allModelDetails?(signal?: AbortSignal): Promise<OperatorDetailsModel[]>
+    /**
+     * allModels grouped by identity, one entry per model however many wire
+     * ids its nodes spell it with. Optional: without it zs.fetch lists one
+     * entry per id. Go's ModelGroupsProvider.
+     */
+    modelGroups?(signal?: AbortSignal): Promise<ModelGroup[]>
 }
 
 /** Reserved is a reservation and the recipient its body was sealed to. */

@@ -69,7 +69,7 @@ function recording(o: { dec?: boolean; caller?: AbortSignal; feeUnit?: FeeUnit }
 }
 
 const reservedOf = (ticketId: string, maxPrice = 0): Reserved =>
-    ({ ticket: { ticket_id: ticketId, max_price: maxPrice, expires_at: 2_000_000_000 } }) as unknown as Reserved
+    ({ ticket: { ticket_id: ticketId, model: 'm', max_price: maxPrice, expires_at: 2_000_000_000 } }) as unknown as Reserved
 
 const op34 = testOperator({ id: 3, nodeId: 4 })
 
@@ -195,7 +195,7 @@ describe('StreamEmitter', () => {
         r.em.note({ type: 'max_output.clamped', ceiling: 1 })
         expect(r.events).toEqual([
             { type: 'max_output.clamped', ceiling: 512 },
-            { type: 'reserve.succeeded', ticketId: 'tid', target: { op: 3, node: 4 }, maxPrice: 9, expiresAt: new Date(2_000_000_000_000) },
+            { type: 'reserve.succeeded', ticketId: 'tid', target: { op: 3, node: 4 }, model: 'm', maxPrice: 9, expiresAt: new Date(2_000_000_000_000) },
             { type: 'payment.committed', ticketId: 'tid', openTxId: 'OPEN', feesMicroAlgos: 2000, networkFees: 2000 },
             { type: 'max_output.clamped', ceiling: 1 },
         ])
