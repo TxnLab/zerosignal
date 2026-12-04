@@ -30,8 +30,6 @@ import (
 	"net/http"
 	"syscall"
 	"time"
-
-	"golang.org/x/net/http2"
 )
 
 const (
@@ -184,15 +182,16 @@ func Transport(opts Options) *http.Transport {
 	// IdleConnTimeout (90s, inherited from DefaultTransport).
 	t.MaxIdleConns = 0
 
-	// Enable HTTP/2 keepalive PINGs. ConfigureTransports returns the
-	// *http2.Transport whose ping knobs this transport's h2 connections then
-	// use; how it wires them differs by Go release (through TLSNextProto on
-	// 1.26, through the stdlib's own HTTP/2 on 1.27), and
-	// TestTransportSendsHTTP2Pings checks the pings on the wire on whichever
-	// builds it. It only affects connections where h2 is negotiated via ALPN over
-	// TLS; a plaintext http/1.1 target keeps using HTTP/1. A configure error is
-	// non-fatal — the transport still works over h2 (bundled) / h1, just
-	// without tuned pings.
+	// Protocols is set explicitly rather than left to the ForceAttemptHTTP2
+	// inherited from DefaultTransport, which is the only thing keeping h2 on
+	// once DialContext is overridden. UnencryptedHTTP2 stays off, so a
+	// plaintext http/1.1 dev target keeps using HTTP/1 and the pings below
+	// only ever run on a TLS connection that negotiated h2 via ALPN.
+	var protocols http.Protocols
+	protocols.SetHTTP1(true)
+	protocols.SetHTTP2(true)
+	t.Protocols = &protocols
+
 	h2ReadIdle := opts.H2ReadIdleTimeout
 	if h2ReadIdle <= 0 {
 		h2ReadIdle = DefaultH2ReadIdleTimeout
@@ -201,9 +200,9 @@ func Transport(opts Options) *http.Transport {
 	if h2Ping <= 0 {
 		h2Ping = DefaultH2PingTimeout
 	}
-	if h2t, err := http2.ConfigureTransports(t); err == nil && h2t != nil {
-		h2t.ReadIdleTimeout = h2ReadIdle
-		h2t.PingTimeout = h2Ping
+	t.HTTP2 = &http.HTTP2Config{
+		SendPingTimeout: h2ReadIdle,
+		PingTimeout:     h2Ping,
 	}
 
 	return t

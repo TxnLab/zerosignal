@@ -46,15 +46,24 @@ func TestTransportDefaults(t *testing.T) {
 	if tr.IdleConnTimeout != 90*time.Second {
 		t.Errorf("IdleConnTimeout = %v, want 90s (inherited)", tr.IdleConnTimeout)
 	}
+	// Every production caller leaves the H2 options zero, so these defaults
+	// are the only ping settings that ever run.
+	if tr.HTTP2 == nil {
+		t.Fatal("HTTP2 is nil; keepalive pings are off")
+	}
+	if tr.HTTP2.SendPingTimeout != DefaultH2ReadIdleTimeout {
+		t.Errorf("HTTP2.SendPingTimeout = %v, want %v", tr.HTTP2.SendPingTimeout, DefaultH2ReadIdleTimeout)
+	}
+	if tr.HTTP2.PingTimeout != DefaultH2PingTimeout {
+		t.Errorf("HTTP2.PingTimeout = %v, want %v", tr.HTTP2.PingTimeout, DefaultH2PingTimeout)
+	}
 }
 
 func TestTransportSendsHTTP2Pings(t *testing.T) {
-	// Asserted on the wire, not on the transport's fields: how
-	// ConfigureTransports wires h2 differs by Go release (1.26 fills
-	// TLSNextProto; 1.27 hands it to the stdlib's own HTTP/2 and leaves
-	// TLSNextProto empty), and the ping knobs aren't readable from
-	// *http.Transport either way. The server answers the handshake and never
-	// the request, so only a keepalive PING can arrive.
+	// Asserted on the wire, not on Transport.HTTP2: the fields being set
+	// proves nothing about h2 being negotiated, or about the stdlib honoring
+	// them on the connection it builds. The server answers the handshake and
+	// never the request, so only a keepalive PING can arrive.
 	cert := httptest.NewTLSServer(nil) // for its certificate
 	cert.Close()
 	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: cert.TLS.Certificates, NextProtos: []string{"h2"}})
@@ -95,9 +104,10 @@ func TestTransportSendsHTTP2Pings(t *testing.T) {
 		}
 	}()
 
-	tr := Transport(Options{H2ReadIdleTimeout: 100 * time.Millisecond, H2PingTimeout: time.Second})
-	// Amended, not replaced: the transport's TLS config carries the h2 ALPN
-	// entry on the releases that put it there.
+	// The ping timeout is set past the 5s wait below, so a transport that
+	// sent the read-idle value as the ack timeout (and vice versa) never
+	// pings in time.
+	tr := Transport(Options{H2ReadIdleTimeout: 100 * time.Millisecond, H2PingTimeout: 30 * time.Second})
 	if tr.TLSClientConfig == nil {
 		tr.TLSClientConfig = &tls.Config{}
 	}
@@ -123,8 +133,13 @@ func TestTransportOptionsOverride(t *testing.T) {
 		TLSHandshakeTimeout:   2 * time.Second,
 		MaxIdleConnsPerHost:   7,
 		ResponseHeaderTimeout: ForwardHeaderBackstop,
+		H2ReadIdleTimeout:     3 * time.Second,
+		H2PingTimeout:         4 * time.Second,
 	})
 
+	if tr.HTTP2 == nil || tr.HTTP2.SendPingTimeout != 3*time.Second || tr.HTTP2.PingTimeout != 4*time.Second {
+		t.Errorf("HTTP2 = %+v, want SendPingTimeout 3s and PingTimeout 4s", tr.HTTP2)
+	}
 	if tr.TLSHandshakeTimeout != 2*time.Second {
 		t.Errorf("TLSHandshakeTimeout = %v, want 2s", tr.TLSHandshakeTimeout)
 	}
