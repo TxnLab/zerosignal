@@ -681,6 +681,16 @@ A refusal on the second ask is that node's answer: a refusal, with no strike.
 - A credit for a node that goes down that day is wasted.
 - An issuer is only as strong as its gate, and an operator who trusts a weak issuer has chosen to.
 
+### Revocation tombstones
+
+The Algorand escrow keeps a permanent, empty box per revoked key: `r` + the key's 32-byte public key (33 bytes). `setTombstone(mbrPayment)` writes the box for its **sender**, so only a signature for that key (or its auth-addr) can write it. Nothing deletes one. `hasTombstone(account)` reads it, and `mbrForTombstone()` is the box's minimum balance: 2,500 + 33 × 400 = 15,700 µALGO. The `mbrPayment` must pay exactly that to the app, from any sender, and the box's MBR is never refunded. The sender needs no balance: another leg of the group pays its fee. A paused escrow still writes tombstones.
+
+ZeroSignal Connect is the consumer. It derives a tombstone key per (app origin, generation) and never hands it to the app. Revoking that generation writes its tombstone, and a connect walks generations from 0 to the first without one. The record is the escrow's, not an account's, so the app's key can't undo it, and nothing in the payer protocol reads it. The prefix is a single byte to keep the locked MBR down. `r` is not the first byte of `t:`, `o:`, `n:` or `q:`, so a scan for those prefixes never matches a tombstone. Solana has no tombstones: Connect is Algorand-only.
+
+The box names no one but the key, but the group is public. Whoever pays `mbrPayment` is linked on chain to the tombstone key and to the moment of the revoke. Connect pays from the user's main account, which its cards already link to on chain. A writer that wants no such link can pay from any other account.
+
+A deployed app that predates the method doesn't have it. Probe once (simulate `mbrForTombstone()`) before offering a revoke.
+
 ### Ticket lifecycle
 
 1. **Generate**: the node creates a 128-bit `ticket_id` (on Solana, takes the reserve's) and a fresh 32-byte `K_response`, computes `commit_k = sha256(K_response)`, and stores `ticket_id → {K_response, max_price, model, expires_at, consumed=false}` in a bounded TTL cache. If the cache is still at its `max_active_tickets` cap after sweeping expired entries, reserve fails with `429`.
