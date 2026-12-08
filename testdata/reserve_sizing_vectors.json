@@ -2166,9 +2166,31 @@
       "err": "model field is required"
     },
     {
-      "name": "an RFC 2231 name",
+      "name": "an RFC 2231 name is no name",
       "content_type": "multipart/form-data; boundary=XyZ",
       "body_b64": "LS1YeVoNCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZSo9VVRGLTgnJ21vJTY0ZWwNCg0KbQ0KLS1YeVoNCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZT0iaW1hZ2UiOyBmaWxlbmFtZT0iYS5wbmciDQpDb250ZW50LVR5cGU6IGltYWdlL3BuZw0KDQqJUE5HDQoaCgD/LS1YeVp4DQotLVh5Wi15DQotLVh5Wi0tDQo=",
+      "model": "",
+      "n": 0,
+      "size": "",
+      "quality": "",
+      "stream": false,
+      "err": "model field is required"
+    },
+    {
+      "name": "a split RFC 2231 name is no name",
+      "content_type": "multipart/form-data; boundary=XyZ",
+      "body_b64": "LS1YeVoNCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZSowPW1vOyBuYW1lKjE9ZGVsDQoNCm0NCi0tWHlaDQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImltYWdlIjsgZmlsZW5hbWU9ImEucG5nIg0KQ29udGVudC1UeXBlOiBpbWFnZS9wbmcNCg0KiVBORw0KGgoA/y0tWHlaeA0KLS1YeVoteQ0KLS1YeVotLQ0K",
+      "model": "",
+      "n": 0,
+      "size": "",
+      "quality": "",
+      "stream": false,
+      "err": "model field is required"
+    },
+    {
+      "name": "the plain name beside an RFC 2231 one",
+      "content_type": "multipart/form-data; boundary=XyZ",
+      "body_b64": "LS1YeVoNCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZSo9VVRGLTgnJ290aGVyOyBuYW1lPW1vZGVsDQoNCm0NCi0tWHlaDQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImltYWdlIjsgZmlsZW5hbWU9ImEucG5nIg0KQ29udGVudC1UeXBlOiBpbWFnZS9wbmcNCg0KiVBORw0KGgoA/y0tWHlaeA0KLS1YeVoteQ0KLS1YeVotLQ0K",
       "model": "m",
       "n": 1,
       "size": "",
@@ -2177,15 +2199,59 @@
       "err": ""
     },
     {
-      "name": "a split RFC 2231 name",
+      "name": "an extended filename leaves the name",
       "content_type": "multipart/form-data; boundary=XyZ",
-      "body_b64": "LS1YeVoNCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZSowPW1vOyBuYW1lKjE9ZGVsDQoNCm0NCi0tWHlaDQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImltYWdlIjsgZmlsZW5hbWU9ImEucG5nIg0KQ29udGVudC1UeXBlOiBpbWFnZS9wbmcNCg0KiVBORw0KGgoA/y0tWHlaeA0KLS1YeVoteQ0KLS1YeVotLQ0K",
+      "body_b64": "LS1YeVoNCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZT1tb2RlbDsgZmlsZW5hbWUqPVVURi04JydhJTYyYw0KDQptDQotLVh5Wg0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJpbWFnZSI7IGZpbGVuYW1lPSJhLnBuZyINCkNvbnRlbnQtVHlwZTogaW1hZ2UvcG5nDQoNColQTkcNChoKAP8tLVh5WngNCi0tWHlaLXkNCi0tWHlaLS0NCg==",
       "model": "m",
       "n": 1,
       "size": "",
       "quality": "",
       "stream": false,
       "err": ""
+    },
+    {
+      "name": "two different filenames drop the part",
+      "content_type": "multipart/form-data; boundary=XyZ",
+      "body_b64": "LS1YeVoNCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZT1tb2RlbDsgZmlsZW5hbWU9YTsgZmlsZW5hbWU9Yg0KDQptDQotLVh5Wg0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJpbWFnZSI7IGZpbGVuYW1lPSJhLnBuZyINCkNvbnRlbnQtVHlwZTogaW1hZ2UvcG5nDQoNColQTkcNChoKAP8tLVh5WngNCi0tWHlaLXkNCi0tWHlaLS0NCg==",
+      "model": "",
+      "n": 0,
+      "size": "",
+      "quality": "",
+      "stream": false,
+      "err": "model field is required"
+    },
+    {
+      "name": "two different extended filenames drop the part",
+      "content_type": "multipart/form-data; boundary=XyZ",
+      "body_b64": "LS1YeVoNCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZT1tb2RlbDsgZmlsZW5hbWUqPVVURi04JydhOyBmaWxlbmFtZSo9VVRGLTgnJ2INCg0KbQ0KLS1YeVoNCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZT0iaW1hZ2UiOyBmaWxlbmFtZT0iYS5wbmciDQpDb250ZW50LVR5cGU6IGltYWdlL3BuZw0KDQqJUE5HDQoaCgD/LS1YeVp4DQotLVh5Wi15DQotLVh5Wi0tDQo=",
+      "model": "",
+      "n": 0,
+      "size": "",
+      "quality": "",
+      "stream": false,
+      "err": "model field is required"
+    },
+    {
+      "name": "the same name twice",
+      "content_type": "multipart/form-data; boundary=XyZ",
+      "body_b64": "LS1YeVoNCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZT1tb2RlbDsgbmFtZT1tb2RlbA0KDQptDQotLVh5Wg0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJpbWFnZSI7IGZpbGVuYW1lPSJhLnBuZyINCkNvbnRlbnQtVHlwZTogaW1hZ2UvcG5nDQoNColQTkcNChoKAP8tLVh5WngNCi0tWHlaLXkNCi0tWHlaLS0NCg==",
+      "model": "m",
+      "n": 1,
+      "size": "",
+      "quality": "",
+      "stream": false,
+      "err": ""
+    },
+    {
+      "name": "a malformed parameter after the name",
+      "content_type": "multipart/form-data; boundary=XyZ",
+      "body_b64": "LS1YeVoNCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZT1tb2RlbDsgPXgNCg0KbQ0KLS1YeVoNCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZT0iaW1hZ2UiOyBmaWxlbmFtZT0iYS5wbmciDQpDb250ZW50LVR5cGU6IGltYWdlL3BuZw0KDQqJUE5HDQoaCgD/LS1YeVp4DQotLVh5Wi15DQotLVh5Wi0tDQo=",
+      "model": "",
+      "n": 0,
+      "size": "",
+      "quality": "",
+      "stream": false,
+      "err": "model field is required"
     },
     {
       "name": "two different names drop the part",
