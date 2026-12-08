@@ -47,6 +47,10 @@
             "types": "./dist/proto/*.d.ts",
             "import": "./dist/proto/*.js"
         },
+        "./connect": {
+            "types": "./dist/connect/index.d.ts",
+            "import": "./dist/connect/index.js"
+        },
         "./escrow-client": {
             "types": "./dist/escrow/generated/ZeroSignalEscrowClient.d.ts",
             "import": "./dist/escrow/generated/ZeroSignalEscrowClient.js"

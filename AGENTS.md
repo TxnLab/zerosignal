@@ -104,6 +104,8 @@ An escrow `open()` / `settle()` argument change also touches the hand-written gr
 
 **Escrow calls in a host's own group are the SDK's too.** `sdk/src/escrow/calls.ts` (`addDepositMbr`, `addCloseDeposit`, `addSetTombstone`, `withReadBudget`, `escrowMethod`) and the simulated reads (`simulateEscrowReads`, `readTombstones`) exist so a host that composes an escrow call beside its own legs and signers (the client's ZeroSignal Connect groups) never copies the method table, a box name or the read-budget rule. `AlgodEscrowChain` builds its deposit through the same builder. They are TS-only, since no Go host composes such groups; the box names under them are pinned both ways (`escrow_vectors.json`), and Go's `TestBoxPrefixes_MatchARC56` pins every prefix to the ARC-56's box maps.
 
+**ZeroSignal Connect's handoff is defined once, in `sdk/src/connect/wire.ts`.** `connect()` (`@txnlab/zerosignal/connect`, browser-only, so never imported by the main entry) is the integrating app's side; the client's `/connect` popup is the other, and parses and answers with the same constants and reply types. A change to the query or the reply is a change to both, so it is a new `CONNECT_VERSION` unless both sides accept the old shape.
+
 `sdk/` depends on `ts/` as `workspace:*` and packs to the exact version, so the two npm packages always ship and pin together. Any change to the synced escrow ARC-56 needs `pnpm gen:client` in `sdk/` after the contract's `sync-proto-arc56`. That includes an approval-program-only change, because `abi.ts` embeds the assert-message PCs (`APPROVAL_ERROR_PCS`). `check-escrow-client` fails otherwise.
 
 ## Request handling (Go SDK, `zs` + `zs/handler`)
