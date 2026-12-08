@@ -77,6 +77,8 @@ func TestCallsWithoutBoxesCarryAReadBudget(t *testing.T) {
 	acct := crypto.GenerateAccount()
 	addr := acct.Address.String()
 
+	// The fake refuses each simulate after recording it, so these reads
+	// fail; the count below catches one that returned before simulating.
 	_, _ = c.readMbrForTicket(ctx, addr)
 	_, _ = c.ReadPayerDeposit(ctx, addr)
 	_, _ = c.readFreeQuotaMbr(ctx, addr)
@@ -84,9 +86,12 @@ func TestCallsWithoutBoxesCarryAReadBudget(t *testing.T) {
 	if len(simulated) != 4 {
 		t.Fatalf("simulated %d calls, want 4", len(simulated))
 	}
+	budgetRef := func(tx types.Transaction) bool {
+		return len(tx.BoxReferences) == 1 && tx.BoxReferences[0].ForeignAppIdx == 0 && len(tx.BoxReferences[0].Name) == 0
+	}
 	for i, tx := range simulated {
-		if len(tx.BoxReferences) == 0 {
-			t.Errorf("simulated call %d names no box, so it has no read budget", i)
+		if !budgetRef(tx) {
+			t.Errorf("simulated call %d carries %+v, want one empty box reference", i, tx.BoxReferences)
 		}
 	}
 
@@ -99,13 +104,17 @@ func TestCallsWithoutBoxesCarryAReadBudget(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ComposeWithdrawMbr: %v", err)
 	}
-	for name, res := range map[string]CallResult{"depositMbr": deposit, "withdrawMbr": withdraw} {
+	closeOut, err := c.ComposeCloseDeposit(ctx, signer, addr)
+	if err != nil {
+		t.Fatalf("ComposeCloseDeposit: %v", err)
+	}
+	for name, res := range map[string]CallResult{"depositMbr": deposit, "withdrawMbr": withdraw, "closeDeposit": closeOut} {
 		var stx types.SignedTxn
 		if err := msgpack.Decode(res.SignedTxn, &stx); err != nil {
 			t.Fatalf("%s: decode: %v", name, err)
 		}
-		if len(stx.Txn.BoxReferences) == 0 {
-			t.Errorf("%s names no box, so it has no read budget", name)
+		if !budgetRef(stx.Txn) {
+			t.Errorf("%s carries %+v, want one empty box reference", name, stx.Txn.BoxReferences)
 		}
 	}
 }
