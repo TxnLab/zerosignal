@@ -2,6 +2,8 @@ module github.com/TxnLab/zerosignal/go
 
 go 1.27.0
 
+toolchain go1.27.5
+
 require (
 	filippo.io/age v1.4.0
 	filippo.io/edwards25519 v1.2.0

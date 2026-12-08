@@ -846,11 +846,50 @@ function canonicalMIMEHeaderKey(k: string): string | null {
     return out
 }
 
+/**
+ * Go's Part.FormName as of Go 1.27.5, which stopped reading the part's
+ * Content-Disposition through mime.ParseMediaType. `name` is now taken only
+ * in its plain form: `name*=` and the `name*0=` continuations are ignored
+ * (`filename` alone may be extended), and a `name` or `filename` given twice
+ * with different values leaves the part with no name. The node reads its
+ * parts with Go's reader, so the payer must read the same names to size the
+ * request the node will see.
+ */
 function formName(disposition: string): string {
+    const semi = disposition.indexOf(';')
+    const base = semi < 0 ? disposition : disposition.slice(0, semi)
+    const mediatype = trimSpace(toLower(base))
     try {
-        const { mediatype, params } = parseMediaType(disposition)
-        return mediatype === 'form-data' ? (params.get('name') ?? '') : ''
+        checkMediaTypeDisposition(mediatype)
     } catch {
         return ''
     }
+    const tracked = [
+        { name: 'name', allowExt: false, value: undefined as string | undefined, ext: undefined as string | undefined },
+        { name: 'filename', allowExt: true, value: undefined as string | undefined, ext: undefined as string | undefined },
+    ]
+    let v = disposition.slice(base.length)
+    for (;;) {
+        v = trimLeftSpace(v)
+        if (v.length === 0) break
+        const [key, value, rest] = consumeMediaParam(v)
+        if (key === '') {
+            if (trimSpace(rest) === ';') break
+            return ''
+        }
+        v = rest
+        const isExt = key.endsWith('*')
+        const name = isExt ? key.slice(0, -1) : key
+        const p = tracked.find((t) => t.name === name)
+        if (p === undefined) continue
+        if (isExt) {
+            if (!p.allowExt) continue
+            if (p.ext !== undefined && p.ext !== value) return ''
+            p.ext = value
+            continue
+        }
+        if (p.value !== undefined && p.value !== value) return ''
+        p.value = value
+    }
+    return mediatype === 'form-data' ? (tracked[0]!.value ?? '') : ''
 }
