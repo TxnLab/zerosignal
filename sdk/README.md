@@ -535,6 +535,41 @@ reference for the app's read budget, even one that reads no box, and `withReadBu
 it. `simulateEscrowReads` runs up to 16 readonly calls as one simulated group and returns their
 values and the round, and `readTombstones` uses it to read whether accounts have a tombstone.
 
+## ZeroSignal Connect
+
+`@txnlab/zerosignal/connect` is for a web app that wants its own funded payer account from a
+ZeroSignal user. `connect()` opens the Connect popup, where the user signs in, approves an
+amount and funds the account; the popup posts the account's key back to the app's origin.
+
+```ts
+import { CONNECT_CLIENT_CONFIG, connect } from '@txnlab/zerosignal/connect'
+import { Client } from '@txnlab/zerosignal'
+
+button.onclick = async () => {
+    const r = await connect({ appName: 'Acme Notes', cap: 500_000n, network: 'mainnet' })
+    if (r.kind !== 'approved') return // denied | blocked | closed | invalid
+    const zs = await Client.create({ signer: r.signer, network: { network: r.network }, ...CONNECT_CLIENT_CONFIG })
+}
+```
+
+Call `connect()` from the click handler, before any `await`, or the browser blocks the popup.
+It takes a reply only from the popup it opened, on the popup's origin, with its own nonce, and
+only once the key matches the address. `CONNECT_CLIENT_CONFIG` sets `concurrentSlots` to the
+two ticket slots the popup funds; without it a `Client` tries to fund more from an account that
+holds only a small fee float.
+
+What it cannot hide:
+- **One account per origin.** Every app on one origin shares it, and connecting again returns
+  the same account, topped up, until the user switches the app off.
+- **The key can stop working.** Switching the app off rekeys the account, and its payments are
+  refused; `connect()` again returns a new account (`generation` one higher).
+- **The key is real money.** `seed` is returned so the app can keep the account across page
+  loads (`connectSigner(seed)` rebuilds the signer). Where to keep it is the app's decision.
+- **No `Cross-Origin-Opener-Policy`** on the app's page: it severs the popup from its opener.
+
+The wire format the popup and `connect()` share is exported too (`CONNECT_VERSION`,
+`connectRequestQuery`, `ConnectReply`).
+
 ## Prepaid MBR pool
 
 Each open ticket's box is paid for out of the payer's prepaid ALGO pool in escrow, so a request
