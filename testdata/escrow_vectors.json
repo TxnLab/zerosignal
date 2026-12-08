@@ -85,6 +85,16 @@
         "key_hex": "713aa59a1e12aeebf92cc16a3e78693369b32eddd86abeb45de07c072b8871c772e4"
       }
     ],
+    "tombstone": [
+      {
+        "account": "SV5YRMJHGDTENYHTHU3BRN357JLZ5ARR4PCZY4IEXZYWKYI4QAT7RE4CLY",
+        "key_hex": "72957b88b12730e646e0f33d3618b77dfa579e8231e3c59c7104be7165611c8027"
+      },
+      {
+        "account": "UWNB4EVO5P4SZQLKHZ4GSM3JWMXN3WDKX22F3YD4A4VYQ4OHOLSAS53KBM",
+        "key_hex": "72a59a1e12aeebf92cc16a3e78693369b32eddd86abeb45de07c072b8871c772e4"
+      }
+    ],
     "open_box_references": [
       {
         "name": "paid_open_omits_quota_box",

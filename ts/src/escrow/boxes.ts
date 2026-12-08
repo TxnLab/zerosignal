@@ -14,6 +14,7 @@ const TICKET_PREFIX = utf8('t:')
 const OPERATOR_PREFIX = utf8('o:')
 const NODE_PREFIX = utf8('n:')
 const FREE_QUOTA_PREFIX = utf8('q:')
+const TOMBSTONE_PREFIX = utf8('r')
 
 const TICKET_ID_SIZE = 16
 
@@ -92,6 +93,13 @@ export function nodeIdsFromBoxName(name: Uint8Array): { operatorId: bigint; node
 // not the base32 address.
 export function freeQuotaBoxKey(payerAddr: string): Uint8Array {
     return concatBytes(FREE_QUOTA_PREFIX, decodeAlgorandAddress(payerAddr))
+}
+
+// tombstoneBoxKey returns "r" + the account's raw 32-byte public key: the box
+// setTombstone writes for the account that signed it, and that nothing in the
+// contract deletes.
+export function tombstoneBoxKey(accountAddr: string): Uint8Array {
+    return concatBytes(TOMBSTONE_PREFIX, decodeAlgorandAddress(accountAddr))
 }
 
 // openBoxReferences returns the box names an open() app call must reference,

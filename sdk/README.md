@@ -527,6 +527,14 @@ the box record types. It needs `@algorandfoundation/algokit-utils` ^9.2.0, an op
 dependency that the rest of the SDK does not use. CI regenerates the client and fails if the
 committed copy differs.
 
+To put an escrow call in an atomic group of your own, beside legs with other signers, use
+`addDepositMbr`, `addCloseDeposit` and `addSetTombstone` from the main entry. Each adds the call,
+and the payment to the app it takes, to your `AtomicTransactionComposer` with the right method,
+box references and on-complete; the fee is yours to set. Every escrow call needs a box
+reference for the app's read budget, even one that reads no box, and `withReadBudget` supplies
+it. `simulateEscrowReads` runs up to 16 readonly calls as one simulated group and returns their
+values and the round, and `readTombstones` uses it to read whether accounts have a tombstone.
+
 ## Prepaid MBR pool
 
 Each open ticket's box is paid for out of the payer's prepaid ALGO pool in escrow, so a request
