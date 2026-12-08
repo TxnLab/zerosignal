@@ -119,6 +119,21 @@ function method(name: string): ABIMethod {
     return m
 }
 
+/**
+ * The box references for an escrow call naming `names` (Go's WithReadBudget):
+ * one empty reference when there are none. The escrow's programs exceed the
+ * 8,192 bytes an app had before consensus v42 let an update add pages, and
+ * algod charges every byte past that against the read budget of each group
+ * that can reach the app. That budget is 2,048 bytes per box reference in the
+ * group, empty-named ones included, and zero without one, so a call naming no
+ * box is refused with "read budget exceeded", simulated or not. Every escrow
+ * box is far smaller than one reference's share.
+ */
+export function withReadBudget(names: Uint8Array[]): algosdk.BoxReference[] {
+    if (names.length === 0) return [{ appIndex: 0, name: new Uint8Array() }]
+    return names.map((name) => ({ appIndex: 0, name }))
+}
+
 interface SingleCall {
     method: string
     args?: algosdk.ABIArgument[]
@@ -375,6 +390,7 @@ export class AlgodEscrowChain implements EscrowChain {
             sender: payer,
             suggestedParams: { ...sp, flatFee: true, fee: BigInt(sp.minFee) * 2n },
             onComplete: optIn ? OnApplicationComplete.OptInOC : OnApplicationComplete.NoOpOC,
+            boxes: withReadBudget([]),
             signer,
         })
         const txids = await this.#submit('depositMbr', atc, 2)
@@ -599,7 +615,7 @@ export class AlgodEscrowChain implements EscrowChain {
             appAccounts: c.accounts ?? [],
             // Asset 0 is no asset, and the AVM refuses it as a reference.
             appForeignAssets: (c.assets ?? []).filter((a) => a !== 0n),
-            boxes: (c.boxes ?? []).map((name) => ({ appIndex: 0, name })),
+            boxes: withReadBudget(c.boxes ?? []),
             signer: this.#txnSigner(),
         })
         const [txid] = await this.#submit(c.method, atc, 1, signal)
@@ -749,6 +765,7 @@ export async function simulateReadonly(
         sender,
         suggestedParams: sp,
         appAccounts: accounts,
+        boxes: withReadBudget([]),
         signer: algosdk.makeEmptyTransactionSigner(),
     })
     const [built] = atc.buildGroup()

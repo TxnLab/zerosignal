@@ -86,6 +86,21 @@ func FreeQuotaBoxKey(payer types.Address) []byte {
 	return append(k, payer[:]...)
 }
 
+// WithReadBudget returns refs, or one empty box reference when refs is empty.
+// The escrow's programs exceed the 8,192 bytes an app had before consensus
+// v42 let an update add pages, and algod charges every byte past that against
+// the read budget of each group that can reach the app. That budget is 2,048
+// bytes per box reference in the group (empty-named ones included) and zero
+// without one, so a call naming no box is refused with "read budget
+// exceeded", simulated or not. Every escrow box is far smaller than one
+// reference's share, so a call that already names a box needs nothing more.
+func WithReadBudget(refs []types.AppBoxReference) []types.AppBoxReference {
+	if len(refs) > 0 {
+		return refs
+	}
+	return []types.AppBoxReference{{}}
+}
+
 // OpenBoxReferences returns the foreign-box array for an open() app call.
 // operators[operatorID], nodes[operatorID,nodeID] and tickets[ticketIDRaw] are
 // always present — open() reads or writes all three, and a missing one is a
