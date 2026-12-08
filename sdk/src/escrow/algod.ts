@@ -38,7 +38,7 @@ import type {
     RefundInactiveCall,
     SettleLapsedCall,
 } from '../wallet.js'
-import { ESCROW_METHOD_SIGNATURES } from './generated/abi.js'
+import { addDepositMbr, escrowMethod, withReadBudget } from './calls.js'
 import { enrichSubmitError } from './revert.js'
 
 export interface AlgodEscrowChainOptions {
@@ -107,32 +107,7 @@ const TICKET_ID_LEN = 16
 const RECEIPT_DIGEST_LEN = 32
 const RECEIPT_SIG_LEN = 64
 
-const methods = new Map<string, ABIMethod>()
-function method(name: string): ABIMethod {
-    let m = methods.get(name)
-    if (m === undefined) {
-        const sig = ESCROW_METHOD_SIGNATURES[name]
-        if (sig === undefined) throw new Error(`escrow: unknown method "${name}"`)
-        m = ABIMethod.fromSignature(sig)
-        methods.set(name, m)
-    }
-    return m
-}
-
-/**
- * The box references for an escrow call naming `names` (Go's WithReadBudget):
- * one empty reference when there are none. The escrow's programs exceed the
- * 8,192 bytes an app had before consensus v42 let an update add pages, and
- * algod charges every byte past that against the read budget of each group
- * that can reach the app. That budget is 2,048 bytes per box reference in the
- * group, empty-named ones included, and zero without one, so a call naming no
- * box is refused with "read budget exceeded", simulated or not. Every escrow
- * box is far smaller than one reference's share.
- */
-function withReadBudget(names: Uint8Array[]): algosdk.BoxReference[] {
-    if (names.length === 0) return [{ appIndex: 0, name: new Uint8Array() }]
-    return names.map((name) => ({ appIndex: 0, name }))
-}
+const method = escrowMethod
 
 interface SingleCall {
     method: string
@@ -375,23 +350,15 @@ export class AlgodEscrowChain implements EscrowChain {
         if (amount <= 0n) throw new Error('escrow: depositMbr amount must be > 0')
         this.#asPayer(payer)
         const sp = await this.#params()
-        const pay = algosdk.makePaymentTxnWithSuggestedParamsFromObject({
-            sender: payer,
-            receiver: this.#appAddress,
-            amount,
-            suggestedParams: { ...sp, flatFee: true, fee: 0n },
-        })
         const signer = this.#txnSigner()
         const atc = new AtomicTransactionComposer()
-        atc.addMethodCall({
-            appID: this.#appId,
-            method: method('depositMbr'),
-            methodArgs: [{ txn: pay, signer }],
+        addDepositMbr(atc, {
+            appId: this.#appId,
             sender: payer,
-            suggestedParams: { ...sp, flatFee: true, fee: BigInt(sp.minFee) * 2n },
-            onComplete: optIn ? OnApplicationComplete.OptInOC : OnApplicationComplete.NoOpOC,
-            boxes: withReadBudget([]),
             signer,
+            suggestedParams: { ...sp, flatFee: true, fee: BigInt(sp.minFee) * 2n },
+            payment: { sender: payer, signer, amount, suggestedParams: { ...sp, flatFee: true, fee: 0n } },
+            optIn,
         })
         const txids = await this.#submit('depositMbr', atc, 2)
         // The payment comes first; the call is the deposit.
@@ -755,20 +722,100 @@ export async function simulateReadonly(
     signal?: AbortSignal,
 ): Promise<algosdk.ABIValue | undefined> {
     const sp = await suggestedParams(algod, timeoutMs, signal)
-    const sender = algosdk.getApplicationAddress(appId).toString()
-    const m = method(name)
-    const atc = new AtomicTransactionComposer()
-    atc.addMethodCall({
-        appID: appId,
-        method: m,
-        methodArgs: args,
-        sender,
-        suggestedParams: sp,
-        appAccounts: accounts,
-        boxes: withReadBudget([]),
-        signer: algosdk.makeEmptyTransactionSigner(),
+    const { values } = await simulateCalls(algod, appId, [{ method: name, args, accounts }], sp, timeoutMs, name, signal)
+    return values[0]
+}
+
+/** One readonly escrow call of a simulated read. */
+export interface EscrowReadCall {
+    method: string
+    args?: algosdk.ABIArgument[]
+    /** The boxes it reads; none gets the read budget's empty reference. */
+    boxes?: Uint8Array[]
+    accounts?: string[]
+}
+
+export interface EscrowReadOptions {
+    /**
+     * The params to build the read with. Absent, algod's current ones. A host
+     * that must know which network answered passes params it has checked; one
+     * reading through a load balancer may set the first valid round back, so a
+     * node a round behind the one that gave them still answers.
+     */
+    suggestedParams?: SuggestedParams
+    /** Absent, zero or negative is 30 s. */
+    timeoutMs?: number
+    signal?: AbortSignal
+}
+
+/** The most calls one simulated read takes: an atomic group's limit. */
+export const ESCROW_READ_MAX_CALLS = 16
+
+/**
+ * Simulates `calls` as one group sent by the application account and returns
+ * each one's ABI return, in order, with the round algod evaluated them at.
+ * One group, so every answer comes from one round.
+ *
+ * Only a clean answer from the app reads as one. algosdk decodes an empty
+ * body as a response at round 0 with no groups, and a group with no fields as
+ * one with no results and no failure: either throws here, as does a call that
+ * logged no return or one that does not decode, so a gateway's error page
+ * served with a 200 can never read as "false" or "0".
+ */
+export async function simulateEscrowReads(
+    algod: algosdk.Algodv2,
+    appId: bigint,
+    calls: readonly EscrowReadCall[],
+    opts: EscrowReadOptions = {},
+): Promise<{ values: algosdk.ABIValue[]; round: bigint }> {
+    if (calls.length === 0 || calls.length > ESCROW_READ_MAX_CALLS) {
+        throw new Error(`escrow: a read takes 1 to ${ESCROW_READ_MAX_CALLS} calls (got ${calls.length})`)
+    }
+    const timeoutMs = requestTimeoutOrDefault(opts.timeoutMs)
+    const sp = opts.suggestedParams ?? (await suggestedParams(algod, timeoutMs, opts.signal))
+    const what = calls.map((c) => c.method).join(',')
+    const { values, round } = await simulateCalls(algod, appId, calls, sp, timeoutMs, what, opts.signal)
+    if (typeof round !== 'bigint' || round <= 0n) {
+        throw new Error(`escrow: simulate ${what}: algod named no round`)
+    }
+    values.forEach((v, i) => {
+        if (v === undefined) throw new Error(`escrow: simulate ${calls[i]!.method}: no return value`)
     })
-    const [built] = atc.buildGroup()
+    return { values: values as algosdk.ABIValue[], round }
+}
+
+async function simulateCalls(
+    algod: algosdk.Algodv2,
+    appId: bigint,
+    calls: readonly EscrowReadCall[],
+    sp: SuggestedParams,
+    timeoutMs: number,
+    what: string,
+    signal?: AbortSignal,
+): Promise<{ values: (algosdk.ABIValue | undefined)[]; round: bigint | undefined }> {
+    const sender = algosdk.getApplicationAddress(appId).toString()
+    const signer = algosdk.makeEmptyTransactionSigner()
+    const atc = new AtomicTransactionComposer()
+    const ms = calls.map((c) => {
+        const m = method(c.method)
+        atc.addMethodCall({
+            appID: appId,
+            method: m,
+            methodArgs: c.args ?? [],
+            sender,
+            suggestedParams: sp,
+            appAccounts: c.accounts ?? [],
+            boxes: withReadBudget(c.boxes ?? []),
+            signer,
+        })
+        return m
+    })
+    const built = atc.buildGroup()
+    // Two identical calls are one transaction twice, which algod refuses as a
+    // duplicate rather than evaluating: say so here, by name.
+    if (new Set(built.map((t) => t.txn.txID())).size !== built.length) {
+        throw new Error(`escrow: simulate ${what}: the same call twice in one group`)
+    }
     const txns = (await atc.gatherSignatures()).map((b) => algosdk.decodeSignedTransaction(b))
     const req = new algosdk.modelsv2.SimulateRequest({
         txnGroups: [new algosdk.modelsv2.SimulateRequestTransactionGroup({ txns })],
@@ -778,27 +825,36 @@ export async function simulateReadonly(
     try {
         res = await algod.simulateTransactions(req).do(undefined, requestOptions(timeoutMs, signal))
     } catch (err) {
-        throw new Error(`escrow: simulate ${name}: ${message(err)}`, { cause: err })
+        throw new Error(`escrow: simulate ${what}: ${message(err)}`, { cause: err })
     }
     // An eval failure is reported in the group, not as a transport error.
-    const group = res.txnGroups[0]
+    const groups = res?.txnGroups
+    if (Array.isArray(groups) && groups.length > 1) {
+        throw new Error(`escrow: simulate ${what} returned ${groups.length} groups, want 1`)
+    }
+    const group = groups?.[0]
     if (group?.failureMessage) {
         throw new SimulateFailedError(
-            `escrow: simulate ${name} failed (app=${appId} sender=${sender}): ${group.failureMessage}`,
+            `escrow: simulate ${what} failed (app=${appId} sender=${sender}): ${group.failureMessage}`,
             group.failureMessage,
         )
     }
-    const result = group?.txnResults[0]?.txnResult
-    if (group?.txnResults.length !== 1 || result === undefined) {
-        throw new Error(`escrow: simulate ${name} returned ${group?.txnResults.length ?? 0} results, want 1`)
+    const results = group?.txnResults
+    if (!Array.isArray(results) || results.length !== calls.length) {
+        throw new Error(`escrow: simulate ${what} returned ${results?.length ?? 0} results, want ${calls.length}`)
     }
-    const mr = AtomicTransactionComposer.parseMethodResponse(
-        m,
-        { txID: built!.txn.txID(), rawReturnValue: new Uint8Array(), method: m },
-        result,
-    )
-    if (mr.decodeError) throw new Error(`escrow: decode ${name} return: ${mr.decodeError.message}`, { cause: mr.decodeError })
-    return mr.returnValue
+    const values = ms.map((m, i) => {
+        const result = results[i]?.txnResult
+        if (result === undefined) throw new Error(`escrow: simulate ${m.name} returned no result`)
+        const mr = AtomicTransactionComposer.parseMethodResponse(
+            m,
+            { txID: built[i]!.txn.txID(), rawReturnValue: new Uint8Array(), method: m },
+            result,
+        )
+        if (mr.decodeError) throw new Error(`escrow: decode ${m.name} return: ${mr.decodeError.message}`, { cause: mr.decodeError })
+        return mr.returnValue
+    })
+    return { values, round: res?.lastRound }
 }
 
 function checkLen(what: string, b: Uint8Array, want: number): void {

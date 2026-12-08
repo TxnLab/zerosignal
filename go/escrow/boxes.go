@@ -23,11 +23,14 @@ import (
 // by hand.
 // `q:` is the free-ticket quota map, keyed by the payer's raw 32-byte public
 // key (an Algorand address decodes to exactly that).
+// `r` (one byte, no colon) is the tombstone map, keyed by the 32-byte public
+// key of the account whose tombstone it is.
 var (
 	ticketBoxPrefix    = []byte("t:")
 	operatorBoxPrefix  = []byte("o:")
 	nodeBoxPrefix      = []byte("n:")
 	freeQuotaBoxPrefix = []byte("q:")
+	tombstoneBoxPrefix = []byte("r")
 )
 
 // TicketBoxKey returns the full box key for a ticket: `"t:" +
@@ -84,6 +87,15 @@ func FreeQuotaBoxKey(payer types.Address) []byte {
 	k := make([]byte, 0, len(freeQuotaBoxPrefix)+len(payer))
 	k = append(k, freeQuotaBoxPrefix...)
 	return append(k, payer[:]...)
+}
+
+// TombstoneBoxKey returns the full box key for the tombstone of the account
+// `key`: `"r" + pubkey_32` (33 bytes). setTombstone writes it only for a call
+// that account signed, and nothing in the contract deletes it.
+func TombstoneBoxKey(key types.Address) []byte {
+	k := make([]byte, 0, len(tombstoneBoxPrefix)+len(key))
+	k = append(k, tombstoneBoxPrefix...)
+	return append(k, key[:]...)
 }
 
 // WithReadBudget returns refs, or one empty box reference when refs is empty.

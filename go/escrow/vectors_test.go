@@ -88,6 +88,10 @@ type boxKeyVectors struct {
 		Payer  string `json:"payer"`
 		KeyHex string `json:"key_hex"`
 	} `json:"free_quota"`
+	Tombstone []struct {
+		Account string `json:"account"`
+		KeyHex  string `json:"key_hex"`
+	} `json:"tombstone"`
 	OpenRefs []struct {
 		Name        string   `json:"name"`
 		OperatorID  string   `json:"operator_id"`
@@ -310,6 +314,13 @@ func buildBoxKeyVectors() boxKeyVectors {
 			Payer  string `json:"payer"`
 			KeyHex string `json:"key_hex"`
 		}{a.String(), hex.EncodeToString(FreeQuotaBoxKey(a))})
+	}
+	for _, seed := range []byte{0x01, 0x80} {
+		a := vectorAddr(seed)
+		v.Tombstone = append(v.Tombstone, struct {
+			Account string `json:"account"`
+			KeyHex  string `json:"key_hex"`
+		}{a.String(), hex.EncodeToString(TombstoneBoxKey(a))})
 	}
 	payer := vectorAddr(0x42)
 	ticketID := patternBytes(16, 0x33)

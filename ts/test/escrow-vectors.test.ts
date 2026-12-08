@@ -27,6 +27,7 @@ import {
     nodeBoxPrefix,
     nodeBoxPrefixForOperator,
     nodeIdsFromBoxName,
+    tombstoneBoxKey,
     NODE_RECORD_SIZE,
     NodeBaseUrlEncodingError,
     openBoxReferences,
@@ -96,6 +97,7 @@ describe('escrow_vectors.json', () => {
             v.box_keys.operator,
             v.box_keys.node,
             v.box_keys.free_quota,
+            v.box_keys.tombstone,
             v.box_keys.open_box_references,
             v.records.tickets,
             v.records.operators,
@@ -146,6 +148,11 @@ describe('escrow_vectors.json', () => {
         for (const c of v.box_keys.free_quota) {
             it(`free quota ${c.payer}`, () => {
                 expect(hex.encode(freeQuotaBoxKey(c.payer))).toBe(c.key_hex)
+            })
+        }
+        for (const c of v.box_keys.tombstone) {
+            it(`tombstone ${c.account}`, () => {
+                expect(hex.encode(tombstoneBoxKey(c.account))).toBe(c.key_hex)
             })
         }
         for (const c of v.box_keys.open_box_references) {
