@@ -2334,7 +2334,7 @@ func (c *Client) ComposeWithdrawMbr(ctx context.Context, amount uint64, signer t
 	}
 	return c.submitSingle(ctx, "withdrawMbr", signer, signerAddr,
 		[]any{amount},
-		nil, // no box refs (local state only)
+		nil, // no named box (local state only); submitSingleOC adds the read-budget ref
 		nil, // no foreign accounts (inner refund receiver = Txn.sender)
 		nil, // no foreign assets
 		1,   // 1 inner: the ALGO refund payment
@@ -2349,7 +2349,7 @@ func (c *Client) ComposeWithdrawMbr(ctx context.Context, amount uint64, signer t
 func (c *Client) ComposeCloseDeposit(ctx context.Context, signer transaction.TransactionSigner, signerAddr string) (CallResult, error) {
 	return c.submitSingleOC(ctx, "closeDeposit", signer, signerAddr,
 		[]any{},
-		nil, // no box refs
+		nil, // no named box; submitSingleOC adds the read-budget ref
 		nil, // no foreign accounts (inner refund receiver = Txn.sender)
 		nil, // no foreign assets
 		1,   // up to 1 inner: the balance refund

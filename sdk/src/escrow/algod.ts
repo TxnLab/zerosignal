@@ -129,7 +129,7 @@ function method(name: string): ABIMethod {
  * box is refused with "read budget exceeded", simulated or not. Every escrow
  * box is far smaller than one reference's share.
  */
-export function withReadBudget(names: Uint8Array[]): algosdk.BoxReference[] {
+function withReadBudget(names: Uint8Array[]): algosdk.BoxReference[] {
     if (names.length === 0) return [{ appIndex: 0, name: new Uint8Array() }]
     return names.map((name) => ({ appIndex: 0, name }))
 }

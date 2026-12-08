@@ -659,6 +659,8 @@ describe('AlgodEscrowChain pool writes', () => {
         expect(lastSent(fake)[1]!.txn.applicationCall!.boxes).toEqual([{ appIndex: 0n, name: new Uint8Array() }])
         await chain.withdrawMbr(PAYER, 1n)
         expect(lastSent(fake)[0]!.txn.applicationCall!.boxes).toEqual([{ appIndex: 0n, name: new Uint8Array() }])
+        await chain.closeDeposit(PAYER)
+        expect(lastSent(fake)[0]!.txn.applicationCall!.boxes).toEqual([{ appIndex: 0n, name: new Uint8Array() }])
     })
 
     it('signs only as its own payer', async () => {
