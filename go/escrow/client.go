@@ -387,6 +387,7 @@ func (c *Client) readMbrForTicket(ctx context.Context, senderAddr string) (uint6
 		SuggestedParams: sp,
 		OnComplete:      types.NoOpOC,
 		Signer:          transaction.EmptyTransactionSigner{},
+		BoxReferences:   WithReadBudget(nil),
 	}); err != nil {
 		return 0, fmt.Errorf("escrow: atc add mbrForTicket: %w", err)
 	}
@@ -480,6 +481,7 @@ func (c *Client) ReadPayerDeposit(ctx context.Context, payerAddr string) (PayerD
 		Signer:          transaction.EmptyTransactionSigner{},
 		MethodArgs:      []any{addr},
 		ForeignAccounts: []string{payerAddr},
+		BoxReferences:   WithReadBudget(nil),
 	}); err != nil {
 		return PayerDeposit{}, fmt.Errorf("escrow: atc add payerDeposit: %w", err)
 	}
@@ -580,6 +582,7 @@ func (c *Client) readFreeQuotaMbr(ctx context.Context, senderAddr string) (uint6
 		SuggestedParams: sp,
 		OnComplete:      types.NoOpOC,
 		Signer:          transaction.EmptyTransactionSigner{},
+		BoxReferences:   WithReadBudget(nil),
 	}); err != nil {
 		return 0, fmt.Errorf("escrow: atc add mbrForFreeQuota: %w", err)
 	}
@@ -2284,6 +2287,7 @@ func (c *Client) ComposeDepositMbr(ctx context.Context, amount uint64, optIn boo
 		MethodArgs: []any{
 			transaction.TransactionWithSigner{Txn: payTxn, Signer: signer},
 		},
+		BoxReferences: WithReadBudget(nil),
 	}); err != nil {
 		return CallResult{}, fmt.Errorf("escrow: atc add depositMbr: %w", err)
 	}
@@ -2431,7 +2435,7 @@ func (c *Client) submitSingleOC(ctx context.Context, methodName string, signer t
 		MethodArgs:      methodArgs,
 		ForeignAccounts: foreignAccounts,
 		ForeignAssets:   foreignAssets,
-		BoxReferences:   boxRefs,
+		BoxReferences:   WithReadBudget(boxRefs),
 	}); err != nil {
 		return CallResult{}, fmt.Errorf("escrow: atc add %s: %w", methodName, err)
 	}

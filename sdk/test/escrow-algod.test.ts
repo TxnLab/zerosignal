@@ -72,6 +72,8 @@ class FakeAlgod implements algosdk.BaseHTTPClient {
     sendError: string | undefined
     simAnswers: Record<string, SimAnswer> = {}
     simulated: { method: string; sender: string; accounts: string[] }[] = []
+    /** The box references each simulated call carried, by method. */
+    simulatedBoxes: Record<string, number> = {}
     /** Pool answers by txid; a number is the status a read fails with. */
     pending = new Map<string, { confirmedRound?: bigint; poolError: string } | number>()
     paths: string[] = []
@@ -174,6 +176,7 @@ class FakeAlgod implements algosdk.BaseHTTPClient {
             sender: stxn.txn.sender.toString(),
             accounts: call.accounts.map((a) => a.toString()),
         })
+        this.simulatedBoxes[name] = call.boxes.length
         const answer = this.simAnswers[name] ?? {}
         const logs =
             answer.value === undefined || m.returns.type === 'void'
@@ -641,6 +644,21 @@ describe('AlgodEscrowChain pool writes', () => {
         ;[t] = lastSent(fake)
         expect(t!.txn.fee).toBe(2n * MIN_FEE)
         expect(t!.txn.applicationCall!.onComplete).toBe(OnApplicationComplete.CloseOutOC)
+    })
+
+    // Go's TestCallsWithoutBoxesCarryAReadBudget: the escrow's programs exceed
+    // 8,192 bytes, and algod refuses a group reaching it with no box reference.
+    it('gives every call naming no box a read budget', async () => {
+        fake.simAnswers.payerDeposit = { value: [0n, 0n] }
+        fake.simAnswers.mbrForTicket = { value: 115_300n }
+        await chain.readPayerDeposit(PAYER)
+        await chain.ticketMbr()
+        expect(fake.simulatedBoxes).toEqual({ payerDeposit: 1, mbrForTicket: 1 })
+
+        await chain.depositMbr(PAYER, 115_300n, false)
+        expect(lastSent(fake)[1]!.txn.applicationCall!.boxes).toEqual([{ appIndex: 0n, name: new Uint8Array() }])
+        await chain.withdrawMbr(PAYER, 1n)
+        expect(lastSent(fake)[0]!.txn.applicationCall!.boxes).toEqual([{ appIndex: 0n, name: new Uint8Array() }])
     })
 
     it('signs only as its own payer', async () => {
