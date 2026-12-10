@@ -952,6 +952,12 @@ func TestDstackVerifier_Posture(t *testing.T) {
 			attestation: &inject.UpstreamAttestation{Protocol: inject.UpstreamProtocolTinfoilV3},
 		},
 		{
+			name:        "Tinfoil gateway with a tinfoil-gateway/v1 block",
+			posture:     gateway(),
+			attested:    true,
+			attestation: &inject.UpstreamAttestation{Protocol: inject.UpstreamProtocolTinfoilGatewayV1},
+		},
+		{
 			// V2 binds no nonce, so it is a different protocol, not a version.
 			name:        "Tinfoil router with a tinfoil/v2 block",
 			posture:     gateway(),

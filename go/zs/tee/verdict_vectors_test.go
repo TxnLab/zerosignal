@@ -1594,6 +1594,10 @@ func (fx *verdictFixture) cases() []verdictCase {
 		c.Bundle["upstream_attestation"] = map[string]any{"protocol": inject.UpstreamProtocolTinfoilV3, "base_url": verdictGatewayURL}
 		c.Expect.UpstreamAppraised = true
 	})
+	posture("posture_gateway_attested_with_tinfoil_gateway", attested, func(c *verdictCase) {
+		c.Bundle["upstream_attestation"] = map[string]any{"protocol": inject.UpstreamProtocolTinfoilGatewayV1, "base_url": verdictGatewayURL}
+		c.Expect.UpstreamAppraised = true
+	})
 	// V2 binds no nonce, so a block naming it is no appraisal at all.
 	posture("posture_router_attested_with_tinfoil_v2", attested, func(c *verdictCase) {
 		c.Bundle["upstream_attestation"] = map[string]any{"protocol": "tinfoil/v2", "base_url": verdictGatewayURL}

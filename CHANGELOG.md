@@ -31,6 +31,28 @@ Kept above the version history rather than inside it because a heading here that
 generation would make "does this peer speak it?" unanswerable — nothing on the wire carries
 the answer.
 
+### 2026-12-10 — `tinfoil-gateway/v1` upstreams
+
+For a zs-node mode still to be released, in which the node uses Tinfoil's inference gateway,
+appraises each model enclave itself and seals every prompt to that enclave's attested key, so
+the gateway relays ciphertext.
+
+- `UpstreamAttested` ↔ `upstreamAttested` accepts `tinfoil-gateway/v1` beside `aci/1` and
+  `tinfoil/v3` (`UpstreamProtocolTinfoilGatewayV1` ↔ `UPSTREAM_PROTOCOL_TINFOIL_GATEWAY_V1`;
+  `dialect_vectors.json`, `tee_verdict_vectors.json`). A payer on an older build refuses such a
+  node's TEE verdict (`posture_upstream_unverifiable`) until it upgrades, so this ships before
+  the node mode does.
+- The `upstream_attestation` block gains `enclaves`, under that protocol only: the model
+  enclaves the node admitted, each `{model, host, keyset_digest}`, which a payer can fetch
+  through the gateway with its own nonce (`inject.UpstreamEnclave` ↔ `UpstreamEnclave`;
+  `tee_bundle_vectors.json`). The block's `keyset_digest` is derived from the list
+  (`inject.TinfoilGatewayKeysetDigest`), as SPEC §3e defines. In TS, `enclaves` is a required
+  member of the exported `UpstreamAttestation` (`[]` when absent), so code that builds one
+  must add it.
+- SPEC §3c's `upstream_attested` tier now covers both shapes: under `aci/1` and `tinfoil/v3`
+  three parties hold the prompt in clear, under `tinfoil-gateway/v1` two, both checked by the
+  node. Consumers that keep their own copy of the tier's description need the same change.
+
 ### 2026-12-01 — one model, many wire ids
 
 Both payer SDKs treat the wire ids operators serve one model under as one model (SPEC §3c "One

@@ -114,6 +114,8 @@ export function namedUpstreamAdmissible(posture: unknown, attested: boolean): bo
 export const UPSTREAM_PROTOCOL_ACI1 = 'aci/1'
 /** Go's inject.UpstreamProtocolTinfoilV3: the V3 document, which binds a caller's nonce. */
 export const UPSTREAM_PROTOCOL_TINFOIL_V3 = 'tinfoil/v3'
+/** Go's inject.UpstreamProtocolTinfoilGatewayV1: the node appraises each model enclave through Tinfoil's gateway. */
+export const UPSTREAM_PROTOCOL_TINFOIL_GATEWAY_V1 = 'tinfoil-gateway/v1'
 
 /**
  * Whether a bundle's raw upstream_attestation value counts for
@@ -124,7 +126,11 @@ export const UPSTREAM_PROTOCOL_TINFOIL_V3 = 'tinfoil/v3'
 export function upstreamAttested(block: unknown): boolean {
   if (typeof block !== 'object' || block === null || Array.isArray(block)) return false
   const protocol = (block as Record<string, unknown>)['protocol']
-  return protocol === UPSTREAM_PROTOCOL_ACI1 || protocol === UPSTREAM_PROTOCOL_TINFOIL_V3
+  return (
+    protocol === UPSTREAM_PROTOCOL_ACI1 ||
+    protocol === UPSTREAM_PROTOCOL_TINFOIL_V3 ||
+    protocol === UPSTREAM_PROTOCOL_TINFOIL_GATEWAY_V1
+  )
 }
 
 /**

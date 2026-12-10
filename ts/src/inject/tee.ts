@@ -63,6 +63,15 @@ export interface UpstreamAttestation {
   /** RFC 3339, or '' when absent. */
   lease_expires_at: string
   carve_outs: string[]
+  /** Under tinfoil-gateway/v1, every model enclave the node admitted; [] when absent. */
+  enclaves: UpstreamEnclave[]
+}
+
+/** One model enclave a tinfoil-gateway/v1 node admitted. Mirrors inject.UpstreamEnclave. */
+export interface UpstreamEnclave {
+  model: string
+  host: string
+  keyset_digest: string
 }
 
 /**
@@ -211,7 +220,20 @@ function decodeUpstream(r: Record<string, unknown>): UpstreamAttestation {
     verified_at: time(r, 'verified_at', p),
     lease_expires_at: time(r, 'lease_expires_at', p),
     carve_outs: carveOuts,
+    enclaves: decodeEnclaves(field(r, 'enclaves'), `${p}enclaves`),
   }
+}
+
+// Go decodes a null entry, like a null list, into its zero value.
+function decodeEnclaves(v: unknown, at: string): UpstreamEnclave[] {
+  if (v === undefined || v === null) return []
+  if (!Array.isArray(v)) throw wrongType(at, 'an array')
+  return v.map((e, i) => {
+    if (e === null) return { model: '', host: '', keyset_digest: '' }
+    const r = object(e, `${at}[${i}]`)
+    const p = `${at}[${i}].`
+    return { model: str(r, 'model', p), host: str(r, 'host', p), keyset_digest: str(r, 'keyset_digest', p) }
+  })
 }
 
 // An own property only: a key like "constructor" must not read through to

@@ -56,13 +56,14 @@ type rfc3339Vector struct {
 }
 
 type decodedUpstream struct {
-	Protocol       string         `json:"protocol"`
-	BaseURL        string         `json:"base_url"`
-	ReportURL      string         `json:"report_url"`
-	KeysetDigest   string         `json:"keyset_digest"`
-	VerifiedAt     *teeTimeVector `json:"verified_at"`
-	LeaseExpiresAt *teeTimeVector `json:"lease_expires_at"`
-	CarveOuts      []string       `json:"carve_outs"`
+	Protocol       string                   `json:"protocol"`
+	BaseURL        string                   `json:"base_url"`
+	ReportURL      string                   `json:"report_url"`
+	KeysetDigest   string                   `json:"keyset_digest"`
+	VerifiedAt     *teeTimeVector           `json:"verified_at"`
+	LeaseExpiresAt *teeTimeVector           `json:"lease_expires_at"`
+	CarveOuts      []string                 `json:"carve_outs"`
+	Enclaves       []inject.UpstreamEnclave `json:"enclaves"`
 }
 
 // decodedBundle is every field of a decoded bundle outside the aux binding,
@@ -292,6 +293,19 @@ var bundleDecodeCases = []struct{ name, why, body string }{
 	{"upstream_carve_outs_string", "", edit("upstream_attestation", `{"carve_outs":"a"}`)},
 	{"upstream_carve_outs_null", "", edit("upstream_attestation", `{"carve_outs":null}`)},
 	{"upstream_case_variants", "", edit("upstream_attestation", `{"protocol":"aci/1","CARVE_OUTS":["y"],"Protocol":"x"}`)},
+	{"upstream_enclaves", "", edit("upstream_attestation", `{"protocol":"tinfoil-gateway/v1","enclaves":[{"model":"m","host":"h","keyset_digest":"sha256:00"},{"model":"n","host":"i","keyset_digest":"sha256:01","extra":1}]}`)},
+	{"upstream_enclaves_null", "", edit("upstream_attestation", `{"enclaves":null}`)},
+	{"upstream_enclaves_null_entry", "a null entry decodes to an empty enclave", edit("upstream_attestation", `{"enclaves":[null]}`)},
+	{"upstream_enclaves_null_field", "null leaves a member empty", edit("upstream_attestation", `{"enclaves":[{"model":null,"host":"h"}]}`)},
+	{"upstream_enclaves_number_entry", "", edit("upstream_attestation", `{"enclaves":[1]}`)},
+	{"upstream_enclaves_array_entry", "", edit("upstream_attestation", `{"enclaves":[["m"]]}`)},
+	{"upstream_enclaves_number_field", "", edit("upstream_attestation", `{"enclaves":[{"host":5}]}`)},
+	{"upstream_enclaves_object", "", edit("upstream_attestation", `{"enclaves":{"model":"m"}}`)},
+	{"upstream_enclaves_case_variants", "", edit("upstream_attestation", `{"enclaves":[{"model":"m","MODEL":"x","Host":"h"}]}`)},
+	{"upstream_enclaves_empty", "", edit("upstream_attestation", `{"enclaves":[]}`)},
+	{"upstream_enclaves_string_entry", "", edit("upstream_attestation", `{"enclaves":["m"]}`)},
+	{"upstream_enclaves_bool", "", edit("upstream_attestation", `{"enclaves":true}`)},
+	{"upstream_enclaves_duplicate_key", "the last duplicate is the one decoded", edit("upstream_attestation", `{"enclaves":[{"model":5,"model":"m"}]}`)},
 }
 
 func decodeForVector(body []byte) *decodedBundle {
@@ -322,10 +336,14 @@ func decodeForVector(body []byte) *decodedBundle {
 			VerifiedAt:     teeTime(u.VerifiedAt),
 			LeaseExpiresAt: teeTime(u.LeaseExpiresAt),
 			CarveOuts:      u.CarveOuts,
+			Enclaves:       u.Enclaves,
 		}
+		// Go cannot tell absent from null here; TypeScript reads both as [].
 		if d.Upstream.CarveOuts == nil {
-			// Go cannot tell absent from null here; TypeScript reads both as [].
 			d.Upstream.CarveOuts = []string{}
+		}
+		if d.Upstream.Enclaves == nil {
+			d.Upstream.Enclaves = []inject.UpstreamEnclave{}
 		}
 	}
 	return d
