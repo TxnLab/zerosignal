@@ -100,8 +100,8 @@ const (
 	// FailurePostureUpstreamUnverifiable: a bound named_upstream posture
 	// names an upstream inject.NamedUpstreamAdmissible refuses. Either the
 	// URL is not https with a plain host, or it is neither xAI with
-	// zero_retention set nor accompanied by an aci/1 or tinfoil/v3 upstream
-	// attestation.
+	// zero_retention set nor accompanied by an upstream attestation naming a
+	// recognized protocol (inject.UpstreamAttested).
 	// SPEC §3e verifier step 7.
 	FailurePostureUpstreamUnverifiable = attest.TagPostureUpstreamUnverifiable
 )

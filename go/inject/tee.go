@@ -7,6 +7,9 @@ package inject
 
 import (
 	"bytes"
+	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -168,12 +171,13 @@ type TEEPosture struct {
 	// unknown — never as the stronger of the two.
 	PlaintextTerminates string `json:"plaintext_terminates"`
 
-	// UpstreamBaseURL names the single API plaintext is forwarded to
+	// UpstreamBaseURL names the single API the prompt is forwarded to
 	// when PlaintextTerminates is PlaintextNamedUpstream; empty
 	// otherwise. Naming it is the whole point of the weaker posture:
 	// "readable by exactly one party" is a claim about a party the
 	// payer can identify, so a posture that declines to name one is
-	// not making the claim.
+	// not making the claim. Under tinfoil-gateway/v1 it is Tinfoil's
+	// gateway, which relays ciphertext to Tinfoil's own model enclaves.
 	UpstreamBaseURL string `json:"upstream_base_url,omitempty"`
 
 	// ZeroRetention is true when the node refuses to serve a response
@@ -183,7 +187,9 @@ type TEEPosture struct {
 	ZeroRetention bool `json:"zero_retention,omitempty"`
 
 	// UpstreamAttested is true when the node is configured to appraise
-	// its named upstream's own enclave (tee.upstream_attestation). The
+	// the enclave behind its named upstream that receives the prompt
+	// (tee.upstream_attestation): the upstream's own, or under
+	// tinfoil-gateway/v1 the model enclaves the gateway relays to. The
 	// bundle's upstream_attestation block is unsigned, so this bound bit
 	// is what stops a relay from adding one to a node that never
 	// verified its upstream: NamedUpstreamAdmissible requires both.
@@ -208,8 +214,9 @@ func (p *TEEPosture) Malformed() bool { return p != nil && p.malformed }
 // Admissible means: the upstream is https with a host in the subset both
 // languages parse the same way, and EITHER it is xAI and the node enforces
 // xAI's per-response zero-retention header, OR the node is configured to
-// appraise the upstream's own enclave (an ACI/1 gateway or a Tinfoil router)
-// and the bundle carries that appraisal.
+// appraise the upstream enclave that receives the prompt (an ACI/1 gateway,
+// a Tinfoil router, or the model enclaves behind Tinfoil's gateway) and the
+// bundle carries that appraisal.
 //
 // The attested branch takes two inputs because only one is signed. The posture's
 // UpstreamAttested bit is bound; upstreamAttested (UpstreamAttested of the
@@ -476,6 +483,13 @@ const (
 	// one is indistinguishable from a live answer; that is why the value
 	// names the version rather than the vendor alone.
 	UpstreamProtocolTinfoilV3 = "tinfoil/v3"
+
+	// UpstreamProtocolTinfoilGatewayV1 is Tinfoil's inference gateway, which
+	// relays each model enclave's V3 document with the caller's nonce and
+	// forwards request bodies sealed to that enclave's attested HPKE key
+	// (EHBP). The node appraises the model enclaves themselves; the gateway
+	// is not an enclave and reads no prompt.
+	UpstreamProtocolTinfoilGatewayV1 = "tinfoil-gateway/v1"
 )
 
 // UpstreamAttested reports whether a bundle's upstream_attestation block
@@ -488,14 +502,15 @@ func UpstreamAttested(ua *UpstreamAttestation) bool {
 		return false
 	}
 	switch ua.Protocol {
-	case UpstreamProtocolACI1, UpstreamProtocolTinfoilV3:
+	case UpstreamProtocolACI1, UpstreamProtocolTinfoilV3, UpstreamProtocolTinfoilGatewayV1:
 		return true
 	}
 	return false
 }
 
 // UpstreamAttestation is what a node publishes about the enclave it forwards
-// plaintext TO, under tee.dataflow=attested_passthrough.
+// plaintext TO, under tee.dataflow=attested_passthrough: one enclave, or under
+// tinfoil-gateway/v1 the model enclaves it seals prompts to (Enclaves).
 //
 // WHAT IS AND IS NOT CARRIED HERE, because the choice is the design. This
 // struct holds POINTERS AND DIGESTS, not the upstream's evidence. The
@@ -517,28 +532,43 @@ type UpstreamAttestation struct {
 	// unverifiable rather than ignore it and accept the rest.
 	Protocol string `json:"protocol"`
 
-	// BaseURL is the upstream the node forwards to, and the host whose
-	// TLS key the node pinned. Same value as TEEPosture.UpstreamBaseURL
-	// and carried again here so this block is self-contained.
+	// BaseURL is the upstream the node forwards to: for aci/1 and
+	// tinfoil/v3 the enclave whose TLS key the node pinned, for
+	// tinfoil-gateway/v1 the gateway, which is no enclave and relays
+	// ciphertext. Same value as TEEPosture.UpstreamBaseURL and carried
+	// again here so this block is self-contained.
 	BaseURL string `json:"base_url"`
 
-	// ReportURL is where the upstream's own attestation report lives.
+	// ReportURL is where the upstream's own attestation report lives; under
+	// tinfoil-gateway/v1, the gateway's relay, which takes an enclave=
+	// parameter naming one of Enclaves.
 	// A payer MAY fetch it with a fresh nonce of their own, which is what
 	// would make it evidence rather than a recording. Neither reference
 	// SDK does yet: fetching it from the payer's own address tells the
 	// upstream which payer is behind which node.
 	ReportURL string `json:"report_url,omitempty"`
 
-	// KeysetDigest is the key material the upstream's quote commits to in
-	// report_data, rendered "sha256:<hex>". It is the root of the chain
-	// because it carries the serving TLS key the node pinned, and it is
-	// the part of the report that stays the same across fetches with
-	// different nonces, so a payer's own fetch can be checked against it.
-	//   - aci/1: sha256(JCS(workload_keyset)), which also carries the
-	//     receipt-signing key.
+	// KeysetDigest is "sha256:<lowercase hex>". For a single upstream
+	// enclave it is the key material that enclave's quote commits to in
+	// report_data: the part of the report that stays the same across
+	// fetches with different nonces, so a payer's own fetch can be checked
+	// against it.
+	//   - aci/1: sha256(JCS(workload_keyset)), which carries the serving
+	//     TLS key the node pinned and the receipt-signing key.
 	//   - tinfoil/v3: sha256 of the document's decoded crypto_material,
 	//     which carries the TLS and HPKE keys.
+	//   - tinfoil-gateway/v1: no single report commits to it. It is
+	//     TinfoilGatewayKeysetDigest(Enclaves), a digest of the list below,
+	//     and it moves whenever an enclave joins or leaves the set.
 	KeysetDigest string `json:"keyset_digest,omitempty"`
+
+	// Enclaves is, under tinfoil-gateway/v1 only, every model enclave the
+	// node admitted, sorted by model then host. The node chooses among
+	// them and refuses others the gateway lists, so the gateway's own
+	// catalog does not tell a payer which enclaves the node's prompts can
+	// reach; this does, and each entry's KeysetDigest is checkable against
+	// a fetch of ReportURL for that host with the payer's own nonce.
+	Enclaves []UpstreamEnclave `json:"enclaves,omitempty"`
 
 	// VerifiedAt is when this node last completed a full appraisal
 	// (UTC), and LeaseExpiresAt is when that verdict stops being
@@ -573,6 +603,60 @@ type UpstreamAttestation struct {
 	// or absent list means the node enforced every rule its policy
 	// carries — it does NOT mean the policy was strict.
 	CarveOuts []string `json:"carve_outs,omitempty"`
+}
+
+// UpstreamEnclave is one model enclave a tinfoil-gateway/v1 node admitted.
+type UpstreamEnclave struct {
+	// Model is the gateway catalog's name for the model, the value the
+	// node sends as X-Tinfoil-Model; it may differ from the node's own
+	// wire id for the model.
+	Model string `json:"model"`
+	// Host is the enclave's host exactly as the gateway catalog lists it,
+	// which ReportURL's enclave= parameter carries, query-escaped.
+	Host string `json:"host"`
+	// KeysetDigest is the enclave's own tinfoil/v3 keyset digest:
+	// "sha256:<lowercase hex>" of its document's decoded crypto_material.
+	KeysetDigest string `json:"keyset_digest"`
+}
+
+// TinfoilGatewayKeysetDigest is a tinfoil-gateway/v1 block's KeysetDigest
+// (SPEC § 3e): sha256 over one line "<model> <host> <keyset_digest>\n" per
+// enclave, in (model, host) order, rendered "sha256:<lowercase hex>". It
+// refuses an empty list, a duplicate (model, host), a model or host that is
+// empty or not printable ASCII without spaces (0x21-0x7e; anything else
+// could make two lists hash alike), and a keyset digest not of the form
+// "sha256:" + 64 lowercase hex digits.
+func TinfoilGatewayKeysetDigest(enclaves []UpstreamEnclave) (string, error) {
+	if len(enclaves) == 0 {
+		return "", errors.New("no enclaves")
+	}
+	sorted := slices.SortedFunc(slices.Values(enclaves), func(a, b UpstreamEnclave) int {
+		return cmp.Or(strings.Compare(a.Model, b.Model), strings.Compare(a.Host, b.Host))
+	})
+	h := sha256.New()
+	for i, e := range sorted {
+		for _, f := range []string{e.Model, e.Host} {
+			if f == "" || strings.ContainsFunc(f, func(r rune) bool { return r < 0x21 || r > 0x7e }) {
+				return "", fmt.Errorf("enclave %q on %q: not printable ASCII without spaces", e.Model, e.Host)
+			}
+		}
+		if !isSHA256Digest(e.KeysetDigest) {
+			return "", fmt.Errorf("enclave %q on %q: keyset digest %q", e.Model, e.Host, e.KeysetDigest)
+		}
+		if i > 0 && sorted[i-1].Model == e.Model && sorted[i-1].Host == e.Host {
+			return "", fmt.Errorf("enclave %q on %q listed twice", e.Model, e.Host)
+		}
+		fmt.Fprintf(h, "%s %s %s\n", e.Model, e.Host, e.KeysetDigest)
+	}
+	return "sha256:" + hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func isSHA256Digest(s string) bool {
+	h, ok := strings.CutPrefix(s, "sha256:")
+	if !ok || len(h) != 64 {
+		return false
+	}
+	return strings.IndexFunc(h, func(r rune) bool { return !('0' <= r && r <= '9' || 'a' <= r && r <= 'f') }) < 0
 }
 
 // TEECollateral is the Intel-signed collateral a verifier needs to
@@ -835,6 +919,7 @@ var (
 	postureKeys    = jsonKeys[TEEPosture]()
 	collateralKeys = jsonKeys[TEECollateral]()
 	upstreamKeys   = jsonKeys[UpstreamAttestation]()
+	enclaveKeys    = jsonKeys[UpstreamEnclave]()
 )
 
 // decodeExact decodes a JSON object into v using only the keys that exactly
@@ -961,4 +1046,10 @@ func (c *TEECollateral) UnmarshalJSON(data []byte) error {
 func (u *UpstreamAttestation) UnmarshalJSON(data []byte) error {
 	type plain UpstreamAttestation
 	return decodeExact(data, (*plain)(u), upstreamKeys, nil)
+}
+
+// UnmarshalJSON matches keys exactly; see decodeExact.
+func (e *UpstreamEnclave) UnmarshalJSON(data []byte) error {
+	type plain UpstreamEnclave
+	return decodeExact(data, (*plain)(e), enclaveKeys, nil)
 }

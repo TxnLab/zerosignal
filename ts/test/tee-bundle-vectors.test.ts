@@ -107,12 +107,14 @@ describe('tee_bundle_vectors.json', () => {
           report_url: u!.report_url,
           keyset_digest: u!.keyset_digest,
           carve_outs: u!.carve_outs,
+          enclaves: u!.enclaves,
         }).toStrictEqual({
           protocol: du.protocol,
           base_url: du.base_url,
           report_url: du.report_url,
           keyset_digest: du.keyset_digest,
           carve_outs: du.carve_outs,
+          enclaves: du.enclaves,
         })
         expect(instant(u!.verified_at)).toBe(nanos(du.verified_at))
         expect(instant(u!.lease_expires_at)).toBe(nanos(du.lease_expires_at))

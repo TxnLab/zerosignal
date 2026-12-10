@@ -32,13 +32,17 @@ const (
 	// of "nothing leaves" — it is the inference route, not every byte.
 	RetentionTEEAttested = "tee_attested"
 
-	// RetentionUpstreamAttested the node runs in its own TEE and forwards over
-	// a pinned channel to an upstream whose FRONT enclave it appraised, with
-	// no carve-out: an ACI/1 gateway or a Tinfoil router
-	// (tee.upstream_attestation). The model runs behind that front enclave,
-	// in one the upstream appraises and the node does not, so three parties
-	// hold the prompt in clear: the node checked two, and measured code
-	// chose the third.
+	// RetentionUpstreamAttested the node runs in its own TEE and forwards to
+	// an upstream enclave it appraised, with no carve-out
+	// (tee.upstream_attestation). Which enclave depends on the protocol:
+	//   - aci/1 (an ACI/1 gateway) and tinfoil/v3 (a Tinfoil router): the
+	//     FRONT enclave, over a channel pinned to its TLS key. The model runs
+	//     behind it, in one the upstream appraises and the node does not, so
+	//     three parties hold the prompt in clear: the node checked two, and
+	//     measured code chose the third.
+	//   - tinfoil-gateway/v1: the MODEL enclave, to whose attested key the
+	//     node seals each prompt, so Tinfoil's gateway relays ciphertext and
+	//     two parties hold the prompt in clear, both checked by the node.
 	//
 	// It sorts below RetentionTEEAttested because the prompt leaves the node
 	// for code on another operator's release cadence. It sorts above
