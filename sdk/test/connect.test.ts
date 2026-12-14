@@ -23,6 +23,7 @@ import {
     connectSigner,
 } from '../src/connect/index.js'
 import type { NetworkName } from '../src/index.js'
+import { planMbrDeposit } from '../src/mbr.js'
 
 const APP_ORIGIN = 'https://app.example'
 const ZS_URL = 'https://zerosignal.test/connect'
@@ -280,7 +281,24 @@ describe('the handoff', () => {
     })
 
     it('sizes a Client for the pool the popup funds', () => {
-        expect(CONNECT_TICKET_SLOTS).toBe(2)
-        expect(CONNECT_CLIENT_CONFIG).toEqual({ concurrentSlots: 2 })
+        expect(CONNECT_TICKET_SLOTS).toBe(4)
+        expect(CONNECT_CLIENT_CONFIG).toEqual({ concurrentSlots: 4 })
+    })
+
+    it('plans no deposit and no refusal for an account funded for two slots', () => {
+        // An account connected when the popup funded two slots holds those
+        // and too little ALGO for a third. Below target is served from the
+        // slots the pool backs; unaffordable would refuse every request.
+        const ticketMbr = 115_300n
+        const plan = planMbrDeposit({
+            slots: BigInt(CONNECT_TICKET_SLOTS),
+            ticketMbr,
+            quotaDue: 0n,
+            deposit: { algoBalance: 2n * ticketMbr, openTickets: 0n },
+            optedIn: true,
+            spendable: 30_000n,
+            minFee: 1_000n,
+        })
+        expect(plan).toMatchObject({ amount: 0n, belowTarget: true, unaffordable: false })
     })
 })
