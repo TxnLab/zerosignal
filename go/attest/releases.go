@@ -215,6 +215,9 @@ func TrustedNodeImages() []string {
 		// v0.42.0 — multi-arch index digest, which is what a compose `image:`
 		// pins. Inserted by zs-node's release-allowlist workflow.
 		"ghcr.io/txnlab/zs-node@sha256:361b764ca7b7b241f6dbcffa018d1c79b64ec306fe8619dda77b47cfe86868b9",
+		// v0.43.1 — multi-arch index digest, which is what a compose `image:`
+		// pins. Inserted by zs-node's release-allowlist workflow.
+		"ghcr.io/txnlab/zs-node@sha256:cb14c37e10d1879bfca3a3487466d6e6179601f9bc819f830889bb55a2963fd1",
 		// zs-node-release-list: node-images
 		//
 		// ^ ANCHOR — see the note on the skeleton list's marker above. This is
