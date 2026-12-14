@@ -34,8 +34,13 @@ export const CONNECT_CAP_PATTERN = /^[1-9][0-9]{0,11}$/
  * one must be built with this many concurrentSlots (CONNECT_CLIENT_CONFIG):
  * with the default it would try to top the pool up to more slots from an
  * account that holds only a small fee float.
+ *
+ * Four, where a tool loop needs two: an answer cut off before its receipt (a
+ * reload, a closed tab) leaves its ticket holding a slot until the ticket
+ * expires, and an account with two slots stops answering after two of those.
+ * An account funded for fewer keeps paying from the slots it has.
  */
-export const CONNECT_TICKET_SLOTS = 2
+export const CONNECT_TICKET_SLOTS = 4
 
 export interface ConnectRequest {
     rail: ConnectRail

@@ -555,7 +555,7 @@ button.onclick = async () => {
 Call `connect()` from the click handler, before any `await`, or the browser blocks the popup.
 It takes a reply only from the popup it opened, on the popup's origin, with its own nonce, and
 only once the key matches the address. `CONNECT_CLIENT_CONFIG` sets `concurrentSlots` to the
-two ticket slots the popup funds; without it a `Client` tries to fund more from an account that
+four ticket slots the popup funds; without it a `Client` tries to fund more from an account that
 holds only a small fee float.
 
 What it cannot hide:
