@@ -1852,6 +1852,72 @@
       }
     },
     {
+      "name": "stub_allowed_with_an_in_enclave_posture",
+      "advertisement": {
+        "evidence_url": "/v1/zs/attestation",
+        "mode": "stub"
+      },
+      "bundle": {
+        "app_models": [
+          {
+            "model_id": "qwen3-30b",
+            "source": "hf/Qwen/Qwen3-30B",
+            "weights_digest": "sha256:aa11",
+            "weights_state": 1
+          },
+          {
+            "model_id": "glm-4.6",
+            "source": "hf/zai-org/GLM-4.6",
+            "weights_digest": "sha256:bb22",
+            "weights_state": 2
+          },
+          {
+            "model_id": "grok-4",
+            "source": "",
+            "weights_digest": "",
+            "weights_state": 3
+          }
+        ],
+        "mode": "stub",
+        "node_pubkey": "age12786xm4a7du76smh54ldfp3u6c9qul67zddff2skm9a7ulxc3cnq8sxsv6",
+        "operator_id": 1,
+        "posture": {
+          "plaintext_terminates": "in_enclave"
+        },
+        "refresh_seconds": 1200,
+        "report_data": "khnO5N3SVMzWe6FMQbnRM13WGzH/CIIV5mcpxDWO4H0=",
+        "stub": true
+      },
+      "generated_at_offset_ms": -300000,
+      "node": {
+        "operator_id": "1",
+        "node_id": "72623859790382856",
+        "ephemeral_recipient_pubkey": "age12786xm4a7du76smh54ldfp3u6c9qul67zddff2skm9a7ulxc3cnq8sxsv6"
+      },
+      "policy": {
+        "trusted_os_images": [
+          "4771a29e03e93f0e2d5e37174cd8bb1112942c9689deb36b16c5df9e183d8623"
+        ],
+        "trusted_compose_hashes": [
+          "2f9830d792253b000a9a9fd2270e047ec07c5dced7411f4872769f5244123c05"
+        ],
+        "compose_policy": "shape_only"
+      },
+      "allow_stub": true,
+      "chain": "ok",
+      "carried": "ok",
+      "collateral": "absent",
+      "now_unix_ms": 1791547260000,
+      "expect": {
+        "pass": true,
+        "failure_tag": "",
+        "verifier_id": "builtin",
+        "attested_model_ids": null,
+        "carried_called": false,
+        "measurement_checks": null
+      }
+    },
+    {
       "name": "stub_refused",
       "advertisement": {
         "evidence_url": "/v1/zs/attestation",
@@ -8768,7 +8834,8 @@
           "os_image": true,
           "compose_release": false,
           "compose_hash": true
-        }
+        },
+        "plaintext_in_enclave": true
       }
     },
     {

@@ -363,15 +363,21 @@ type TEEStatus struct {
 
 	// UpstreamCarveOuts is tee.Verdict.UpstreamCarveOuts: the policy rules
 	// the node's appraisal of its named upstream downgraded (SPEC § 3e).
-	// Reported for a host to show or refuse on, never used for routing; an
-	// empty list proves nothing, since a relay can strip it.
+	// Reported for display, never routed on: the block carrying it is
+	// unsigned, so an empty list proves nothing (EnclaveOnly says why).
 	UpstreamCarveOuts []string
 
 	// UpstreamAppraised is tee.Verdict.UpstreamAppraised: verifier step 7
-	// admitted the named upstream on the attested branch. Never used for
-	// routing. A host shows the upstream_attested tier only when this is set,
-	// UpstreamCarveOuts is empty and the status is attested (SPEC § 3c).
+	// admitted the named upstream on the attested branch. Reported for
+	// display, never routed on (EnclaveOnly says why). A host shows the
+	// upstream_attested tier only when this is set, UpstreamCarveOuts is
+	// empty and the status is attested (SPEC § 3c).
 	UpstreamAppraised bool
+
+	// PlaintextInEnclave is tee.Verdict.PlaintextInEnclave: the quote binds
+	// a posture saying plaintext terminates in this enclave. Read by
+	// EnclaveOnly.
+	PlaintextInEnclave bool
 }
 
 // TEENode is what a tee.Verifier checks o's evidence against.
@@ -400,6 +406,88 @@ func (s *TEEStatus) Attested() bool {
 // false.
 func (o Operator) IsTEEAttested() bool {
 	return o.TEE.Attested()
+}
+
+// EnclaveOnly reports whether this status meets the stricter routing level:
+// Attested, and the quote binds a posture saying the inference route ends in
+// the node's own CVM, so no upstream receives the prompt to answer it.
+// Nil-safe.
+//
+// Attested alone admits a node whose bound posture forwards plaintext to an
+// upstream that only promises zero retention. That level stays meaningful,
+// since the posture is bound and the node's measured code enforces it, but
+// the upstream there is a party outside any enclave.
+//
+// The level describes the inference route only. An in_enclave node may still
+// serve the caller-initiated egress tools (zs_web_search, zs_web_read,
+// zs_image_search, a remote mcp entry, a provider web_search), and a request
+// that lists one sends what that tool sends; routing does not strip them
+// (SPEC § 3c, § 3e).
+//
+// The enclave is the node's CVM, whose CPU TEE evidence the payer checked.
+// GPU confidential-computing mode is not part of this level: a dstack-tdx
+// bundle carries no gpu_eat, and no reference verifier checks one.
+//
+// A node that forwards to an upstream it appraised (UpstreamAppraised) does
+// not qualify, for two reasons. Under aci/1 and tinfoil/v3 the node appraises
+// only the upstream's front enclave; the model enclave behind it is the
+// upstream's own appraisal, under its own policy (SPEC § 3c). Only
+// tinfoil-gateway/v1 has the node check the model enclave itself, and the
+// protocol is named only in the unsigned upstream_attestation block, so the
+// payer cannot tell the two apart. And the carve-out list rides the same
+// unsigned block, while the bound upstream_attested bit does not say the
+// appraisal conceded nothing, so a relay that stripped carve_outs would lift
+// a conceding node. A posture version that binds the upstream protocol and
+// whether the appraisal conceded anything is what would let this level
+// admit tinfoil-gateway/v1 routes. operator_vectors.json pins this against
+// the TypeScript SDK's isTeeEnclaveOnly.
+func (s *TEEStatus) EnclaveOnly() bool {
+	return s.Attested() && s.PlaintextInEnclave
+}
+
+// IsTEEEnclaveOnly reports whether the operator's current TEE status meets
+// EnclaveOnly, the level a request asking for X-Zs-Require-TEE: enclave
+// routes on.
+func (o Operator) IsTEEEnclaveOnly() bool {
+	return o.TEE.EnclaveOnly()
+}
+
+// teeRequirement is the TEE level one request routes on. Ordered, so the
+// stricter of two sources is their max.
+type teeRequirement uint8
+
+const (
+	teeNone     teeRequirement = iota
+	teeAttested                // Operator.IsTEEAttested
+	teeEnclave                 // Operator.IsTEEEnclaveOnly
+)
+
+func (r teeRequirement) required() bool { return r != teeNone }
+
+// admits reports whether op meets r. Every TEE filter in dispatch goes
+// through it, so a request never meets one level at selection and another
+// on a re-probe or at the clamp.
+func (r teeRequirement) admits(op Operator) bool {
+	switch r {
+	case teeNone:
+		return true
+	case teeAttested:
+		return op.IsTEEAttested()
+	default:
+		return op.IsTEEEnclaveOnly()
+	}
+}
+
+// project is op.Selection for the shared selection policy, whose one TEE bit
+// is read only by Constraints.RequireTEE: under a requirement that bit has to
+// mean "meets this request's level", or SelectTargets would keep an attested
+// node an enclave request refuses.
+func (r teeRequirement) project(op Operator) selection.Operator {
+	sel := op.Selection()
+	if r.required() {
+		sel.TEEAttested = r.admits(op)
+	}
+	return sel
 }
 
 // SealRecipient returns the age recipient an inbound request envelope (reserve

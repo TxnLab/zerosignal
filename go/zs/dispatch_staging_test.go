@@ -49,7 +49,7 @@ func TestPickCandidates_StagingFilter_DropsStagingByDefault(t *testing.T) {
 	})
 
 	pick, err := srv.pickCandidates(context.Background(), endpointChatCompletions, "gpt-4o-mini", []byte(`{"model":"gpt-4o-mini"}`),
-		SizingRequest{Model: "gpt-4o-mini", InputTokens: 100, MaxOutputTokens: 100}, false, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
+		SizingRequest{Model: "gpt-4o-mini", InputTokens: 100, MaxOutputTokens: 100}, teeNone, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
 	if err != nil {
 		t.Fatalf("pickCandidates: %v", err)
 	}
@@ -73,7 +73,7 @@ func TestPickCandidates_StagingFilter_AllStagingSetsStagingBlocked(t *testing.T)
 	})
 
 	pick, err := srv.pickCandidates(context.Background(), endpointChatCompletions, "gpt-4o-mini", []byte(`{"model":"gpt-4o-mini"}`),
-		SizingRequest{Model: "gpt-4o-mini", InputTokens: 100, MaxOutputTokens: 100}, false, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
+		SizingRequest{Model: "gpt-4o-mini", InputTokens: 100, MaxOutputTokens: 100}, teeNone, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
 	if err != nil {
 		t.Fatalf("pickCandidates: %v", err)
 	}
@@ -102,7 +102,7 @@ func TestPickCandidates_StagingFilter_AllowStagingKeepsStaging(t *testing.T) {
 	srv.cfg.AllowStaging = true
 
 	pick, err := srv.pickCandidates(context.Background(), endpointChatCompletions, "gpt-4o-mini", []byte(`{"model":"gpt-4o-mini"}`),
-		SizingRequest{Model: "gpt-4o-mini", InputTokens: 100, MaxOutputTokens: 100}, false, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
+		SizingRequest{Model: "gpt-4o-mini", InputTokens: 100, MaxOutputTokens: 100}, teeNone, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
 	if err != nil {
 		t.Fatalf("pickCandidates: %v", err)
 	}

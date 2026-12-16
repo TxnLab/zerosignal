@@ -46,6 +46,12 @@ type Request struct {
 	// RequireTEE routes this request only to attested nodes, on top of
 	// Config.RequireTEEModels.
 	RequireTEE bool
+	// RequireEnclave routes this request only to attested nodes that answer
+	// it in their own enclave, with no upstream on the inference route
+	// (Operator.IsTEEEnclaveOnly), on top of Config.RequireEnclaveModels. It
+	// outranks RequireTEE. An egress tool the body lists still sends what it
+	// sends (SPEC § 3e).
+	RequireEnclave bool
 	// Relay is selection.RelayAuto, RelayOff or RelayRequired; "" defers to
 	// Config.Privacy. A `provider.relay` in Body outranks it. RelayOff takes
 	// effect only with Config.AllowPrivacyOverride.
@@ -58,11 +64,18 @@ type Request struct {
 }
 
 func (r Request) turn() turn {
+	tee := teeNone
+	switch {
+	case r.RequireEnclave:
+		tee = teeEnclave
+	case r.RequireTEE:
+		tee = teeAttested
+	}
 	return turn{
 		endpoint:    string(r.Endpoint),
 		body:        r.Body,
 		contentType: r.ContentType,
-		requireTEE:  r.RequireTEE,
+		tee:         tee,
 		relay:       selection.NormalizeRelay(r.Relay),
 	}
 }
@@ -72,7 +85,7 @@ type turn struct {
 	endpoint    string
 	body        []byte
 	contentType string
-	requireTEE  bool
+	tee         teeRequirement
 	// relay is the caller's normalized relay preference; a `provider.relay`
 	// in the body outranks it.
 	relay string

@@ -156,6 +156,9 @@ type verdictExpect struct {
 	UpstreamCarveOuts []string `json:"upstream_carve_outs,omitempty"`
 	// UpstreamAppraised is absent unless step 7 took the attested branch.
 	UpstreamAppraised bool `json:"upstream_appraised,omitempty"`
+	// PlaintextInEnclave is absent unless a passing dstack verdict carried a
+	// bound in_enclave posture.
+	PlaintextInEnclave bool `json:"plaintext_in_enclave,omitempty"`
 }
 
 type verdictChecks struct {
@@ -360,13 +363,14 @@ func replayVerdictCase(f *verdictVectorsFile, c verdictCase) (verdictExpect, err
 		EphemeralRecipientPubkey: c.Node.EphemeralRecipientPubkey,
 	})
 	got := verdictExpect{
-		Pass:              verdict.Pass,
-		FailureTag:        &verdict.FailureTag,
-		VerifierID:        verdict.VerifierID,
-		AttestedModelIDs:  verdict.AttestedModelIDs,
-		CarriedCalled:     called,
-		UpstreamCarveOuts: verdict.UpstreamCarveOuts,
-		UpstreamAppraised: verdict.UpstreamAppraised,
+		Pass:               verdict.Pass,
+		FailureTag:         &verdict.FailureTag,
+		VerifierID:         verdict.VerifierID,
+		AttestedModelIDs:   verdict.AttestedModelIDs,
+		CarriedCalled:      called,
+		UpstreamCarveOuts:  verdict.UpstreamCarveOuts,
+		UpstreamAppraised:  verdict.UpstreamAppraised,
+		PlaintextInEnclave: verdict.PlaintextInEnclave,
 	}
 	if c := verdict.MeasurementChecks; c != nil {
 		got.MeasurementChecks = &verdictChecks{OSImage: c.OSImage, ComposeRelease: c.ComposeRelease, ComposeHash: c.ComposeHash}
@@ -1031,6 +1035,13 @@ func (fx *verdictFixture) cases() []verdictCase {
 		c.Bundle["stub"] = true
 		c.Expect = verdictExpect{Pass: true, FailureTag: tagp(""), VerifierID: VerifierIDBuiltin}
 	})
+	// No quote binds a stub's posture, so its in_enclave claim is not
+	// credited: crediting it would let a stub pass reach the enclave level.
+	add(fx.stub("stub_allowed_with_an_in_enclave_posture"), func(c *verdictCase) {
+		c.AllowStub = true
+		c.Bundle["posture"] = &inject.TEEPosture{PlaintextTerminates: inject.PlaintextInEnclave}
+		c.Expect = verdictExpect{Pass: true, FailureTag: tagp(""), VerifierID: VerifierIDBuiltin}
+	})
 	add(fx.stub("stub_refused"), func(c *verdictCase) {
 		c.refuse(FailureStubNotAllowed, VerifierIDBuiltin)
 	})
@@ -1564,7 +1575,8 @@ func (fx *verdictFixture) cases() []verdictCase {
 			mutate(c)
 		})
 	}
-	posture("posture_in_enclave", &inject.TEEPosture{PlaintextTerminates: inject.PlaintextInEnclave}, none)
+	posture("posture_in_enclave", &inject.TEEPosture{PlaintextTerminates: inject.PlaintextInEnclave},
+		func(c *verdictCase) { c.Expect.PlaintextInEnclave = true })
 	posture("posture_in_enclave_claims_an_attested_upstream", &inject.TEEPosture{
 		PlaintextTerminates: inject.PlaintextInEnclave, UpstreamAttested: true,
 	}, func(c *verdictCase) { c.refuse(FailureAdvertisementMismatch, VerifierIDDstack) })

@@ -30,7 +30,7 @@ import { goDecodeUTF8, goQuote, wellFormed } from './gotext.js'
 import { binaryOf } from './multipart.js'
 import type { Rail } from './network.js'
 import { signerFloorText } from './rail.js'
-import { type Operator, isTeeAttested, refOf, selectionOf } from './operator.js'
+import { type Operator, isTeeAttested, isTeeEnclaveOnly, refOf, selectionOf } from './operator.js'
 import type { RegistryProvider } from './parts.js'
 import type { LogAttrs, Logger } from './ports.js'
 import type { TargetBackoffStore } from './routing/backoff.js'
@@ -44,6 +44,43 @@ import type { RelayReputationStore } from './routing/reputation.js'
 import { capacityOf, effectiveMaxOutput, fits, maxDeclaredOutput, type SizingRequest } from './sizing.js'
 import type { AffinityPolicy, Endpoint, NodeRef } from './types.js'
 import { nodeRefString } from './types.js'
+
+/**
+ * The TEE level one request routes on. Mirrors Go's teeRequirement. Every TEE
+ * filter in pick and dispatch goes through teeAdmits, so a request never meets
+ * one level at selection and another on a re-probe or at the clamp.
+ */
+export type TeeRequirement = 'none' | 'attested' | 'enclave'
+
+const TEE_RANK: Record<TeeRequirement, number> = { none: 0, attested: 1, enclave: 2 }
+
+/** The stricter of two levels, as Go's max over its ordered teeRequirement. */
+export function stricterTee(a: TeeRequirement, b: TeeRequirement): TeeRequirement {
+    return TEE_RANK[b] > TEE_RANK[a] ? b : a
+}
+
+/** Whether op meets req. */
+export function teeAdmits(req: TeeRequirement, op: Pick<Operator, 'tee'>): boolean {
+    switch (req) {
+        case 'none':
+            return true
+        case 'attested':
+            return isTeeAttested(op)
+        case 'enclave':
+            return isTeeEnclaveOnly(op)
+    }
+}
+
+/**
+ * selectionOf for the shared selection policy, whose one TEE bit is read only
+ * by require_tee: under a requirement that bit has to mean "meets this
+ * request's level", or selectTargets would keep an attested node an enclave
+ * request refuses. Go's teeRequirement.project.
+ */
+function projectTee(req: TeeRequirement, op: Operator): SelectionOperator {
+    const sel = selectionOf(op)
+    return req === 'none' ? sel : { ...sel, tee_attested: teeAdmits(req, op) }
+}
 
 /** What candidate selection reads off the Client. */
 export interface PickDeps {
@@ -71,7 +108,7 @@ export interface PickRequest {
     model: string
     body: string | Uint8Array
     sizing: SizingRequest
-    requireTee: boolean
+    requireTee: TeeRequirement
     toolBudgets: ImageToolBudgets
     prefs: RoutingPreferences
 }
@@ -242,11 +279,16 @@ export async function resolveResponseIdPin(
  * ceiling, which clamps less, while dropping one that selection would keep
  * clamps a caller below what that operator was ready to serve.
  */
-export function routableIgnoringSize(deps: PickDeps, op: Operator, requireTee: boolean, prefs: RoutingPreferences): boolean {
+export function routableIgnoringSize(
+    deps: PickDeps,
+    op: Operator,
+    requireTee: TeeRequirement,
+    prefs: RoutingPreferences,
+): boolean {
     if (excluded(deps, op)) return false
     if (op.staging && !deps.allowStaging) return false
     if (!protoVersionCompatible(op.protoVersion)) return false
-    if (requireTee && !isTeeAttested(op)) return false
+    if (!teeAdmits(requireTee, op)) return false
     const sel = selectionOf(op)
     if (signerUnderfunded(sel)) return false
     return routingPreferencesAllowOperator(prefs, sel)
@@ -263,7 +305,7 @@ export function routableIgnoringSize(deps: PickDeps, op: Operator, requireTee: b
 export async function poolMaxOutput(
     deps: PickDeps,
     model: string,
-    requireTee: boolean,
+    requireTee: TeeRequirement,
     prefs: RoutingPreferences,
     signal?: AbortSignal,
 ): Promise<number> {
@@ -317,13 +359,13 @@ export async function pickCandidates(deps: PickDeps, req: PickRequest, signal?: 
             const op = pin.op
             // Each conflict overrides the pin rather than route the session
             // somewhere it must not go: a wire generation this build can't
-            // seal for, a non-attested node for a TEE request, or a node the
+            // seal for, a node below a TEE request's level, or a node the
             // caller's own preferences exclude.
             if (!protoVersionCompatible(op.protoVersion)) {
                 res.versionBlocked = true
                 return res
             }
-            if (requireTee && !isTeeAttested(op)) {
+            if (!teeAdmits(requireTee, op)) {
                 res.teeBlocked = true
                 return res
             }
@@ -383,7 +425,7 @@ export async function pickCandidates(deps: PickDeps, req: PickRequest, signal?: 
         max_output_unspecified: sizing.deriveMaxOutput,
         max_output_ceiling: sizing.maxOutputCeiling,
         endpoint,
-        require_tee: requireTee,
+        require_tee: requireTee !== 'none',
         allow_staging: deps.allowStaging,
         requested_tools: extractRequestedBuiltinTools(text),
         image_tool_gen_budget: toolBudgets.generationMaxN,
@@ -397,7 +439,11 @@ export async function pickCandidates(deps: PickDeps, req: PickRequest, signal?: 
         max_output_usd_per_1m: prefs.max_output_usd_per_1m,
         require_tools: prefs.require_tools,
     }
-    const tr = selectTargets(registry.map(selectionOf), c, preferredOp ? selectionOf(preferredOp) : null)
+    const tr = selectTargets(
+        registry.map((op) => projectTee(requireTee, op)),
+        c,
+        preferredOp ? projectTee(requireTee, preferredOp) : null,
+    )
 
     const d = tr.diagnostics
     res.versionBlocked = d.version_blocked
@@ -405,12 +451,15 @@ export async function pickCandidates(deps: PickDeps, req: PickRequest, signal?: 
     if (
         res.teeBlocked &&
         preferredOp !== undefined &&
-        !selectionOf(preferredOp).tee_attested &&
+        !teeAdmits(requireTee, preferredOp) &&
         deps.affinityPolicy === 'strict'
     ) {
         res.teeBlockedReason =
-            `this tool-call continuation is pinned (strict affinity) to operator ${preferredOp.id} node ${preferredOp.nodeId}, which no longer has ` +
-            `current TEE attestation; retry once it refreshes its evidence, or set the affinity policy to prefer so an attested node can continue it`
+            requireTee === 'enclave' && isTeeAttested(preferredOp)
+                ? `this tool-call continuation is pinned (strict affinity) to operator ${preferredOp.id} node ${preferredOp.nodeId}, which is attested but ` +
+                  `forwards plaintext outside an enclave; set the affinity policy to prefer so an enclave-only node can continue it`
+                : `this tool-call continuation is pinned (strict affinity) to operator ${preferredOp.id} node ${preferredOp.nodeId}, which no longer has ` +
+                  `current TEE attestation; retry once it refreshes its evidence, or set the affinity policy to prefer so an attested node can continue it`
     }
     res.stagingBlocked = d.staging_blocked
     res.signerUnderfundedBlocked = d.signer_underfunded_blocked

@@ -189,7 +189,7 @@ func TestPickCandidates_ExcludedNodeOffContinuationPins(t *testing.T) {
 	for _, policy := range []AffinityPolicy{AffinityNone, AffinityPrefer, AffinityStrict} {
 		srv.cfg.Affinity.Policy = policy
 		pick, err := srv.pickCandidates(context.Background(), endpointResponses, routingModel, responseBody,
-			sizing, false, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
+			sizing, teeNone, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
 		if err != nil {
 			t.Fatalf("pickCandidates (%s): %v", policy, err)
 		}
@@ -207,7 +207,7 @@ func TestPickCandidates_ExcludedNodeOffContinuationPins(t *testing.T) {
 		srv.log = slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 		srv.cfg.Affinity.Policy = policy
 		pick, err := srv.pickCandidates(context.Background(), endpointChatCompletions, routingModel, toolBody,
-			sizing, false, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
+			sizing, teeNone, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
 		if err != nil {
 			t.Fatalf("pickCandidates (%s): %v", policy, err)
 		}
@@ -238,7 +238,7 @@ func TestPickCandidates_ExcludedNewestPinIsNoPreference(t *testing.T) {
 
 	body := []byte(`{"model":"` + routingModel + `","messages":[{"role":"tool","tool_call_id":"call_old"},{"role":"tool","tool_call_id":"call_new"}]}`)
 	pick, err := srv.pickCandidates(context.Background(), endpointChatCompletions, routingModel, body,
-		SizingRequest{Model: routingModel, InputTokens: 100, MaxOutputTokens: 100}, false, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
+		SizingRequest{Model: routingModel, InputTokens: 100, MaxOutputTokens: 100}, teeNone, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
 	if err != nil {
 		t.Fatalf("pickCandidates: %v", err)
 	}

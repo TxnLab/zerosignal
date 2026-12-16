@@ -158,6 +158,13 @@ export interface Config {
     /** These models route only to attested nodes. */
     requireTeeModels?: string[]
     /**
+     * These models route only to attested nodes that answer in their own
+     * enclave, with no upstream on the inference route (isTeeEnclaveOnly). A
+     * model in both lists routes on this, the stricter level. An egress tool a
+     * request lists still sends what it sends (SPEC § 3e).
+     */
+    requireEnclaveModels?: string[]
+    /**
      * Checks the attestation evidence nodes publish, in the discovery the
      * Client builds; defaultVerifier() when absent, built once per Client
      * since its Intel collateral cache is what an outage falls back on. With
@@ -282,6 +289,7 @@ export interface ResolvedConfig {
     privacy: Privacy
     allowPrivacyOverride: boolean
     requireTeeModels: string[]
+    requireEnclaveModels: string[]
     disableTee: boolean
     /** undefined exactly when disableTee. */
     teeVerifier: Verifier | undefined
@@ -436,12 +444,18 @@ export function resolveConfig(c: Config): ResolvedConfig {
     }
     const disableTee = c.disableTee ?? false
     const requireTeeModels = c.requireTeeModels ?? []
+    const requireEnclaveModels = c.requireEnclaveModels ?? []
     const logger = c.logger ?? discardLogger
     // As Go's DefaultVerifier, on the wall clock rather than Config.clock.
     const teeVerifier = disableTee ? undefined : (c.teeVerifier ?? defaultVerifier({ log: logger }))
     if (teeVerifier === undefined && requireTeeModels.length > 0) {
         warnings.push(
             `requireTeeModels ${JSON.stringify(requireTeeModels)} have no route: TEE verification is off, so no node counts as attested`,
+        )
+    }
+    if (teeVerifier === undefined && requireEnclaveModels.length > 0) {
+        warnings.push(
+            `requireEnclaveModels ${JSON.stringify(requireEnclaveModels)} have no route: TEE verification is off, so no node counts as attested`,
         )
     }
 
@@ -486,6 +500,7 @@ export function resolveConfig(c: Config): ResolvedConfig {
         privacy,
         allowPrivacyOverride: c.allowPrivacyOverride ?? false,
         requireTeeModels,
+        requireEnclaveModels,
         disableTee,
         teeVerifier,
         affinity: {

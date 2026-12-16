@@ -20,7 +20,7 @@ import {
     joinAttestationUrl,
     probeAttestation,
 } from '../src/attestation.js'
-import { isTeeAttested } from '../src/operator.js'
+import { isTeeAttested, isTeeEnclaveOnly } from '../src/operator.js'
 import type { RelayHop } from '../src/routing/index.js'
 import type { Node, Verdict, Verifier } from '../src/tee/index.js'
 
@@ -40,6 +40,7 @@ interface ProbeScenario {
         measurement_checks: { os_image: boolean; compose_release: boolean; compose_hash: boolean } | null
         upstream_carve_outs?: string[]
         upstream_appraised?: true
+        plaintext_in_enclave?: true
     } | null
     endpoint_status: number
     endpoint_body: string
@@ -50,6 +51,7 @@ interface ProbeScenario {
     verified_node: { operatorId: number; nodeId: number; ephemeralRecipientPubkey: string } | null
     want: unknown
     attested: boolean
+    enclave_only: boolean
 }
 
 const vectors = JSON.parse(readFileSync(new URL('../../testdata/operator_vectors.json', import.meta.url), 'utf8')) as {
@@ -123,6 +125,7 @@ describe('probe_attestation vectors', () => {
                       ...(sc.verdict.attested_model_ids !== null && { attestedModelIds: sc.verdict.attested_model_ids }),
                       ...(sc.verdict.upstream_carve_outs !== undefined && { upstreamCarveOuts: sc.verdict.upstream_carve_outs }),
                       ...(sc.verdict.upstream_appraised !== undefined && { upstreamAppraised: sc.verdict.upstream_appraised }),
+                      ...(sc.verdict.plaintext_in_enclave !== undefined && { plaintextInEnclave: sc.verdict.plaintext_in_enclave }),
                       ...(sc.verdict.measurement_checks !== null && {
                           detail: {
                               measurementChecks: {
@@ -170,6 +173,7 @@ describe('probe_attestation vectors', () => {
         const status = got === undefined ? null : (({ detail: _d, ...rest }) => rest)(got)
         expect(status === null ? null : { ...status, attestedModelIds: status.attestedModelIds ?? null }).toStrictEqual(sc.want)
         expect(isTeeAttested({ tee: got })).toBe(sc.attested)
+        expect(isTeeEnclaveOnly({ tee: got })).toBe(sc.enclave_only)
     })
 })
 

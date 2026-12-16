@@ -21,7 +21,7 @@ import { decodeGoStdBase64 } from '@txnlab/zs-proto/ticket'
 
 import { type Clock, type Logger, discardLogger } from '../ports.js'
 import { bytesEqual } from './bytes.js'
-import { DstackVerifier } from './dstack.js'
+import { DstackVerifier, PLAINTEXT_IN_ENCLAVE } from './dstack.js'
 import { EVIDENCE_MAX_AGE_CEILING_MS, FailureTag, VERIFIER_ID_BUILTIN, VERIFIER_ID_DSTACK } from './tags.js'
 import type { CarriedChainVerifier, Node, QuoteChainVerifier, Verdict, Verifier } from './types.js'
 
@@ -155,6 +155,7 @@ export class BundleVerifier implements Verifier {
                 // empty array is a signed empty catalog.
                 const models = Array.isArray(bundle.app_models) ? (bundle.app_models as { model_id: string }[]) : []
                 const passed: Verdict = { ...v, pass: true, attestedModelIds: models.map((m) => m.model_id) }
+                if (boundPlaintextInEnclave(bundle.posture)) passed.plaintextInEnclave = true
                 if (boundUpstreamAppraisal(bundle.posture) && upstreamAttested(bundle.upstream_attestation)) {
                     passed.upstreamAppraised = true
                     const carveOuts = bundle.upstream_attestation?.carve_outs ?? []
@@ -168,6 +169,15 @@ export class BundleVerifier implements Verifier {
                 return fail(FailureTag.VerifierNotImplemented)
         }
     }
+}
+
+/** The posture's bound in_enclave termination; read only after the aux binding verified the posture. */
+function boundPlaintextInEnclave(posture: unknown): boolean {
+    return (
+        typeof posture === 'object' &&
+        posture !== null &&
+        (posture as Record<string, unknown>)['plaintext_terminates'] === PLAINTEXT_IN_ENCLAVE
+    )
 }
 
 /** The posture's bound upstream_attested bit; read only after the aux binding verified the posture. */

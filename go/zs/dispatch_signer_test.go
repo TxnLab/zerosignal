@@ -29,7 +29,7 @@ func micro(v uint64) *uint64 { return &v }
 func pickChat(t *testing.T, srv *Client, model string, body []byte) pickResult {
 	t.Helper()
 	pick, err := srv.pickCandidates(context.Background(), endpointChatCompletions, model, body,
-		SizingRequest{Model: model, InputTokens: 100, MaxOutputTokens: 100}, false, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
+		SizingRequest{Model: model, InputTokens: 100, MaxOutputTokens: 100}, teeNone, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
 	if err != nil {
 		t.Fatalf("pickCandidates: %v", err)
 	}
@@ -97,7 +97,7 @@ func TestPickCandidates_ResponseIDPin_BlocksUnderfunded(t *testing.T) {
 
 	body := []byte(`{"model":"gpt-4o-mini","previous_response_id":"resp_pinned","input":[]}`)
 	pick, err := srv.pickCandidates(context.Background(), endpointResponses, model, body,
-		SizingRequest{Model: model, InputTokens: 1, MaxOutputTokens: 1}, false, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
+		SizingRequest{Model: model, InputTokens: 1, MaxOutputTokens: 1}, teeNone, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
 	if err != nil {
 		t.Fatalf("pickCandidates: %v", err)
 	}
@@ -125,7 +125,7 @@ func TestPickCandidates_ResponseIDPin_ConflictOutranksUnderfunded(t *testing.T) 
 
 	body := []byte(`{"model":"gpt-4o-mini","previous_response_id":"resp_pinned","input":[]}`)
 	pick, err := srv.pickCandidates(context.Background(), endpointResponses, model, body,
-		SizingRequest{Model: model, InputTokens: 1, MaxOutputTokens: 1}, false, selection.ImageToolBudgets{},
+		SizingRequest{Model: model, InputTokens: 1, MaxOutputTokens: 1}, teeNone, selection.ImageToolBudgets{},
 		selection.RoutingPreferences{Only: []selection.OperatorRef{allRef(8)}})
 	if err != nil {
 		t.Fatalf("pickCandidates: %v", err)
@@ -263,7 +263,7 @@ func TestNoFundedOperator_NamesTheRailsFloor(t *testing.T) {
 			srv.responseAffinity.Record(pinned.ID, pinned.NodeID, []string{"resp_pinned"})
 			pick, err := srv.pickCandidates(context.Background(), endpointResponses, model,
 				[]byte(`{"model":"gpt-4o-mini","previous_response_id":"resp_pinned","input":[]}`),
-				SizingRequest{Model: model, InputTokens: 1, MaxOutputTokens: 1}, false, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
+				SizingRequest{Model: model, InputTokens: 1, MaxOutputTokens: 1}, teeNone, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
 			if err != nil {
 				t.Fatal(err)
 			}

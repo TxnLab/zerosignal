@@ -93,7 +93,7 @@ func TestPickCandidates_ImageEditsPoolNothing(t *testing.T) {
 	}
 	srv := minimalTEEServer(t, ops)
 	p, err := srv.pickCandidates(context.Background(), endpointImageEdits, "a", nil,
-		SizingRequest{Model: "a"}, false, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
+		SizingRequest{Model: "a"}, teeNone, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +213,7 @@ func TestPickCandidates_ProviderOrderOutranksAPooledPrice(t *testing.T) {
 		t.Fatal("test body names no order")
 	}
 	p, err := srv.pickCandidates(context.Background(), endpointChatCompletions, "a", []byte(`{"model":"a"}`),
-		SizingRequest{Model: "a", InputTokens: 100, MaxOutputTokens: 100}, false, selection.ImageToolBudgets{}, prefs)
+		SizingRequest{Model: "a", InputTokens: 100, MaxOutputTokens: 100}, teeNone, selection.ImageToolBudgets{}, prefs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +232,7 @@ func TestPickCandidates_ContinuesAResponseOnAPooledNode(t *testing.T) {
 		srv.responseAffinity.Record(3, 1, []string{"resp_1"})
 		p, err := srv.pickCandidates(context.Background(), endpointResponses, "a",
 			[]byte(`{"model":"a","previous_response_id":"resp_1","input":[]}`),
-			SizingRequest{Model: "a", InputTokens: 1, MaxOutputTokens: 1}, false, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
+			SizingRequest{Model: "a", InputTokens: 1, MaxOutputTokens: 1}, teeNone, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -266,7 +266,7 @@ func TestPoolMaxOutput_CountsPooledNodes(t *testing.T) {
 		if split {
 			want = 8192
 		}
-		if got := srv.poolMaxOutput(context.Background(), "a", false, selection.RoutingPreferences{}); got != want {
+		if got := srv.poolMaxOutput(context.Background(), "a", teeNone, selection.RoutingPreferences{}); got != want {
 			t.Errorf("split %v: ceiling %d, want %d", split, got, want)
 		}
 	}
@@ -435,7 +435,7 @@ func TestPickCandidates_ContinuationOnAPooledNodeMustFit(t *testing.T) {
 	srv.responseAffinity.Record(3, 1, []string{"resp_1"})
 	p, err := srv.pickCandidates(context.Background(), endpointResponses, "a",
 		[]byte(`{"model":"a","previous_response_id":"resp_1","input":[]}`),
-		SizingRequest{Model: "a", InputTokens: 1000, MaxOutputTokens: 1}, false, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
+		SizingRequest{Model: "a", InputTokens: 1000, MaxOutputTokens: 1}, teeNone, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
 	if err != nil {
 		t.Fatal(err)
 	}

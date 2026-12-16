@@ -64,7 +64,7 @@ function request(model: string, over: Partial<PickRequest> = {}): PickRequest {
         model,
         body: `{"model":"${model}"}`,
         sizing: { model, inputTokens: 100, maxOutputTokens: 100, inputTokensV2: 0, deriveMaxOutput: false, maxOutputCeiling: 0 },
-        requireTee: false,
+        requireTee: 'none',
         toolBudgets: { generationMaxN: 0, editMaxN: 0 },
         prefs: extractRoutingPreferences('{}'),
         ...over,
@@ -181,7 +181,7 @@ describe('pickCandidates pools equivalent spellings', () => {
             return o
         }
         const ops = [capped(spelling(1, 'a', 'hf:org/m', 1), 8192), capped(spelling(3, 'b', 'hf:org/m', 1), 32768)]
-        expect(await poolMaxOutput(deps(ops, { splitEquivalentModels: split }), 'a', false, extractRoutingPreferences('{}'))).toBe(want)
+        expect(await poolMaxOutput(deps(ops, { splitEquivalentModels: split }), 'a', 'none', extractRoutingPreferences('{}'))).toBe(want)
     })
 
     it('reaches the model when only a staging node serves the named spelling', async () => {

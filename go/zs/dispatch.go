@@ -202,22 +202,19 @@ func (s *Client) dispatch(ctx context.Context, em emitter, t turn) {
 	// TEE requirement: per-request opt-in via the X-Zs-Require-TEE
 	// header (a client-supplied transport-time signal — does not
 	// traverse the sealed envelope) plus a config-driven blanket
-	// policy for sensitive models. When either fires, pickCandidates
-	// drops non-attested operators after sizing.
+	// policy for sensitive models. The strictest source wins, and
+	// pickCandidates drops the operators below it after sizing.
 	//
 	// Resolved here, ahead of the estimate, because the max_output clamp below
 	// has to know which operators this request could actually reach before it
 	// reads their declared ceilings.
-	requireTEE := t.requireTEE || s.cfg.teeRequired(model)
+	requireTEE := max(t.tee, s.cfg.teeFor(model))
 	// The gate names a model, which the catalog may list under another of its
 	// spellings: a request that can reach a gated spelling is gated whichever
 	// one it named.
-	if !requireTEE && !isImageEdit {
+	if requireTEE < teeEnclave && !isImageEdit {
 		for _, id := range s.spellingPool(ctx, model).wireIDs {
-			if s.cfg.teeRequired(id) {
-				requireTEE = true
-				break
-			}
+			requireTEE = max(requireTEE, s.cfg.teeFor(id))
 		}
 	}
 
@@ -368,8 +365,8 @@ func (s *Client) dispatch(ctx context.Context, em emitter, t turn) {
 			em.fail(newError("no_compatible_operator",
 				"no operator advertises a compatible wire protocol version ("+wire.ProtoVersion+")"))
 		case pick.TEEBlocked:
-			// Required TEE attestation — none of the otherwise-fitting
-			// operators is attested (Operator.IsTEEAttested). 503 (not 400)
+			// Required TEE level — none of the otherwise-fitting
+			// operators meets it (teeRequirement.admits). 503 (not 400)
 			// because this is a pool-availability failure: the request
 			// is well-formed, the proxy just has nothing attested to
 			// route it to right now. Distinct from no_operator so the
@@ -377,7 +374,11 @@ func (s *Client) dispatch(ctx context.Context, em emitter, t turn) {
 			// usually means a node refreshing its evidence rather
 			// than provisioning new capacity).
 			msg := pick.TEEBlockedReason
-			if msg == "" {
+			switch {
+			case msg != "":
+			case requireTEE == teeEnclave:
+				msg = "no operator with current TEE attestation that answers in its own enclave can serve this request"
+			default:
 				msg = "no operator with current TEE attestation can serve this request"
 			}
 			em.fail(newError("no_tee_capacity", msg))
@@ -1441,10 +1442,9 @@ type pickResult struct {
 	AffinityBlockReason string
 	SizingMisses        []sizingMiss
 
-	// TEEBlocked is set when the request required TEE
-	// (X-Zs-Require-TEE header or
-	// zs.tee.require_for_models match) and every otherwise-fitting
-	// operator failed the IsTEEAttested filter. dispatch
+	// TEEBlocked is set when the request required a TEE level
+	// (X-Zs-Require-TEE header or a Config model list) and every
+	// otherwise-fitting operator fell below it. dispatch
 	// translates this into 503 no_tee_capacity rather than the
 	// generic no_operator / context_length_exceeded paths — silent
 	// fallback to a non-attested operator would defeat the entire
@@ -1705,7 +1705,7 @@ func (s *Client) resolveResponseIDPin(ctx context.Context, previousResponseID, m
 //
 // A registry error yields 0 — the clamp stays out of the way and pickCandidates
 // surfaces the real failure with its own diagnostics.
-func (s *Client) poolMaxOutput(ctx context.Context, model string, requireTEE bool, prefs selection.RoutingPreferences) uint64 {
+func (s *Client) poolMaxOutput(ctx context.Context, model string, requireTEE teeRequirement, prefs selection.RoutingPreferences) uint64 {
 	registry, err := s.registryProvider.Operators(ctx, model)
 	if err != nil {
 		return 0
@@ -1737,7 +1737,7 @@ func (s *Client) poolMaxOutput(ctx context.Context, model string, requireTEE boo
 // serve — so every predicate here must be one selection applies
 // unconditionally. Each mirrors a check the response-id pin path above already
 // makes against a single operator.
-func (s *Client) routableIgnoringSize(op Operator, requireTEE bool, prefs selection.RoutingPreferences) bool {
+func (s *Client) routableIgnoringSize(op Operator, requireTEE teeRequirement, prefs selection.RoutingPreferences) bool {
 	// Permanent, process-lifetime ban for a proven-fraudulent settle group —
 	// pickCandidates drops these before it counts the registry at all.
 	if s.nodeExcluder != nil && s.nodeExcluder.NodeExcluded(RefOf(op)) {
@@ -1751,7 +1751,7 @@ func (s *Client) routableIgnoringSize(op Operator, requireTEE bool, prefs select
 	if !wire.ProtoVersionCompatible(op.ProtoVersion) {
 		return false
 	}
-	if requireTEE && !op.IsTEEAttested() {
+	if !requireTEE.admits(op) {
 		return false
 	}
 	// Signer below the routing floor. Mirrors SelectTargets' unconditional
@@ -1780,12 +1780,12 @@ func (s *Client) routableIgnoringSize(op Operator, requireTEE bool, prefs select
 // top of the surviving list; if it got filtered out, the next best
 // operator wins.
 //
-// requireTEE: when true, operators without IsTEEAttested() are dropped
-// after sizing and before affinity. The order matters — a TEE-required
-// request must not get affinity-pinned to a non-attested operator. If
-// no operator survives the TEE filter, pickResult.TEEBlocked is set
-// and Operators is empty; dispatch then returns 503 no_tee_capacity.
-func (s *Client) pickCandidates(ctx context.Context, endpoint, model string, body []byte, sizing SizingRequest, requireTEE bool, toolBudgets selection.ImageToolBudgets, prefs selection.RoutingPreferences) (pickResult, error) {
+// requireTEE: operators it does not admit are dropped after sizing and
+// before affinity. The order matters — a TEE-required request must not
+// get affinity-pinned to an operator below its level. If no operator
+// survives the TEE filter, pickResult.TEEBlocked is set and Operators is
+// empty; dispatch then returns 503 no_tee_capacity.
+func (s *Client) pickCandidates(ctx context.Context, endpoint, model string, body []byte, sizing SizingRequest, requireTEE teeRequirement, toolBudgets selection.ImageToolBudgets, prefs selection.RoutingPreferences) (pickResult, error) {
 	registry, err := s.registryProvider.Operators(ctx, model)
 	if err != nil {
 		return pickResult{}, err
@@ -1842,7 +1842,7 @@ func (s *Client) pickCandidates(ctx context.Context, endpoint, model string, bod
 				// client drop the pin and retry on a fresh session.
 				res.VersionBlocked = true
 				return res, nil
-			} else if requireTEE && !op.IsTEEAttested() {
+			} else if !requireTEE.admits(op) {
 				// TEE requirement overrides response-id pinning:
 				// the alternative would be silently routing a
 				// confidential-mode-required request to a
@@ -1933,7 +1933,7 @@ func (s *Client) pickCandidates(ctx context.Context, endpoint, model string, bod
 					if a, ok := pool.alias(op); ok {
 						op = a
 					}
-					sel := op.Selection()
+					sel := requireTEE.project(op)
 					preferred = &sel
 					preferredOp = &op
 				} else {
@@ -1949,7 +1949,7 @@ func (s *Client) pickCandidates(ctx context.Context, endpoint, model string, bod
 
 	selOps := make([]selection.Operator, len(registry))
 	for i, op := range registry {
-		selOps[i] = op.Selection()
+		selOps[i] = requireTEE.project(op)
 	}
 	// Image-tool budgets gate the in-loop image-tool partition in SelectTargets
 	// (prefer operators whose chosen model publishes the matching factor). This
@@ -1970,7 +1970,7 @@ func (s *Client) pickCandidates(ctx context.Context, endpoint, model string, bod
 		MaxOutputUnspecified: sizing.DeriveMaxOutput,
 		MaxOutputCeiling:     sizing.MaxOutputCeiling,
 		Endpoint:             endpoint,
-		RequireTEE:           requireTEE,
+		RequireTEE:           requireTEE.required(),
 		AllowStaging:         s.cfg.AllowStaging,
 		RequestedTools:       ExtractRequestedBuiltinTools(body),
 		ImageToolGenBudget:   toolBudgets.GenerationMaxN,
@@ -1994,12 +1994,19 @@ func (s *Client) pickCandidates(ctx context.Context, endpoint, model string, bod
 	// tr.Diagnostics.RegistryCount.
 	res.VersionBlocked = tr.Diagnostics.VersionBlocked
 	res.TEEBlocked = tr.Diagnostics.TEEBlocked
-	if res.TEEBlocked && preferredOp != nil && !preferredOp.IsTEEAttested() &&
+	if res.TEEBlocked && preferredOp != nil && !requireTEE.admits(*preferredOp) &&
 		s.cfg.Affinity.Policy == AffinityStrict {
-		res.TEEBlockedReason = fmt.Sprintf(
-			"this tool-call continuation is pinned (strict affinity) to operator %d node %d, which no longer has "+
-				"current TEE attestation; retry once it refreshes its evidence, or set the affinity policy to prefer so an attested node can continue it",
-			preferredOp.ID, preferredOp.NodeID)
+		if requireTEE == teeEnclave && preferredOp.IsTEEAttested() {
+			res.TEEBlockedReason = fmt.Sprintf(
+				"this tool-call continuation is pinned (strict affinity) to operator %d node %d, which is attested but "+
+					"forwards plaintext outside an enclave; set the affinity policy to prefer so an enclave-only node can continue it",
+				preferredOp.ID, preferredOp.NodeID)
+		} else {
+			res.TEEBlockedReason = fmt.Sprintf(
+				"this tool-call continuation is pinned (strict affinity) to operator %d node %d, which no longer has "+
+					"current TEE attestation; retry once it refreshes its evidence, or set the affinity policy to prefer so an attested node can continue it",
+				preferredOp.ID, preferredOp.NodeID)
+		}
 	}
 	res.StagingBlocked = tr.Diagnostics.StagingBlocked
 	res.SignerUnderfundedBlocked = tr.Diagnostics.SignerUnderfundedBlocked
@@ -4203,9 +4210,9 @@ func checkSettleGroupHeader(s *Client, headerVal string, op Operator, tkt *ticke
 //   - ReceiptViolationBodyHash → OpenHandle.Protest(receipt). The
 //     protest carries the node's signed receipt and no reply content:
 //     the chain is public, and no excerpt could prove the mismatch
-//     anyway, since only the whole reply hashes to body_hash. A refused protest over an operator claim that
-//     takes more than the receipt falls back to the receipt's settle,
-//     which freezes the ticket too.
+//     anyway, since only the whole reply hashes to body_hash. A refused
+//     protest over an operator claim that takes more than the receipt
+//     falls back to the receipt's settle, which freezes the ticket too.
 //   - ReceiptViolationSig / ReceiptViolationAmount → log only; the
 //     contract refuses these on-chain, so re-submitting would just
 //     waste fees. A receipt naming another ticket is a Sig violation:

@@ -67,6 +67,7 @@ export function dispatchDepsOf(c: Client, runSealed: RunSealed): DispatchDeps {
         privacy: cfg.privacy,
         allowPrivacyOverride: cfg.allowPrivacyOverride,
         requireTeeModels: cfg.requireTeeModels,
+        requireEnclaveModels: cfg.requireEnclaveModels,
         spendGuard: cfg.spendGuard,
         remedies: cfg.remedies,
         network: cfg.network.network,

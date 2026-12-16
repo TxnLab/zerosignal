@@ -440,7 +440,17 @@ func (s *Client) FeeRate() (feeBps uint64, ok bool) { return s.feeRateNow() }
 
 func (c *Config) relayByDefault() bool { return c.Privacy != PrivacyDirect }
 
-func (c *Config) teeRequired(model string) bool { return slices.Contains(c.RequireTEEModels, model) }
+// teeFor is the level the Config's model lists put on model, the stricter
+// when both name it.
+func (c *Config) teeFor(model string) teeRequirement {
+	switch {
+	case slices.Contains(c.RequireEnclaveModels, model):
+		return teeEnclave
+	case slices.Contains(c.RequireTEEModels, model):
+		return teeAttested
+	}
+	return teeNone
+}
 
 // networkName names the chain in a funding error, spelled as the handler's
 // funding hint compares it.

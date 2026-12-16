@@ -299,6 +299,7 @@ don't travel in it:
 |---|---|
 | `contentType` | The body's media type. Only a multipart image edit needs it. |
 | `requireTee` | Route only to attested nodes, on top of `Config.requireTeeModels`. |
+| `requireEnclave` | Route only to enclave-only nodes, on top of `Config.requireEnclaveModels`. Outranks `requireTee`. |
 | `relay` | `"auto"`, `"off"` or `"required"`; anything else defers to `Config.privacy`, and `"off"` applies only with `Config.allowPrivacyOverride`. A `provider.relay` in the body outranks it. |
 | `framesOnly` | Yield the node's frames without decoding them, for a caller that re-emits the bytes. |
 | `admitNode` | A check of each node before anything is sealed to it. See below. |
@@ -346,7 +347,8 @@ and those routes answer 501. Every other request gets a 404.
 
 The response is the node's, as an OpenAI API would send it. Request headers set the turn's
 preferences: `X-Zs-Relay`, and `X-Zs-Require-TEE` and `X-Zs-Usage-Frame`, which any non-blank
-value turns on (`X-Zs-Require-TEE: false` requires a TEE). A whole reply reports its
+value turns on (`X-Zs-Require-TEE: false` requires a TEE). `X-Zs-Require-TEE: enclave` asks for
+the enclave level instead of the attested one. A whole reply reports its
 cost in `X-Zs-*` response headers. A stream's headers go out before its receipt, so with
 `X-Zs-Usage-Frame` set the stream carries the cost in an `event: zs.usage` frame instead. That
 frame is opt-in because its data is not an OpenAI chunk, and strict OpenAI clients fail on it.
@@ -513,7 +515,26 @@ matched a published zs-node release. `probeAttestation` copies the two from the 
 its own `TEEStatus` must set both fields, and leaving them `false` reads as unattested. The rest
 of `detail` is for display. A caller's abort is rethrown rather than recorded.
 
-Two fields are for a host's display of the node's `retention`, never for routing.
+An attested node may still forward plaintext to an upstream outside any enclave, such as a
+zero-retention API. The stricter level, `isTeeEnclaveOnly`, which `requireEnclave` and
+`Config.requireEnclaveModels` filter on, also requires that the node's bound posture says
+`in_enclave` (`plaintextInEnclave`): the node answers the prompt in its own CVM, whose CPU TEE
+evidence the payer checked, and no upstream receives it to answer it. That is a claim about the
+inference route only. An `in_enclave` node may serve the caller-initiated egress tools
+(`zs_web_search`, `zs_web_read`, `zs_image_search`, a remote `mcp` entry, a provider `web_search`),
+and a request that lists one still sends what that tool sends; routing does not strip them (SPEC
+§ 3c, § 3e). GPU confidential-computing mode is not verified at either level: a `dstack-tdx`
+bundle carries no `gpu_eat`, and no reference verifier checks one. Go's `TEEStatus.EnclaveOnly` is
+the twin, pinned by `operator_vectors.json`.
+
+A node that forwards to an upstream enclave it appraised does not meet the enclave level, with or
+without carve-outs. Under `aci/1` and `tinfoil/v3` the node appraises only the upstream's front
+enclave, and the protocol and the carve-outs ride an unsigned block, so the payer cannot tell a
+route where every plaintext holder was checked from one where it was not. A posture version that
+binds the protocol and the carve-outs would change that. SPEC § 3e "Routing: opt-in by request"
+has the details.
+
+The two upstream fields are for a host's display of the node's `retention`, never for routing.
 `upstreamAppraised` is set when the node's verified posture says it appraises its upstream and its
 bundle names a protocol this build recognizes. `upstreamCarveOuts` lists the rules that appraisal
 waived. SPEC § 3c lets a host show `upstream_attested` only when the node is attested,
@@ -526,6 +547,12 @@ algokit-client-generator (minimal mode) from the ARC-56 in this repository, with
 the box record types. It needs `@algorandfoundation/algokit-utils` ^9.2.0, an optional peer
 dependency that the rest of the SDK does not use. CI regenerates the client and fails if the
 committed copy differs.
+
+The generated client's `protest` still takes `disputeExcerpt`, and the contract accepts a
+non-empty one. A host that calls it directly must send it empty, as the SDK's own protest does:
+the chain is public, so reply bytes there are published for good, and they prove nothing, since
+only the whole reply hashes to `body_hash` (SPEC § 3b). The node's signed receipt is the
+evidence.
 
 To put an escrow call in an atomic group of your own, beside legs with other signers, use
 `addDepositMbr`, `addCloseDeposit` and `addSetTombstone` from the main entry. Each adds the call,

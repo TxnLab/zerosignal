@@ -247,15 +247,23 @@ describe('turnOf', () => {
             endpoint: '/v1/responses',
             body: '{}',
             contentType: '',
-            requireTee: false,
+            tee: 'none',
             relay: 'required',
         })
         expect(turnOf({ endpoint: '/v1/responses', body: '{}', relay: 'sometimes' }).relay).toBe('')
         expect(turnOf({ endpoint: '/v1/images/edits', body: 'x', contentType: 'multipart/form-data; boundary=b', requireTee: true })).toMatchObject({
             contentType: 'multipart/form-data; boundary=b',
-            requireTee: true,
+            tee: 'attested',
             relay: '',
         })
+    })
+
+    it('reads requireEnclave as the stricter level, whatever requireTee says', () => {
+        const at = (r: { requireTee?: boolean; requireEnclave?: boolean }) => turnOf({ endpoint: '/v1/responses', body: '{}', ...r }).tee
+        expect(at({ requireEnclave: true })).toBe('enclave')
+        expect(at({ requireTee: true, requireEnclave: true })).toBe('enclave')
+        expect(at({ requireTee: true, requireEnclave: false })).toBe('attested')
+        expect(at({})).toBe('none')
     })
 })
 

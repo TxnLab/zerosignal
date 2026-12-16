@@ -170,7 +170,8 @@ type Verdict struct {
 	// UpstreamCarveOuts is the bundle's upstream_attestation.carve_outs on a
 	// passing dstack verdict whose bound posture says the node appraises its
 	// named upstream: each policy rule that appraisal downgraded rather than
-	// enforced, as `<rule>:<detail>` (SPEC § 3e). Reported, never routed on.
+	// enforced, as `<rule>:<detail>` (SPEC § 3e). Reported for display; no
+	// routing level reads it (zs.TEEStatus.EnclaveOnly says why).
 	//
 	// The block is unsigned, so the list is the node's own admission and a
 	// relay could remove it: a non-empty list caps what the upstream
@@ -185,6 +186,13 @@ type Verdict struct {
 	// from the verifier, with UpstreamCarveOuts empty; the tier itself is
 	// unbound, so a host shows it only on this.
 	UpstreamAppraised bool
+
+	// PlaintextInEnclave is true on a passing dstack verdict whose posture
+	// says plaintext terminates in this enclave. The posture is committed by
+	// H_posture, so unlike the upstream block this is a claim the quote
+	// binds. False on any refusal, on a stub (whose posture nothing
+	// verified), and when the posture is absent or names an upstream.
+	PlaintextInEnclave bool
 }
 
 // MeasurementChecks records which allowlists a passing verdict was matched
@@ -448,6 +456,7 @@ func (v *BundleVerifier) Verify(ctx context.Context, advertised inject.TEEAdvert
 			ids = append(ids, m.ModelID)
 		}
 		verdict.AttestedModelIDs = ids
+		verdict.PlaintextInEnclave = bundle.Posture != nil && bundle.Posture.PlaintextTerminates == inject.PlaintextInEnclave
 		if bundle.Posture != nil && bundle.Posture.UpstreamAttested && inject.UpstreamAttested(bundle.UpstreamAttestation) {
 			verdict.UpstreamAppraised = true
 			if len(bundle.UpstreamAttestation.CarveOuts) > 0 {

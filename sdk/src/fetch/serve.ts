@@ -145,10 +145,7 @@ export function openAIFetch(target: FetchTarget, opts: FetchOptions = {}): Fetch
                     endpoint: route.endpoint,
                     body,
                     contentType: req.headers.get('Content-Type') ?? '',
-                    // Headers joins a repeated header's values where Go
-                    // reads the first. Joined, the requirement is set when
-                    // any value is, which is at least as strict as Go.
-                    requireTee: !goBlank(req.headers.get('X-Zs-Require-TEE')),
+                    ...parseRequireTee(req.headers.get('X-Zs-Require-TEE')),
                     relay: firstValue(req.headers.get('X-Zs-Relay')),
                     // The node's own frames are the response, error frames included.
                     framesOnly: true,
@@ -233,6 +230,41 @@ const GO_SPACES = new Set([
     0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x20, 0x85, 0xa0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007,
     0x2008, 0x2009, 0x200a, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000,
 ])
+
+/**
+ * parseRequireTee reads X-Zs-Require-TEE as Go's parseRequireTEE does:
+ * "enclave" asks for the enclave level, and any other non-blank value for the
+ * attested level, which is what every value meant before the enclave level
+ * existed. The value is one comma-separated list across header lines, which
+ * Headers joins with ", " and Go's handler joins the same way from
+ * Header.Values, so both read a repeated or listed header alike: enclave
+ * when any part is "enclave".
+ */
+export function parseRequireTee(v: string | null): { requireTee: boolean; requireEnclave: boolean } {
+    if (goBlank(v)) return { requireTee: false, requireEnclave: false }
+    const enclave = v!.split(',').some((part) => goTrimSpace(part).toLowerCase() === 'enclave')
+    return { requireTee: !enclave, requireEnclave: enclave }
+}
+
+/**
+ * goTrimSpace is Go's strings.TrimSpace over a header value read as UTF-8,
+ * for the reason goBlank gives. String.prototype.trim strips a different set:
+ * a UTF-8 no-break space (0xC2 0xA0) it leaves half of, so a value Go reads
+ * as "enclave" would read here as the weaker attested level.
+ */
+function goTrimSpace(v: string): string {
+    let start = -1
+    let end = 0
+    for (let i = 0; i < v.length; ) {
+        const [r, w] = goDecodeRune(v, i)
+        if (!GO_SPACES.has(r)) {
+            if (start < 0) start = i
+            end = i + w
+        }
+        i += w
+    }
+    return start < 0 ? '' : v.slice(start, end)
+}
 
 /**
  * goBlank is whether Go's strings.TrimSpace leaves a header value empty, the

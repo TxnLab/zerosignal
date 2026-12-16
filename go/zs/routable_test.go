@@ -42,7 +42,7 @@ func TestRoutableIgnoringSize(t *testing.T) {
 		mutate       func(*Operator)
 		allowStaging bool
 		excluded     bool
-		requireTEE   bool
+		requireTEE   teeRequirement
 		prefs        selection.RoutingPreferences
 		want         bool
 	}{
@@ -77,13 +77,25 @@ func TestRoutableIgnoringSize(t *testing.T) {
 		},
 		{
 			name:       "TEE required and the operator is not attested",
-			requireTEE: true,
+			requireTEE: teeAttested,
 			want:       false,
 		},
 		{
 			name:       "TEE required and the operator is attested",
 			mutate:     func(op *Operator) { op.TEE = attestedTEE },
-			requireTEE: true,
+			requireTEE: teeAttested,
+			want:       true,
+		},
+		{
+			name:       "enclave required and the operator forwards outside an enclave",
+			mutate:     func(op *Operator) { op.TEE = attestedTEE },
+			requireTEE: teeEnclave,
+			want:       false,
+		},
+		{
+			name:       "enclave required and the operator is enclave-only",
+			mutate:     func(op *Operator) { op.TEE = inEnclaveTEE },
+			requireTEE: teeEnclave,
 			want:       true,
 		},
 		{

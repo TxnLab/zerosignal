@@ -410,6 +410,8 @@ func TestConfigValidateWarnings(t *testing.T) {
 		{name: "diverging ceiling", cfg: Config{Signer: signer, Network: Testnet(), MaxOutputCeiling: 8192}, want: "MaxOutputCeiling 8192 differs"},
 		{name: "ceiling unused when max output is required", cfg: Config{Signer: signer, Network: Testnet(), MaxOutputCeiling: 8192, RequireMaxOutput: true}},
 		{name: "TEE required with verification off", cfg: Config{Signer: signer, Network: Testnet(), RequireTEEModels: []string{"m"}, DisableTEE: true}, want: "[m] have no route"},
+		{name: "enclave required with verification off", cfg: Config{Signer: signer, Network: Testnet(), RequireEnclaveModels: []string{"e"}, DisableTEE: true}, want: "RequireEnclaveModels [e] have no route"},
+		{name: "enclave required with the default verifier", cfg: Config{Signer: signer, Network: Testnet(), RequireEnclaveModels: []string{"e"}}},
 		{name: "TEE off, nothing required", cfg: Config{Signer: signer, Network: Testnet(), DisableTEE: true}},
 		{name: "TEE required with the default verifier", cfg: Config{Signer: signer, Network: Testnet(), RequireTEEModels: []string{"m"}}},
 	}

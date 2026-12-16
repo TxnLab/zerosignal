@@ -939,14 +939,23 @@ func TestConfig_RelaysUnlessDirect(t *testing.T) {
 
 func TestConfig_TEERequiredOnlyForListedModels(t *testing.T) {
 	c := &Config{RequireTEEModels: []string{"listed"}}
-	if !c.teeRequired("listed") {
-		t.Error("a listed model is not TEE-required")
+	if got := c.teeFor("listed"); got != teeAttested {
+		t.Errorf("a listed model routes at level %d, want attested", got)
 	}
-	if c.teeRequired("other") {
-		t.Error("an unlisted model is TEE-required; one entry must not gate every model")
+	if got := c.teeFor("other"); got != teeNone {
+		t.Errorf("an unlisted model routes at level %d; one entry must not gate every model", got)
 	}
-	if (&Config{}).teeRequired("listed") {
-		t.Error("an empty list requires TEE")
+	if got := (&Config{}).teeFor("listed"); got != teeNone {
+		t.Errorf("an empty list requires level %d", got)
+	}
+}
+
+func TestConfig_EnclaveListOutranksTheAttestedList(t *testing.T) {
+	c := &Config{RequireTEEModels: []string{"both", "tee"}, RequireEnclaveModels: []string{"both", "enclave"}}
+	for model, want := range map[string]teeRequirement{"both": teeEnclave, "tee": teeAttested, "enclave": teeEnclave, "other": teeNone} {
+		if got := c.teeFor(model); got != want {
+			t.Errorf("teeFor(%q) = %d, want %d", model, got, want)
+		}
 	}
 }
 
@@ -1071,7 +1080,7 @@ func TestPickCandidates_ResponsesToolOutputPinsToTheIssuingNode(t *testing.T) {
 	srv.toolAffinity = NewIDAffinity(16, time.Minute, time.Now)
 	srv.toolAffinity.Record(pinned.ID, pinned.NodeID, []string{"call_1"})
 	pick, err := srv.pickCandidates(context.Background(), endpointResponses, model, body,
-		SizingRequest{Model: model, InputTokens: 100, MaxOutputTokens: 100}, false, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
+		SizingRequest{Model: model, InputTokens: 100, MaxOutputTokens: 100}, teeNone, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
 	if err != nil {
 		t.Fatalf("pickCandidates: %v", err)
 	}

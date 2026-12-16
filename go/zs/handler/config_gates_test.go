@@ -168,6 +168,89 @@ func TestDispatch_TEERequirement(t *testing.T) {
 	}
 }
 
+// The header's value picks the level. The one candidate is attested and
+// forwards to a zero-retention upstream, so the attested level reaches the
+// reserve and the enclave level ends in no_tee_capacity before it.
+func TestDispatch_TEERequirementLevelFromTheHeader(t *testing.T) {
+	forwarder := gatesOp(1, "OWNER_A")
+	forwarder.TEE = &zs.TEEStatus{Mode: "dstack-tdx", Verified: true, OSImageChecked: true, ComposeReleaseChecked: true}
+	for _, tc := range []struct {
+		lines   []string
+		wantTEE bool
+	}{
+		{[]string{"enclave"}, true},
+		{[]string{" ENCLAVE "}, true},
+		{[]string{"nvidia-cc"}, false},
+		{[]string{"1"}, false},
+		{nil, false},
+		// A later line counts: the handler reads every line, not the first.
+		{[]string{"1", "enclave"}, true},
+	} {
+		t.Run(strings.Join(tc.lines, "|"), func(t *testing.T) {
+			rc := &refusingReserveClient{}
+			s := gatesServer(t, &policy{Privacy: zs.PrivacyDirect}, rc, forwarder)
+			req := clientReq(http.MethodPost, "/v1/chat/completions", `{"model":"gpt-test","max_completion_tokens":100}`)
+			for _, line := range tc.lines {
+				req.Header.Add("X-Zs-Require-TEE", line)
+			}
+			w := httptest.NewRecorder()
+			s.mux.ServeHTTP(w, req)
+
+			gotTEE := strings.Contains(w.Body.String(), `"no_tee_capacity"`)
+			if gotTEE != tc.wantTEE {
+				t.Errorf("no_tee_capacity = %v, want %v (status %d body %s)", gotTEE, tc.wantTEE, w.Code, w.Body.String())
+			}
+			if !tc.wantTEE && len(rc.ops) == 0 {
+				t.Errorf("status %d with no reserve, want the attested node asked", w.Code)
+			}
+		})
+	}
+}
+
+func TestParseRequireTEE(t *testing.T) {
+	for _, tc := range []struct {
+		header       string
+		tee, enclave bool
+	}{
+		{"enclave", false, true},
+		{"ENCLAVE ", false, true},
+		{"\tEnclave", false, true},
+		{"nvidia-cc", true, false},
+		{"enclaves", true, false},
+		{"true", true, false},
+		{"", false, false},
+		{"  ", false, false},
+		// The TS twin trims this same set; pinned on both sides.
+		{"enclave\xc2\xa0", false, true},
+		{"\xc2\x85enclave", false, true},
+		{"enclave\xa0", true, false},
+		// A list, as the TS twin reads it.
+		{"nvidia-cc, enclave", false, true},
+		{"enclave, nvidia-cc", false, true},
+		{", x", true, false},
+	} {
+		if tee, enclave := parseRequireTEE([]string{tc.header}); tee != tc.tee || enclave != tc.enclave {
+			t.Errorf("parseRequireTEE(%q) = (%v, %v), want (%v, %v)", tc.header, tee, enclave, tc.tee, tc.enclave)
+		}
+	}
+	// Repeated lines read as one list, as Fetch's Headers joins them, so a
+	// later line counts as much as the first.
+	for _, tc := range []struct {
+		lines        []string
+		tee, enclave bool
+	}{
+		{[]string{"1", "enclave"}, false, true},
+		{[]string{"enclave", "1"}, false, true},
+		{[]string{"", "nvidia-cc"}, true, false},
+		{[]string{"", ""}, true, false},
+		{nil, false, false},
+	} {
+		if tee, enclave := parseRequireTEE(tc.lines); tee != tc.tee || enclave != tc.enclave {
+			t.Errorf("parseRequireTEE(%q) = (%v, %v), want (%v, %v)", tc.lines, tee, enclave, tc.tee, tc.enclave)
+		}
+	}
+}
+
 // Strict affinity keeps a continuation on its pinned operator; a turn with no
 // pin has nothing to keep, so a candidate with no eligible relay is skipped
 // like any other rather than ending the turn.
