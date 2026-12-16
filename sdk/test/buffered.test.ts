@@ -31,7 +31,6 @@ import { APPROVAL_ASSERT, ApprovalError } from '../src/escrow/revert.js'
 import { resolveNetwork } from '../src/network.js'
 import { type OpenHandle, ProtestReason, type Reserved, type SettleOutcome, memoryJournal } from '../src/parts.js'
 import {
-    DISPUTE_EXCERPT_CAP,
     type ReceiptCheckDeps,
     SettleSlot,
     type TurnCheck,
@@ -100,7 +99,6 @@ function check(
         handle,
         receipt: f.receipt,
         computedHash: computed,
-        plaintext: f.plaintext,
         settleGroup: o.group ?? null,
         hop: null,
         slot: o.slot,
@@ -448,14 +446,12 @@ describe('checkTurnReceipt', () => {
         }
     })
 
-    it('protests a body that doesn’t match its hash with a capped excerpt', async () => {
-        const big = new Uint8Array(DISPUTE_EXCERPT_CAP + 50).fill(97)
-        const f = await fixture({}, big)
+    it('protests a body that doesn’t match its hash with the receipt alone', async () => {
+        const f = await fixture()
         const h = handleOf({ txid: 'P' })
         await (await check(depsOf().deps, f, h, { matching: false })).submit!()
-        const [receipt, excerpt, reason, signal] = h.protests[0]!
+        const [receipt, reason, signal] = h.protests[0]!
         expect(receipt).toBe(f.receipt)
-        expect(excerpt).toEqual(big.slice(0, DISPUTE_EXCERPT_CAP))
         expect(reason).toBe(ProtestReason.bodyHash)
         // Bounded like the ack, so a wedged algod can't hold it.
         expect(signal).toBeInstanceOf(AbortSignal)

@@ -185,7 +185,7 @@ export interface StreamReceipt {
     receipt: UsageReceipt
     /** sha256 over the opened content frames in order: what receipt.body_hash must equal. */
     bodyHash: Uint8Array
-    /** The opened content frames, for a dispute excerpt. Held in memory only. */
+    /** The opened content frames, in order. Held in memory only. */
     contentFrames: readonly Uint8Array[]
     /** The opened `zs-settle-group` value, or null when the node sent none or it didn't open. */
     settleGroup: string | null

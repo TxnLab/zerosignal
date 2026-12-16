@@ -30,9 +30,12 @@ const (
 
 // TicketRecord is what the reconciler needs to finish a ticket after a
 // restart. Every field is public on chain; no prompt or response content
-// belongs here. That rules out a body_hash protest, which needs a content
-// excerpt: a restart between the violation and the protest loses it, and
-// the ticket falls back to the deadline path.
+// belongs here. A body_hash protest is not resumed from it, because the row
+// keeps the receipt's settle values (Signed) but not the node's signature
+// over them, which the contract verifies on a protest. A restart between the
+// violation and the protest therefore loses the protest: the ticket goes the
+// deadline path, and the reconciler still freezes an operator claim above
+// Signed rather than lapse it.
 type TicketRecord struct {
 	TicketID string
 	OpenTxID string

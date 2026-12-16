@@ -44,8 +44,6 @@ import { algorandDeploymentId } from '@txnlab/zerosignal/proto/ticket'
 import { ENCRYPTED_CONTENT_TYPE, RESPONSE_KEY_HEADER, ResponseOpener } from '@txnlab/zerosignal/proto/wire'
 
 const MAX_OUTPUT_TOKENS = 512
-// The contract's default cap on a protest's excerpt; a longer one reverts.
-const DISPUTE_EXCERPT_BYTES = 1800
 
 const { values, positionals } = parseArgs({
     options: {
@@ -221,12 +219,10 @@ try {
     // receipt's signature and amount itself, so a protest over either
     // reverts. Such a receipt is not acked; the ticket refunds or lapses.
     if (err.violation !== 'body_hash') throw stranded(`the receipt failed its ${err.violation} check and was not acked`)
-    // The evidence is what was delivered, the frames the hash covers in
-    // order, cut to what the contract accepts. A protest freezes the ticket
-    // for arbitration.
-    const delivered = Buffer.concat(receipt.contentFrames)
-    const excerpt = new Uint8Array(delivered.subarray(0, DISPUTE_EXCERPT_BYTES))
-    const protest = await handle.protest(receipt.receipt, excerpt, ProtestReason.bodyHash)
+    // The evidence is the node's signed receipt; the protest carries no reply
+    // content, since the chain is public. It freezes the ticket for
+    // arbitration.
+    const protest = await handle.protest(receipt.receipt, ProtestReason.bodyHash)
     throw new Error(`the receipt's body hash doesn't match the answer; protested in ${protest.txId}`)
 }
 // A settle group that doesn't decode goes as none, so the payer settles on

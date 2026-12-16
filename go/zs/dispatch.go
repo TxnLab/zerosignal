@@ -3902,7 +3902,7 @@ func (s *Client) verifyNonStreamReceipt(ctx context.Context, headerVal, settleGr
 	}
 	settleGroup := checkSettleGroupHeader(s, settleGroupHeaderVal, op, tkt, hop)
 	// Only the violation is known before the reply: the submit runs after it.
-	submit, check := s.checkReceipt(ctx, endpoint, model, tkt, op, handle, &receipt, wire.BodyHashOfBody(plaintext), plaintext, settleGroup, hop)
+	submit, check := s.checkReceipt(ctx, endpoint, model, tkt, op, handle, &receipt, wire.BodyHashOfBody(plaintext), settleGroup, hop)
 	return &receipt, submit, check.violation
 }
 
@@ -4200,10 +4200,10 @@ func checkSettleGroupHeader(s *Client, headerVal string, op Operator, tkt *ticke
 //     finalizes. A claim that takes more than the receipt is acked
 //     anyway, which freezes the ticket, and its node is barred; one that
 //     contradicts the receipt but takes no more is not acked.
-//   - ReceiptViolationBodyHash → OpenHandle.Protest(receipt, excerpt).
-//     The excerpt in v1 is the reconstructed plaintext (truncated to
-//     the contract's maxDisputeExcerptBytes) — enough for the off-chain
-//     arbiter to inspect. A refused protest over an operator claim that
+//   - ReceiptViolationBodyHash → OpenHandle.Protest(receipt). The
+//     protest carries the node's signed receipt and no reply content:
+//     the chain is public, and no excerpt could prove the mismatch
+//     anyway, since only the whole reply hashes to body_hash. A refused protest over an operator claim that
 //     takes more than the receipt falls back to the receipt's settle,
 //     which freezes the ticket too.
 //   - ReceiptViolationSig / ReceiptViolationAmount → log only; the
@@ -4226,11 +4226,10 @@ func (s *Client) runReceiptChecks(
 	handle settlementHandle,
 	receipt *ticket.UsageReceipt,
 	computed [32]byte,
-	plaintext []byte,
 	settleGroup string,
 	hop *RelayHop,
 ) receiptCheck {
-	submit, check := s.checkReceipt(ctx, endpoint, model, ticket, op, handle, receipt, computed, plaintext, settleGroup, hop)
+	submit, check := s.checkReceipt(ctx, endpoint, model, ticket, op, handle, receipt, computed, settleGroup, hop)
 	if submit != nil {
 		_, _ = submit()
 	}
@@ -4296,7 +4295,6 @@ func (s *Client) checkReceipt(
 	handle settlementHandle,
 	receipt *ticket.UsageReceipt,
 	computed [32]byte,
-	plaintext []byte,
 	settleGroup string,
 	hop *RelayHop,
 ) (settleSubmit, *receiptCheck) {
@@ -4546,9 +4544,8 @@ func (s *Client) checkReceipt(
 	if handle == nil || re.Violation != ReceiptViolationBodyHash {
 		return nil, check
 	}
-	excerpt := truncateDisputeExcerpt(plaintext, disputeExcerptCap)
 	return withSettleCtx(func(settleCtx context.Context) (Settlement, error) {
-		txid, fee, perr := handle.Protest(settleCtx, receipt, excerpt, protestReasonForViolation(re.Violation))
+		txid, fee, perr := handle.Protest(settleCtx, receipt, protestReasonForViolation(re.Violation))
 		if perr != nil {
 			// txid and fee name a Solana protest that landed and failed, which
 			// paid its fee; each return below reports it, as the ack path
@@ -4666,14 +4663,6 @@ func protestReasonForViolation(v ReceiptViolation) escrow.ProtestReasonCode {
 	}
 }
 
-// disputeExcerptCap mirrors the contract's maxDisputeExcerptBytes
-// default (1800 bytes). The contract enforces the ceiling on-chain; the
-// proxy pre-truncates so the submission never reverts on size alone.
-// If the operator bumps the ceiling via setMaxDisputeExcerptBytes,
-// the proxy side can follow by bumping this constant — submitting
-// below the contract's current cap is always safe.
-const disputeExcerptCap = 1800
-
 // settleSubmitTimeout bounds the detached escrow-finalization submit
 // (AckSettle / Protest) that checkReceipt builds, whether it runs inline
 // (streaming) or in the background (non-streaming). These calls are deliberately
@@ -4685,10 +4674,6 @@ const disputeExcerptCap = 1800
 // escrow.SubmitPresignedSettleGroup), so a short bound is ample.
 const settleSubmitTimeout = 15 * time.Second
 
-// truncateDisputeExcerpt returns at most n bytes of body, taking the
-// head. Head-truncation is fine for the dispute arbiter's purposes —
-// the receipt's body_hash already commits to the full plaintext, so
-// the excerpt is a partial demonstration not a hash pre-image.
 // truncateForLog bounds an untrusted upstream string before it reaches a log
 // line or a client-visible message. Operator-controlled headers are unbounded in
 // practice (net/http allows ~10MB of response headers by default), so echoing one
@@ -4700,33 +4685,6 @@ func truncateForLog(s string, n int) string {
 		s = s[:n] + "…"
 	}
 	return strings.ToValidUTF8(s, "\uFFFD")
-}
-
-func truncateDisputeExcerpt(body []byte, n int) []byte {
-	if len(body) <= n {
-		out := make([]byte, len(body))
-		copy(out, body)
-		return out
-	}
-	out := make([]byte, n)
-	copy(out, body[:n])
-	return out
-}
-
-// flattenFrames concatenates stream plaintext frames in index order
-// to produce the same byte sequence the node hashed for
-// receipt.BodyHash. Only used for the dispute-excerpt path; the
-// hash comparison itself goes through wire.BodyHashFromFrames.
-func flattenFrames(frames [][]byte) []byte {
-	total := 0
-	for _, f := range frames {
-		total += len(f)
-	}
-	out := make([]byte, 0, total)
-	for _, f := range frames {
-		out = append(out, f...)
-	}
-	return out
 }
 
 // buildFrameFactory handles the streaming path. It does the same
@@ -4973,11 +4931,6 @@ func (s *Client) buildFrameFactory(
 					return outFrame{}, nil
 				}
 				receiptSeen = true
-				// Reconstructed plaintext for the dispute-excerpt path.
-				// We pass the flat concat of content frames — matches the
-				// body_hash the receipt claimed, so truncating it head-
-				// wise preserves an arbiter-meaningful excerpt.
-				flat := flattenFrames(contentFrames)
 				check := s.runReceiptChecks(
 					ctx,
 					endpoint,
@@ -4987,7 +4940,6 @@ func (s *Client) buildFrameFactory(
 					handle,
 					&receipt,
 					wire.BodyHashFromFrames(contentFrames),
-					flat,
 					settleGroup,
 					hop,
 				)

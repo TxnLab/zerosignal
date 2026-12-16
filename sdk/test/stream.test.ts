@@ -27,7 +27,7 @@ import { withHeaderBackstop } from '../src/header-backstop.js'
 import { IdleWatchdog, StreamIdleTimeoutError } from '../src/idle.js'
 import type { Fetch } from '../src/ports.js'
 import { ProtestReason, type Reserved } from '../src/parts.js'
-import { DISPUTE_EXCERPT_CAP, SettleSlot } from '../src/receipt-check.js'
+import { SettleSlot } from '../src/receipt-check.js'
 import { DRAIN_TAIL_TIMEOUT_MS } from '../src/response.js'
 import type { RelayHop } from '../src/routing/relay.js'
 import { RelayReputationStore } from '../src/routing/reputation.js'
@@ -1309,17 +1309,15 @@ describe('frameFactory', () => {
         expect(s.handle.acks[0]![1]).toBe(want)
     })
 
-    it('protests a hash mismatch inline with the frames as the excerpt, and releases the spend', async () => {
-        // The excerpt spans both frames and stops at the cap.
-        const big = 'x'.repeat(DISPUTE_EXCERPT_CAP - 3)
-        const s = await setup({ frames: [big, 'tail'], matching: false })
+    it('protests a hash mismatch inline, and releases the spend', async () => {
+        const s = await setup({ frames: ['head', 'tail'], matching: false })
         const released: string[] = []
         s.deps.spendGuard = { admit() {}, reserve() {}, settle() {}, release: (id) => released.push(id) } satisfies SpendGuard
         const fn = await transform(s)
         for (const pt of s.frames) await fn(zs(s, pt))
         const out = await fn(receiptFrame(s))
-        const [, excerpt, reason] = s.handle.protests[0]!
-        expect(dec.decode(excerpt)).toBe(`${big}tai`)
+        const [receipt, reason] = s.handle.protests[0]!
+        expect(receipt).toEqual(s.f.receipt)
         expect(reason).toBe(ProtestReason.bodyHash)
         expect(released).toEqual([TICKET_ID])
         expect(out.usage!.check).toMatchObject({ violation: 'body_hash', settled: { kind: 'protest', txId: 'ACK' } })

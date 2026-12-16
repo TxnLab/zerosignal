@@ -87,8 +87,11 @@ export interface ProtestCall {
     receiptDigest: Uint8Array
     /** 64 bytes. */
     receiptSig: Uint8Array
-    /** The contract caps its length; the caller truncates. */
-    disputeExcerpt: Uint8Array
+    // No dispute_excerpt: EscrowChain.protest always sends it empty. The chain
+    // is public, so reply bytes there would be published for good, and no
+    // excerpt proves a body_hash mismatch, since only the whole reply hashes
+    // to it; the node's signed receipt is the evidence. Having no field for it
+    // means no caller can send content. As Go's escrow.ProtestArgs.
     reason: ProtestReasonCode
     operatorId: bigint
     nodeId: bigint
@@ -615,7 +618,7 @@ export class Wallet implements WalletOpener {
                     return { claim, err }
                 }
             },
-            async protest(receipt, excerpt, reason, signal) {
+            async protest(receipt, reason, signal) {
                 let call: ProtestCall
                 try {
                     call = {
@@ -623,7 +626,6 @@ export class Wallet implements WalletOpener {
                         amountCharged: BigInt(receipt.amount_charged),
                         receiptDigest: receiptSigDigest(receipt),
                         receiptSig: decodeReceiptSig(receipt.sig ?? ''),
-                        disputeExcerpt: excerpt,
                         reason,
                         payer,
                     }

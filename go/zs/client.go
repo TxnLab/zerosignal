@@ -456,8 +456,9 @@ type settlementHandle interface {
 	// falls back to the standalone path (payer pays ~5,000 µALGO outer fee).
 	AckSettle(ctx context.Context, receipt *ticket.UsageReceipt, settleGroup string) (AckResult, error)
 	// Protest freezes the ticket. The payer signs and pays for it, so the fee
-	// is the payer's.
-	Protest(ctx context.Context, receipt *ticket.UsageReceipt, excerpt []byte, reason escrow.ProtestReasonCode) (txid string, feeMicroalgos uint64, err error)
+	// is the payer's. It takes no reply content: the protest goes on a public
+	// chain.
+	Protest(ctx context.Context, receipt *ticket.UsageReceipt, reason escrow.ProtestReasonCode) (txid string, feeMicroalgos uint64, err error)
 }
 
 // WalletOpener is the escrow side of the payer: *Wallet, or a fake that

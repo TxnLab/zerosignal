@@ -1895,17 +1895,18 @@ const (
 	ProtestReasonReceiptMissing ProtestReasonCode = 5 // reserved — operator returned 2xx without a receipt
 )
 
-// ProtestArgs matches protest(bytes, uint64, bytes, bytes, bytes, uint64).
-// DisputeExcerpt is opaque bytes the arbiter inspects off-chain; the
-// contract only caps its length (see maxDisputeExcerptBytes). ReasonCode
-// must be non-zero; see ProtestReasonCode.
+// ProtestArgs matches protest(bytes, uint64, bytes, bytes, bytes, uint64)
+// minus dispute_excerpt, which ComposeProtest always sends empty. The chain
+// is public, so reply bytes there would be published for good, and no
+// excerpt proves a body_hash mismatch; having no field for it means no
+// caller can send content. ReasonCode must be non-zero; see
+// ProtestReasonCode.
 type ProtestArgs struct {
-	TicketIDRaw    []byte
-	AmountCharged  uint64
-	ReceiptDigest  [32]byte
-	ReceiptSig     []byte
-	DisputeExcerpt []byte
-	ReasonCode     ProtestReasonCode
+	TicketIDRaw   []byte
+	AmountCharged uint64
+	ReceiptDigest [32]byte
+	ReceiptSig    []byte
+	ReasonCode    ProtestReasonCode
 	// OperatorID is the ticket's snapshotted operator id. Required so
 	// the compose helper can include the operator box reference — the
 	// contract writes the ticketsProtested metric there on freeze.
@@ -2066,9 +2067,9 @@ func (c *Client) ComposeSettleStandalone(ctx context.Context, args SettleArgs, s
 // ComposeProtest submits a protest(ticket_id, amount_charged,
 // receipt_digest, receipt_sig, dispute_excerpt, reason_code) call.
 // Callable only by the payer, only while the ticket status is OPEN or
-// PENDING_SETTLE. The contract caps dispute_excerpt's length via
-// maxDisputeExcerptBytes; the proxy pre-truncates its evidence bundle
-// to fit. ReasonCode must be non-zero — the contract enforces this so
+// PENDING_SETTLE. dispute_excerpt always goes out empty (ProtestArgs says
+// why). ReasonCode must be
+// non-zero — the contract enforces this so
 // every protest carries a deliberate, indexable reason for off-chain
 // arbiters and analytics.
 func (c *Client) ComposeProtest(ctx context.Context, args ProtestArgs, payerSigner transaction.TransactionSigner, payerAddr string) (CallResult, error) {
@@ -2087,7 +2088,7 @@ func (c *Client) ComposeProtest(ctx context.Context, args ProtestArgs, payerSign
 			args.AmountCharged,
 			args.ReceiptDigest[:],
 			args.ReceiptSig,
-			args.DisputeExcerpt,
+			[]byte{},
 			uint64(args.ReasonCode),
 		},
 		[]types.AppBoxReference{

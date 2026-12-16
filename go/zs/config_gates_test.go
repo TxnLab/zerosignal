@@ -513,12 +513,13 @@ func TestOpenHandle_NoSettleGroupIsNotARejectedGroup(t *testing.T) {
 	}
 }
 
-// The protest reaches the chain naming the ticket's node, and reports the fee
-// the payer paid for it.
+// The protest reaches the chain naming the ticket's node, carries the signed
+// receipt and no reply content, and reports the fee the payer paid for it.
 func TestOpenHandle_ProtestSubmitsAndReportsItsFee(t *testing.T) {
 	h, submitted := walletHandle(t)
-	r := &ticket.UsageReceipt{AmountCharged: 11, Sig: base64.StdEncoding.EncodeToString(make([]byte, 64))}
-	_, fee, err := h.Protest(context.Background(), r, []byte("evidence"), escrow.ProtestReasonBodyHash)
+	sig := bytes.Repeat([]byte{0xa5}, 64)
+	r := &ticket.UsageReceipt{AmountCharged: 11, Sig: base64.StdEncoding.EncodeToString(sig)}
+	_, fee, err := h.Protest(context.Background(), r, escrow.ProtestReasonBodyHash)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -531,6 +532,28 @@ func TestOpenHandle_ProtestSubmitsAndReportsItsFee(t *testing.T) {
 	}
 	if !refsNode3_4(calls[0]) {
 		t.Errorf("protest box refs %v, want operator 3 and node 3:4", calls[0].BoxReferences)
+	}
+	args := calls[0].ApplicationArgs
+	if len(args) < 6 {
+		t.Fatalf("%d protest args, want at least 6", len(args))
+	}
+	// ABI bytes: a two-byte length, then the value.
+	abiBytes := func(b []byte) []byte { return append(binary.BigEndian.AppendUint16(nil, uint16(len(b))), b...) }
+	digest := ticket.ReceiptSigDigest(r)
+	for _, want := range []struct {
+		name  string
+		index int
+		value []byte
+	}{
+		{"amount_charged", 2, binary.BigEndian.AppendUint64(nil, 11)},
+		{"receipt_digest", 3, abiBytes(digest[:])},
+		{"receipt_sig", 4, abiBytes(sig)},
+		// The chain is public, so any reply bytes here are published.
+		{"dispute_excerpt", 5, abiBytes(nil)},
+	} {
+		if got := args[want.index]; !bytes.Equal(got, want.value) {
+			t.Errorf("protest %s %x, want %x", want.name, got, want.value)
+		}
 	}
 }
 
