@@ -181,10 +181,10 @@ func sealedOn(doc, osImage string) map[string]string {
 	return m
 }
 
-// safeImage stands for an image the scan cleared. OSImagesWithoutSSHDaemon is
-// empty while no trusted image has been scanned, and the gate under test
-// reads only the list its policy names, never the trusted one, so a
-// synthetic digest exercises it as a scanned image would.
+// safeImage stands for an image the scan cleared. The gate under test reads
+// only the list its policy names, never the trusted one, so a synthetic digest
+// exercises it as a scanned image would, and the tests don't move when
+// OSImagesWithoutSSHDaemon does.
 func safeImage() string { return strings.Repeat("5a", 32) }
 
 // scannedImages is the safe-image list for a policy that concedes on safeImage.
@@ -1639,8 +1639,8 @@ func TestOSImagesWithoutSSHDaemon_IsASubsetOfTrusted(t *testing.T) {
 // record has to exist (see OSImagesWithoutSSHDaemon's godoc).
 func TestOSImagesWithoutSSHDaemon_IsTheScannedSet(t *testing.T) {
 	// dstack-0.5.9 and 0.5.12 were scanned, and left this list with the
-	// boot chain: no trusted image has been scanned since.
-	want := []string{}
+	// boot chain. dstack-0.6.5 was scanned on 2026-12-16.
+	want := []string{"4771a29e03e93f0e2d5e37174cd8bb1112942c9689deb36b16c5df9e183d8623"}
 	if got := OSImagesWithoutSSHDaemon(); !slices.Equal(got, want) {
 		t.Fatalf("OSImagesWithoutSSHDaemon() = %v, want %v\nAn image joins this list only "+
 			"after its filesystem has been enumerated by the procedure in its godoc; record the "+

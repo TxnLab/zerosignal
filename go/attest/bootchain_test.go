@@ -7,13 +7,16 @@ package attest
 
 import (
 	"bytes"
+	"crypto/sha512"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf16"
 )
 
 const (
@@ -168,5 +171,72 @@ func TestTrustedDstackBootChains(t *testing.T) {
 	chains[i].RTMR0[0] = "mutated"
 	if TrustedDstackBootChains()[i].RTMR0[0] == "mutated" {
 		t.Error("TrustedDstackBootChains shares its RTMR0 backing array across calls")
+	}
+}
+
+// cmdline065 is metadata.json's cmdline in dstack-0.6.5.tar.gz
+// (mkosi-os-v0.6.5), the image whose SSH scan is recorded in
+// OSImagesWithoutSSHDaemon's godoc.
+const cmdline065 = "console=ttyS0 init=/init panic=1 net.ifnames=0 biosdevname=0 mce=off " +
+	"oops=panic pci=noearly random.trust_cpu=y random.trust_bootloader=n tsc=reliable " +
+	"no-kvmclock systemd.gpt_auto=0 systemd.import_credentials=no " +
+	"dstack.rootfs_hash=c9092cf746155a85fa6e90737b55641684f3af7fc9d96026790ce3fab627f070 " +
+	"dstack.rootfs_size=605732864"
+
+// TestBootChain065_PinsTheScannedCmdline backs the 0.6.5 scan's cmdline
+// premise with the measurement rather than the release's word. The scan
+// leaves one authorized_keys writer live unless systemd.import_credentials=no
+// is on the command line, and the boot-chain row's RTMR2 was read from a
+// production quote, not computed from the release. So: the row's RTMR2 must be
+// the replay of this cmdline (as OVMF measures it, UTF-16LE with
+// " initrd=initrd" and a terminating NUL) followed by the capture's initrd
+// event, and that cmdline must carry the switch.
+func TestBootChain065_PinsTheScannedCmdline(t *testing.T) {
+	rawLog, _ := load065(t)
+	var events []struct {
+		IMR    int    `json:"imr"`
+		Digest string `json:"digest"`
+	}
+	if err := json.Unmarshal([]byte(rawLog), &events); err != nil {
+		t.Fatalf("parse the 0.6.5 event log: %v", err)
+	}
+	var rtmr2 []string
+	for _, e := range events {
+		if e.IMR == 2 {
+			rtmr2 = append(rtmr2, e.Digest)
+		}
+	}
+	if len(rtmr2) != 2 {
+		t.Fatalf("RTMR2 events = %d, want the cmdline and the initrd", len(rtmr2))
+	}
+	measure := func(cmdline string) []byte {
+		u := utf16.Encode([]rune(cmdline + " initrd=initrd\x00"))
+		b := make([]byte, 0, 2*len(u))
+		for _, c := range u {
+			b = append(b, byte(c), byte(c>>8))
+		}
+		d := sha512.Sum384(b)
+		return d[:]
+	}
+	replay := func(digests ...[]byte) string {
+		acc := make([]byte, sha512.Size384)
+		for _, d := range digests {
+			s := sha512.Sum384(append(acc, d...))
+			acc = s[:]
+		}
+		return hex.EncodeToString(acc)
+	}
+	initrd, err := hex.DecodeString(rtmr2[1])
+	if err != nil {
+		t.Fatalf("decode the initrd digest: %v", err)
+	}
+	row := rowOf(t, TrustedDstackBootChains(), bootTestImage065)
+	if got := replay(measure(cmdline065), initrd); got != row.RTMR2 {
+		t.Fatalf("RTMR2 from the published cmdline = %s, want the row's %s", got, row.RTMR2)
+	}
+	// The replay above pins the whole literal, so this only has to hold the
+	// literal to the premise the scan relies on.
+	if !slices.Contains(strings.Fields(cmdline065), "systemd.import_credentials=no") {
+		t.Error("the pinned cmdline does not carry systemd.import_credentials=no")
 	}
 }
