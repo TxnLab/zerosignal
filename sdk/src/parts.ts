@@ -244,8 +244,11 @@ export interface OpenHandle {
      * survives a standalone fallback that also failed.
      */
     ackSettle(receipt: UsageReceipt, settleGroup: string | null, signal?: AbortSignal): Promise<AckSettleResult>
-    /** Freezes the ticket. The payer signs and pays for it. */
-    protest(receipt: UsageReceipt, excerpt: Uint8Array, reason: ProtestReasonCode, signal?: AbortSignal): Promise<EscrowCall>
+    /**
+     * Freezes the ticket. The payer signs and pays for it. It takes no reply
+     * content: the protest goes on a public chain.
+     */
+    protest(receipt: UsageReceipt, reason: ProtestReasonCode, signal?: AbortSignal): Promise<EscrowCall>
     /**
      * The protest's fallback, Go's freezeOverclaim: reads the operator's claim
      * on the box and, only when it takes more than the receipt charges, sends

@@ -497,6 +497,11 @@ func (s *Server) handleOperators(w http.ResponseWriter, r *http.Request) {
 		// empty catalog) are different answers, and omitempty would collapse
 		// both into an absent key.
 		AttestedModelIDs []string `json:"attested_model_ids"`
+		// The level X-Zs-Require-TEE: enclave routes on
+		// (zs.TEEStatus.EnclaveOnly), and the two inputs beside Attested that
+		// it reads.
+		EnclaveOnly        bool `json:"enclave_only"`
+		PlaintextInEnclave bool `json:"plaintext_in_enclave,omitempty"`
 		// What SPEC § 3c asks of a host before it shows a model's
 		// upstream_attested retention, which a node can advertise unchecked.
 		UpstreamAppraised bool     `json:"upstream_appraised,omitempty"`
@@ -635,8 +640,9 @@ func (s *Server) handleOperators(w http.ResponseWriter, r *http.Request) {
 		var tee *teeEntry
 		if op.TEE != nil {
 			tee = &teeEntry{Mode: op.TEE.Mode, Verified: op.TEE.Verified,
-				Attested: op.TEE.Attested(), AttestedModelIDs: op.TEE.AttestedModelIDs,
-				UpstreamAppraised: op.TEE.UpstreamAppraised, UpstreamCarveOuts: op.TEE.UpstreamCarveOuts}
+				Attested: op.TEE.Attested(), EnclaveOnly: op.TEE.EnclaveOnly(), AttestedModelIDs: op.TEE.AttestedModelIDs,
+				UpstreamAppraised: op.TEE.UpstreamAppraised, UpstreamCarveOuts: op.TEE.UpstreamCarveOuts,
+				PlaintextInEnclave: op.TEE.PlaintextInEnclave}
 		}
 		m := op.Metrics
 		out.Operators = append(out.Operators, operatorEntry{

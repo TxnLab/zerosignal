@@ -59,7 +59,7 @@ func routingPick(t *testing.T, srv *Client, prefs selection.RoutingPreferences) 
 		context.Background(), endpointChatCompletions, routingModel,
 		[]byte(`{"model":"`+routingModel+`"}`),
 		SizingRequest{Model: routingModel, InputTokens: 100, MaxOutputTokens: 100},
-		false, selection.ImageToolBudgets{}, prefs,
+		teeNone, selection.ImageToolBudgets{}, prefs,
 	)
 	if err != nil {
 		t.Fatalf("pickCandidates: %v", err)
@@ -171,7 +171,7 @@ func TestPickCandidates_Routing_RequireToolsFilterAndBlock(t *testing.T) {
 		context.Background(), endpointChatCompletions, routingModel,
 		[]byte(`{"model":"`+routingModel+`","tools":[{"type":"zs_web_search"}]}`),
 		SizingRequest{Model: routingModel, InputTokens: 100, MaxOutputTokens: 100},
-		false, selection.ImageToolBudgets{},
+		teeNone, selection.ImageToolBudgets{},
 		selection.RoutingPreferences{RequireTools: true},
 	)
 	if err != nil {
@@ -190,7 +190,7 @@ func TestPickCandidates_Routing_RequireToolsFilterAndBlock(t *testing.T) {
 		context.Background(), endpointChatCompletions, routingModel,
 		[]byte(`{"model":"`+routingModel+`","tools":[{"type":"zs_web_search"}]}`),
 		SizingRequest{Model: routingModel, InputTokens: 100, MaxOutputTokens: 100},
-		false, selection.ImageToolBudgets{},
+		teeNone, selection.ImageToolBudgets{},
 		selection.RoutingPreferences{RequireTools: true},
 	)
 	if err != nil {
@@ -217,7 +217,7 @@ func TestPickCandidates_Routing_ResponseIDPinConflict(t *testing.T) {
 	// Caller allows ONLY operator 9 — which is not the continuation target (7).
 	conflict := selection.RoutingPreferences{Only: []selection.OperatorRef{allRef(9)}}
 	pick, err := srv.pickCandidates(context.Background(), endpointResponses, model, body, sizing,
-		false, selection.ImageToolBudgets{}, conflict)
+		teeNone, selection.ImageToolBudgets{}, conflict)
 	if err != nil {
 		t.Fatalf("pickCandidates: %v", err)
 	}
@@ -234,7 +234,7 @@ func TestPickCandidates_Routing_ResponseIDPinConflict(t *testing.T) {
 	// Control: a compatible pin (only the continuation operator) resolves cleanly.
 	ok := selection.RoutingPreferences{Only: []selection.OperatorRef{allRef(7)}}
 	pick, err = srv.pickCandidates(context.Background(), endpointResponses, model, body, sizing,
-		false, selection.ImageToolBudgets{}, ok)
+		teeNone, selection.ImageToolBudgets{}, ok)
 	if err != nil {
 		t.Fatalf("pickCandidates (control): %v", err)
 	}

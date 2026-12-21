@@ -126,17 +126,24 @@ export interface TEEStatus {
     attestedModelIds?: string[] | undefined
     /**
      * The policy rules the node's appraisal of its named upstream downgraded
-     * rather than enforced, as the verdict reports them. For display; routing
-     * never reads it, and an absent list proves nothing (Verdict.upstreamCarveOuts).
+     * rather than enforced, as the verdict reports them. Reported for display,
+     * never routed on: the block carrying it is unsigned, so an absent list
+     * proves nothing (isTeeEnclaveOnly says why).
      */
     upstreamCarveOuts?: string[] | undefined
     /**
      * Verdict.upstreamAppraised: step 7 admitted the named upstream on the
-     * attested branch. Routing never reads it. A host shows the
-     * upstream_attested tier only when this is set, upstreamCarveOuts is empty
-     * and isTeeAttested holds (SPEC § 3c).
+     * attested branch. Reported for display, never routed on
+     * (isTeeEnclaveOnly says why). A host shows the upstream_attested tier
+     * only when this is set, upstreamCarveOuts is empty and isTeeAttested
+     * holds (SPEC § 3c).
      */
     upstreamAppraised?: true | undefined
+    /**
+     * Verdict.plaintextInEnclave: the quote binds a posture saying plaintext
+     * terminates in this enclave. Read by isTeeEnclaveOnly.
+     */
+    plaintextInEnclave?: true | undefined
     /** What the verifier saw, for display; Go logs it instead. Routing reads the two checks above, never this. */
     detail?: VerdictDetail | undefined
 }
@@ -231,6 +238,43 @@ export function refOf(o: Pick<Operator, 'id' | 'nodeId'>): NodeRef {
 export function isTeeAttested(o: Pick<Operator, 'tee'>): boolean {
     const t = o.tee
     return t?.verified === true && t.osImageChecked === true && t.composeReleaseChecked === true
+}
+
+/**
+ * isTeeEnclaveOnly is the stricter routing level: isTeeAttested, and the
+ * quote binds a posture saying the inference route ends in the node's own
+ * CVM, so no upstream receives the prompt to answer it. Mirrors Go's
+ * TEEStatus.EnclaveOnly, pinned by operator_vectors.json.
+ *
+ * isTeeAttested alone admits a node whose bound posture forwards plaintext to
+ * an upstream that only promises zero retention: still a meaningful level,
+ * but that upstream is a party outside any enclave.
+ *
+ * The level describes the inference route only. An in_enclave node may still
+ * serve the caller-initiated egress tools (zs_web_search, zs_web_read,
+ * zs_image_search, a remote mcp entry, a provider web_search), and a request
+ * that lists one sends what that tool sends; routing does not strip them
+ * (SPEC § 3c, § 3e).
+ *
+ * The enclave is the node's CVM, whose CPU TEE evidence the payer checked.
+ * GPU confidential-computing mode is not part of this level: a dstack-tdx
+ * bundle carries no gpu_eat, and no reference verifier checks one.
+ *
+ * A node that forwards to an upstream it appraised (upstreamAppraised) does
+ * not qualify, for two reasons. Under aci/1 and tinfoil/v3 the node appraises
+ * only the upstream's front enclave; the model enclave behind it is the
+ * upstream's own appraisal, under its own policy (SPEC § 3c). Only
+ * tinfoil-gateway/v1 has the node check the model enclave itself, and the
+ * protocol is named only in the unsigned upstream_attestation block, so the
+ * payer cannot tell the two apart. And the carve-out list rides the same
+ * unsigned block, while the bound upstream_attested bit does not say the
+ * appraisal conceded nothing, so a relay that stripped carve_outs would lift
+ * a conceding node. A posture version that binds the upstream protocol and
+ * whether the appraisal conceded anything is what would let this level admit
+ * tinfoil-gateway/v1 routes.
+ */
+export function isTeeEnclaveOnly(o: Pick<Operator, 'tee'>): boolean {
+    return isTeeAttested(o) && o.tee?.plaintextInEnclave === true
 }
 
 export function servesImageGen(c: ModelCapacity): boolean {

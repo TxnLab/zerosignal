@@ -26,11 +26,14 @@ import type { RegistryProvider } from '../src/parts.js'
 import {
     type PickDeps,
     type PickRequest,
+    type TeeRequirement,
     pickCandidates,
     poolMaxOutput,
     relayHopForPool,
     relayPool,
     routableIgnoringSize,
+    stricterTee,
+    teeAdmits,
 } from '../src/pick.js'
 import type { LogAttrs, Logger } from '../src/ports.js'
 import { TargetBackoffStore } from '../src/routing/backoff.js'
@@ -149,7 +152,7 @@ function request(over: Partial<PickRequest> = {}): PickRequest {
         model: MODEL,
         body: `{"model":"${MODEL}"}`,
         sizing: sizing(),
-        requireTee: false,
+        requireTee: 'none',
         toolBudgets: { generationMaxN: 0, editMaxN: 0 },
         prefs: prefs(),
         ...over,
@@ -166,17 +169,24 @@ const attested = {
     osImageChecked: true,
     composeReleaseChecked: true,
 }
+// The enclave level's shapes. attested above stands for a node forwarding to
+// a named upstream on zero retention: attested, and not enclave-only.
+const inEnclave = { ...attested, plaintextInEnclave: true as const }
+const appraised = { ...attested, upstreamAppraised: true as const }
+const carvedOut = { ...appraised, upstreamCarveOuts: ['root_backdoor_env:DSTACK_ROOT_PUBLIC_KEY'] }
 
 describe('routableIgnoringSize', () => {
-    const cases: [string, Partial<Operator>, { allowStaging?: boolean; excluded?: boolean; requireTee?: boolean; prefs?: Partial<RoutingPreferences> }, boolean][] = [
+    const cases: [string, Partial<Operator>, { allowStaging?: boolean; excluded?: boolean; requireTee?: TeeRequirement; prefs?: Partial<RoutingPreferences> }, boolean][] = [
         ['plain serving operator is routable', {}, {}, true],
         ['staging node is held out by default', { staging: true }, {}, false],
         ['staging node counts once the payer opts in', { staging: true }, { allowStaging: true }, true],
         ['node proven to have handed a fraudulent settle group', {}, { excluded: true }, false],
         ['operator speaking a different wire generation', { protoVersion: '1.0' }, {}, false],
-        ['TEE required and the operator is not attested', {}, { requireTee: true }, false],
-        ['TEE required and the operator is attested', { tee: attested }, { requireTee: true }, true],
-        ['TEE required and the pass matched no published release', { tee: { ...attested, composeReleaseChecked: false } }, { requireTee: true }, false],
+        ['TEE required and the operator is not attested', {}, { requireTee: 'attested' }, false],
+        ['TEE required and the operator is attested', { tee: attested }, { requireTee: 'attested' }, true],
+        ['TEE required and the pass matched no published release', { tee: { ...attested, composeReleaseChecked: false } }, { requireTee: 'attested' }, false],
+        ['enclave required and the operator forwards outside an enclave', { tee: attested }, { requireTee: 'enclave' }, false],
+        ['enclave required and the operator is enclave-only', { tee: inEnclave }, { requireTee: 'enclave' }, true],
         ['signing account one microAlgo below the routing floor', { signerSpendableMicroAlgos: MIN_SIGNER_SPENDABLE_MICROALGOS - 1 }, {}, false],
         ['signing account exactly at the routing floor', { signerSpendableMicroAlgos: MIN_SIGNER_SPENDABLE_MICROALGOS }, {}, true],
         ["caller's provider.ignore excludes it", {}, { prefs: { ignore: [ref(7)] } }, false],
@@ -187,7 +197,7 @@ describe('routableIgnoringSize', () => {
         const nodeExclusions = new NodeExclusionStore()
         if (o.excluded) nodeExclusions.excludeNode({ op: 7, node: 1 })
         const d = deps([target], { allowStaging: o.allowStaging ?? false, nodeExclusions })
-        expect(routableIgnoringSize(d, target, o.requireTee ?? false, prefs(o.prefs))).toBe(want)
+        expect(routableIgnoringSize(d, target, o.requireTee ?? 'none', prefs(o.prefs))).toBe(want)
     })
 })
 
@@ -195,14 +205,22 @@ describe('poolMaxOutput', () => {
     it('reads the ceiling over the routable operators only', async () => {
         // A staging node with no ceiling would switch the clamp off for everyone.
         const ops = [op(1, {}, { maxOutputTokens: 4000 }), op(2, {}, { maxOutputTokens: 8000 }), op(3, { staging: true })]
-        expect(await poolMaxOutput(deps(ops), MODEL, false, prefs())).toBe(8000)
-        expect(await poolMaxOutput(deps(ops, { allowStaging: true }), MODEL, false, prefs())).toBe(0)
-        expect(await poolMaxOutput(deps(ops), MODEL, false, prefs({ ignore: [ref(2)] }))).toBe(4000)
+        expect(await poolMaxOutput(deps(ops), MODEL, 'none', prefs())).toBe(8000)
+        expect(await poolMaxOutput(deps(ops, { allowStaging: true }), MODEL, 'none', prefs())).toBe(0)
+        expect(await poolMaxOutput(deps(ops), MODEL, 'none', prefs({ ignore: [ref(2)] }))).toBe(4000)
+    })
+
+    // As Go's TestPoolMaxOutput_EnclaveLevelIgnoresAnAttestedForwarder: the
+    // forwarder's larger ceiling must not lift an enclave turn's clamp.
+    it('reads only the nodes the request’s TEE level can reach', async () => {
+        const ops = [op(1, { tee: inEnclave }, { maxOutputTokens: 4000 }), op(2, { tee: attested }, { maxOutputTokens: 8000 })]
+        expect(await poolMaxOutput(deps(ops), MODEL, 'enclave', prefs())).toBe(4000)
+        expect(await poolMaxOutput(deps(ops), MODEL, 'attested', prefs())).toBe(8000)
     })
 
     it('is 0 when the registry fails', async () => {
         const d = deps([], { registry: registryOf([], { operators: () => Promise.reject(new Error('down')) }) })
-        expect(await poolMaxOutput(d, MODEL, false, prefs())).toBe(0)
+        expect(await poolMaxOutput(d, MODEL, 'none', prefs())).toBe(0)
     })
 })
 
@@ -285,7 +303,7 @@ describe('pickCandidates', () => {
         expect(res.stagingBlocked).toBe(true)
         res = await pickCandidates(deps([op(1, { protoVersion: '1.0' })]), request())
         expect(res.versionBlocked).toBe(true)
-        res = await pickCandidates(deps([op(1)]), request({ requireTee: true }))
+        res = await pickCandidates(deps([op(1)]), request({ requireTee: 'attested' }))
         expect(res.teeBlocked).toBe(true)
         res = await pickCandidates(deps([op(1, { signerSpendableMicroAlgos: 0 })]), request())
         expect(res.signerUnderfundedBlocked).toBe(true)
@@ -433,19 +451,25 @@ describe('pickCandidates', () => {
         })
 
         it('yields to a wire-version, TEE or preference conflict, in that order', async () => {
-            let res = await pick(pinned(op(7, { protoVersion: '1.0' })), { requireTee: true, prefs: prefs({ only: [ref(9)] }) })
+            let res = await pick(pinned(op(7, { protoVersion: '1.0' })), { requireTee: 'attested', prefs: prefs({ only: [ref(9)] }) })
             expect([res.versionBlocked, res.teeBlocked, res.pinConflict]).toEqual([true, false, false])
 
-            res = await pick(pinned(op(7)), { requireTee: true, prefs: prefs({ only: [ref(9)] }) })
+            res = await pick(pinned(op(7)), { requireTee: 'attested', prefs: prefs({ only: [ref(9)] }) })
             expect([res.versionBlocked, res.teeBlocked, res.pinConflict]).toEqual([false, true, false])
             expect(res.operators).toEqual([])
 
-            res = await pick(pinned(op(7, { tee: attested })), { requireTee: true })
+            res = await pick(pinned(op(7, { tee: attested })), { requireTee: 'attested' })
             expect(ids(res.operators)).toEqual(['7/1'])
 
             // A pass on no published release is not attested, so it still overrides the pin.
-            res = await pick(pinned(op(7, { tee: { ...attested, composeReleaseChecked: false } })), { requireTee: true })
+            res = await pick(pinned(op(7, { tee: { ...attested, composeReleaseChecked: false } })), { requireTee: 'attested' })
             expect(res.teeBlocked).toBe(true)
+
+            // The enclave level overrides a pin on an attested forwarder, and keeps one on an enclave-only node.
+            res = await pick(pinned(op(7, { tee: attested })), { requireTee: 'enclave' })
+            expect(res.teeBlocked).toBe(true)
+            res = await pick(pinned(op(7, { tee: inEnclave })), { requireTee: 'enclave' })
+            expect(ids(res.operators)).toEqual(['7/1'])
 
             res = await pick(pinned(op(7, { signerSpendableMicroAlgos: 0 })), { prefs: prefs({ only: [ref(9)] }) })
             expect(res.pinConflict).toBe(true)
@@ -595,24 +619,40 @@ describe('pickCandidates', () => {
 
         it('says when a strict pin lost its attestation, though the pool has an attested node', async () => {
             const list = [op(1, { tee: attested }), op(7)]
-            let res = await pickCandidates(withPin({ affinityPolicy: 'strict' }, list), request({ body, requireTee: true }))
+            let res = await pickCandidates(withPin({ affinityPolicy: 'strict' }, list), request({ body, requireTee: 'attested' }))
             expect(res.teeBlocked).toBe(true)
             expect(res.teeBlockedReason).toBe(
                 'this tool-call continuation is pinned (strict affinity) to operator 7 node 1, which no longer has current TEE attestation; retry once it refreshes its evidence, or set the affinity policy to prefer so an attested node can continue it',
             )
-            res = await pickCandidates(withPin({ affinityPolicy: 'prefer' }, list), request({ body, requireTee: true }))
+            res = await pickCandidates(withPin({ affinityPolicy: 'prefer' }, list), request({ body, requireTee: 'attested' }))
             expect(res.teeBlockedReason).toBe('')
             expect(ids(res.operators)).toEqual(['1/1'])
+        })
+
+        // An attested forwarder is not stale evidence, so its reason must not
+        // tell the caller to wait for a refresh. A pin that lost its
+        // attestation is, and must.
+        it('says why a strict pin fails the enclave level', async () => {
+            const pinned = (tee?: Operator['tee']) =>
+                pickCandidates(withPin({ affinityPolicy: 'strict' }, [op(1, { tee: inEnclave }), op(7, { tee })]), request({ body, requireTee: 'enclave' }))
+            let res = await pinned(attested)
+            expect(res.teeBlocked).toBe(true)
+            expect(res.teeBlockedReason).toBe(
+                'this tool-call continuation is pinned (strict affinity) to operator 7 node 1, which is attested but forwards plaintext outside an enclave; set the affinity policy to prefer so an enclave-only node can continue it',
+            )
+            res = await pinned()
+            expect(res.teeBlocked).toBe(true)
+            expect(res.teeBlockedReason).toContain('which no longer has current TEE attestation')
         })
 
         // The pool's message stands when the pool has no attested node: under
         // prefer, and under strict when the pin is attested but dropped earlier.
         it('leaves a pin out of a pool-wide TEE block', async () => {
-            let res = await pickCandidates(withPin({ affinityPolicy: 'prefer' }, [op(1), op(7)]), request({ body, requireTee: true }))
+            let res = await pickCandidates(withPin({ affinityPolicy: 'prefer' }, [op(1), op(7)]), request({ body, requireTee: 'attested' }))
             expect(res.teeBlocked).toBe(true)
             expect(res.teeBlockedReason).toBe('')
             const oldWire = [op(1), op(7, { tee: attested, protoVersion: '1.0' })]
-            res = await pickCandidates(withPin({ affinityPolicy: 'strict' }, oldWire), request({ body, requireTee: true }))
+            res = await pickCandidates(withPin({ affinityPolicy: 'strict' }, oldWire), request({ body, requireTee: 'attested' }))
             expect(res.teeBlocked).toBe(true)
             expect(res.teeBlockedReason).toBe('')
         })
@@ -786,5 +826,45 @@ describe('relayHopForPool', () => {
         const target = op(1)
         const d = deps([target])
         expect(relayHopForPool(d, await relayPool(d), target)).toBeNull()
+    })
+})
+
+describe('the enclave level', () => {
+    it('admits by level', () => {
+        expect(teeAdmits('none', {})).toBe(true)
+        expect(teeAdmits('attested', { tee: attested })).toBe(true)
+        expect(teeAdmits('enclave', { tee: attested })).toBe(false)
+        expect(teeAdmits('enclave', { tee: inEnclave })).toBe(true)
+        // The upstream block is unsigned and may name only a front enclave.
+        expect(teeAdmits('enclave', { tee: appraised })).toBe(false)
+        expect(teeAdmits('enclave', { tee: carvedOut })).toBe(false)
+        expect(teeAdmits('enclave', { tee: { ...inEnclave, composeReleaseChecked: false } })).toBe(false)
+        expect(teeAdmits('enclave', {})).toBe(false)
+    })
+
+    it('takes the stricter of two levels', () => {
+        const levels: TeeRequirement[] = ['none', 'attested', 'enclave']
+        for (const [i, a] of levels.entries()) {
+            for (const [j, b] of levels.entries()) expect(stricterTee(a, b)).toBe(levels[Math.max(i, j)])
+        }
+    })
+
+    // An attested forwarder, appraised upstream or not, passes the attested
+    // level and fails the enclave one, which takes the in_enclave nodes and
+    // nothing else.
+    it('skips an attested forwarder', async () => {
+        const list = [op(1, { tee: attested }), op(2, { tee: appraised }), op(3, { tee: carvedOut }), op(4, { tee: inEnclave })]
+        let res = await pickCandidates(deps(list), request({ requireTee: 'enclave' }))
+        expect(res.teeBlocked).toBe(false)
+        expect(ids(res.operators).sort()).toEqual(['4/1'])
+        res = await pickCandidates(deps(list), request({ requireTee: 'attested' }))
+        expect(ids(res.operators).sort()).toEqual(['1/1', '2/1', '3/1', '4/1'])
+    })
+
+    it('blocks when only forwarders serve the model', async () => {
+        const forwarders = [op(1, { tee: attested }), op(2, { tee: carvedOut }), op(3, { tee: appraised })]
+        const res = await pickCandidates(deps(forwarders), request({ requireTee: 'enclave' }))
+        expect(res.teeBlocked).toBe(true)
+        expect(res.operators).toEqual([])
     })
 })

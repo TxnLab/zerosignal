@@ -3915,7 +3915,8 @@
       "request_relay_target": "",
       "verified_node": null,
       "want": null,
-      "attested": false
+      "attested": false,
+      "enclave_only": false
     },
     {
       "name": "verification off leaves every node without a status",
@@ -3937,7 +3938,8 @@
       "request_relay_target": "",
       "verified_node": null,
       "want": null,
-      "attested": false
+      "attested": false,
+      "enclave_only": false
     },
     {
       "name": "a passing verdict is copied, with its attested models",
@@ -3989,7 +3991,8 @@
           "n"
         ]
       },
-      "attested": true
+      "attested": true,
+      "enclave_only": false
     },
     {
       "name": "a pass on both checks and a compose pin is attested",
@@ -4041,7 +4044,8 @@
           "n"
         ]
       },
-      "attested": true
+      "attested": true,
+      "enclave_only": false
     },
     {
       "name": "a pass on a pinned compose hash without the release match is not attested",
@@ -4093,7 +4097,8 @@
           "n"
         ]
       },
-      "attested": false
+      "attested": false,
+      "enclave_only": false
     },
     {
       "name": "a pass on the compose release alone is not attested",
@@ -4145,7 +4150,8 @@
           "n"
         ]
       },
-      "attested": false
+      "attested": false,
+      "enclave_only": false
     },
     {
       "name": "a pass with no measurement checks is not attested",
@@ -4193,7 +4199,8 @@
           "n"
         ]
       },
-      "attested": false
+      "attested": false,
+      "enclave_only": false
     },
     {
       "name": "a failing verdict is not attested whatever checks it carries",
@@ -4239,7 +4246,8 @@
         "composeReleaseChecked": true,
         "attestedModelIds": null
       },
-      "attested": false
+      "attested": false,
+      "enclave_only": false
     },
     {
       "name": "the evidence time is the verdict's, not the advertisement's",
@@ -4291,7 +4299,8 @@
           "n"
         ]
       },
-      "attested": true
+      "attested": true,
+      "enclave_only": false
     },
     {
       "name": "the mode is the advertised one, whatever the bundle says",
@@ -4343,7 +4352,8 @@
           "n"
         ]
       },
-      "attested": true
+      "attested": true,
+      "enclave_only": false
     },
     {
       "name": "a passing verdict's upstream carve-outs are copied",
@@ -4403,7 +4413,8 @@
         ],
         "upstreamAppraised": true
       },
-      "attested": true
+      "attested": true,
+      "enclave_only": false
     },
     {
       "name": "a passing verdict's upstream appraisal is copied",
@@ -4457,7 +4468,222 @@
         ],
         "upstreamAppraised": true
       },
-      "attested": true
+      "attested": true,
+      "enclave_only": false
+    },
+    {
+      "name": "an attested pass with a bound in_enclave posture is enclave-only",
+      "operator_id": 7,
+      "node_id": 2,
+      "ephemeral_recipient": "age1recipient",
+      "advertised": {
+        "mode": "dstack-tdx",
+        "attested_at": "2026-10-01T00:00:00Z",
+        "evidence_url": ""
+      },
+      "relayed": false,
+      "verdict": {
+        "pass": true,
+        "failure_tag": "",
+        "verifier_id": "dstack-tdx",
+        "attested_at_ms": 1790812800000,
+        "attested_model_ids": [
+          "m",
+          "n"
+        ],
+        "measurement_checks": {
+          "os_image": true,
+          "compose_release": true,
+          "compose_hash": false
+        },
+        "plaintext_in_enclave": true
+      },
+      "endpoint_status": 200,
+      "endpoint_body": "{\"mode\":\"dstack-tdx\",\"generated_at\":\"2026-10-01T00:00:00Z\",\"refresh_seconds\":1200}",
+      "request_method": "GET",
+      "request_path": "/v1/zs/attestation",
+      "request_relay_path": "",
+      "request_relay_target": "",
+      "verified_node": {
+        "operatorId": 7,
+        "nodeId": 2,
+        "ephemeralRecipientPubkey": "age1recipient"
+      },
+      "want": {
+        "mode": "dstack-tdx",
+        "attestedAt": 1790812800000,
+        "verifierId": "dstack-tdx",
+        "verified": true,
+        "failureTag": "",
+        "osImageChecked": true,
+        "composeReleaseChecked": true,
+        "attestedModelIds": [
+          "m",
+          "n"
+        ],
+        "plaintextInEnclave": true
+      },
+      "attested": true,
+      "enclave_only": true
+    },
+    {
+      "name": "a failing verdict claiming in_enclave is not enclave-only",
+      "operator_id": 7,
+      "node_id": 2,
+      "ephemeral_recipient": "age1recipient",
+      "advertised": {
+        "mode": "dstack-tdx",
+        "attested_at": "2026-10-01T00:00:00Z",
+        "evidence_url": ""
+      },
+      "relayed": false,
+      "verdict": {
+        "pass": false,
+        "failure_tag": "aux_binding_mismatch",
+        "verifier_id": "dstack-tdx",
+        "attested_at_ms": 1790812800000,
+        "attested_model_ids": null,
+        "measurement_checks": {
+          "os_image": true,
+          "compose_release": true,
+          "compose_hash": false
+        },
+        "plaintext_in_enclave": true
+      },
+      "endpoint_status": 200,
+      "endpoint_body": "{\"mode\":\"dstack-tdx\",\"generated_at\":\"2026-10-01T00:00:00Z\",\"refresh_seconds\":1200}",
+      "request_method": "GET",
+      "request_path": "/v1/zs/attestation",
+      "request_relay_path": "",
+      "request_relay_target": "",
+      "verified_node": {
+        "operatorId": 7,
+        "nodeId": 2,
+        "ephemeralRecipientPubkey": "age1recipient"
+      },
+      "want": {
+        "mode": "dstack-tdx",
+        "attestedAt": 1790812800000,
+        "verifierId": "dstack-tdx",
+        "verified": false,
+        "failureTag": "aux_binding_mismatch",
+        "osImageChecked": true,
+        "composeReleaseChecked": true,
+        "attestedModelIds": null,
+        "plaintextInEnclave": true
+      },
+      "attested": false,
+      "enclave_only": false
+    },
+    {
+      "name": "an in_enclave pass without the release match is not enclave-only",
+      "operator_id": 7,
+      "node_id": 2,
+      "ephemeral_recipient": "age1recipient",
+      "advertised": {
+        "mode": "dstack-tdx",
+        "attested_at": "2026-10-01T00:00:00Z",
+        "evidence_url": ""
+      },
+      "relayed": false,
+      "verdict": {
+        "pass": true,
+        "failure_tag": "",
+        "verifier_id": "dstack-tdx",
+        "attested_at_ms": 1790812800000,
+        "attested_model_ids": [
+          "m",
+          "n"
+        ],
+        "measurement_checks": {
+          "os_image": true,
+          "compose_release": false,
+          "compose_hash": false
+        },
+        "plaintext_in_enclave": true
+      },
+      "endpoint_status": 200,
+      "endpoint_body": "{\"mode\":\"dstack-tdx\",\"generated_at\":\"2026-10-01T00:00:00Z\",\"refresh_seconds\":1200}",
+      "request_method": "GET",
+      "request_path": "/v1/zs/attestation",
+      "request_relay_path": "",
+      "request_relay_target": "",
+      "verified_node": {
+        "operatorId": 7,
+        "nodeId": 2,
+        "ephemeralRecipientPubkey": "age1recipient"
+      },
+      "want": {
+        "mode": "dstack-tdx",
+        "attestedAt": 1790812800000,
+        "verifierId": "dstack-tdx",
+        "verified": true,
+        "failureTag": "",
+        "osImageChecked": true,
+        "composeReleaseChecked": false,
+        "attestedModelIds": [
+          "m",
+          "n"
+        ],
+        "plaintextInEnclave": true
+      },
+      "attested": false,
+      "enclave_only": false
+    },
+    {
+      "name": "an attested pass with an appraised upstream and no carve-outs is not enclave-only",
+      "operator_id": 7,
+      "node_id": 2,
+      "ephemeral_recipient": "age1recipient",
+      "advertised": {
+        "mode": "dstack-tdx",
+        "attested_at": "2026-10-01T00:00:00Z",
+        "evidence_url": ""
+      },
+      "relayed": false,
+      "verdict": {
+        "pass": true,
+        "failure_tag": "",
+        "verifier_id": "dstack-tdx",
+        "attested_at_ms": 1790812800000,
+        "attested_model_ids": [
+          "m",
+          "n"
+        ],
+        "measurement_checks": {
+          "os_image": true,
+          "compose_release": true,
+          "compose_hash": false
+        },
+        "upstream_appraised": true
+      },
+      "endpoint_status": 200,
+      "endpoint_body": "{\"mode\":\"dstack-tdx\",\"generated_at\":\"2026-10-01T00:00:00Z\",\"refresh_seconds\":1200}",
+      "request_method": "GET",
+      "request_path": "/v1/zs/attestation",
+      "request_relay_path": "",
+      "request_relay_target": "",
+      "verified_node": {
+        "operatorId": 7,
+        "nodeId": 2,
+        "ephemeralRecipientPubkey": "age1recipient"
+      },
+      "want": {
+        "mode": "dstack-tdx",
+        "attestedAt": 1790812800000,
+        "verifierId": "dstack-tdx",
+        "verified": true,
+        "failureTag": "",
+        "osImageChecked": true,
+        "composeReleaseChecked": true,
+        "attestedModelIds": [
+          "m",
+          "n"
+        ],
+        "upstreamAppraised": true
+      },
+      "attested": true,
+      "enclave_only": false
     },
     {
       "name": "a signed empty catalog stays an empty list",
@@ -4503,7 +4729,8 @@
         "composeReleaseChecked": true,
         "attestedModelIds": []
       },
-      "attested": true
+      "attested": true,
+      "enclave_only": false
     },
     {
       "name": "a failing verdict keeps its tag and evidence time",
@@ -4545,7 +4772,8 @@
         "composeReleaseChecked": false,
         "attestedModelIds": null
       },
-      "attested": false
+      "attested": false,
+      "enclave_only": false
     },
     {
       "name": "a verdict with no evidence time reports none",
@@ -4587,7 +4815,8 @@
         "composeReleaseChecked": false,
         "attestedModelIds": null
       },
-      "attested": false
+      "attested": false,
+      "enclave_only": false
     },
     {
       "name": "a node with no verified recipient is not fetched, and reads ephemeral_unavailable",
@@ -4632,7 +4861,8 @@
         "composeReleaseChecked": false,
         "attestedModelIds": null
       },
-      "attested": false
+      "attested": false,
+      "enclave_only": false
     },
     {
       "name": "ephemeral_unavailable with no advertised time reports none",
@@ -4677,7 +4907,8 @@
         "composeReleaseChecked": false,
         "attestedModelIds": null
       },
-      "attested": false
+      "attested": false,
+      "enclave_only": false
     },
     {
       "name": "a relayed probe of a node with no verified recipient asks the relay for nothing",
@@ -4722,7 +4953,8 @@
         "composeReleaseChecked": false,
         "attestedModelIds": null
       },
-      "attested": false
+      "attested": false,
+      "enclave_only": false
     },
     {
       "name": "a node advertising no TEE and with no verified recipient has no status",
@@ -4754,7 +4986,8 @@
       "request_relay_target": "",
       "verified_node": null,
       "want": null,
-      "attested": false
+      "attested": false,
+      "enclave_only": false
     },
     {
       "name": "verification off leaves a node with no verified recipient without a status",
@@ -4776,7 +5009,8 @@
       "request_relay_target": "",
       "verified_node": null,
       "want": null,
-      "attested": false
+      "attested": false,
+      "enclave_only": false
     },
     {
       "name": "an error status is fetch_failed at the advertised time",
@@ -4821,7 +5055,8 @@
         "composeReleaseChecked": false,
         "attestedModelIds": null
       },
-      "attested": false
+      "attested": false,
+      "enclave_only": false
     },
     {
       "name": "a server error is fetch_failed too",
@@ -4866,7 +5101,8 @@
         "composeReleaseChecked": false,
         "attestedModelIds": null
       },
-      "attested": false
+      "attested": false,
+      "enclave_only": false
     },
     {
       "name": "fetch_failed with no advertised time reports none",
@@ -4911,7 +5147,8 @@
         "composeReleaseChecked": false,
         "attestedModelIds": null
       },
-      "attested": false
+      "attested": false,
+      "enclave_only": false
     },
     {
       "name": "a body that is not a bundle is fetch_failed",
@@ -4956,7 +5193,8 @@
         "composeReleaseChecked": false,
         "attestedModelIds": null
       },
-      "attested": false
+      "attested": false,
+      "enclave_only": false
     },
     {
       "name": "a relative evidence URL is a path on the base",
@@ -5008,7 +5246,8 @@
           "n"
         ]
       },
-      "attested": true
+      "attested": true,
+      "enclave_only": false
     },
     {
       "name": "an evidence path is used as given",
@@ -5060,7 +5299,8 @@
           "n"
         ]
       },
-      "attested": true
+      "attested": true,
+      "enclave_only": false
     },
     {
       "name": "an absolute evidence URL is used as given",
@@ -5112,7 +5352,8 @@
           "n"
         ]
       },
-      "attested": true
+      "attested": true,
+      "enclave_only": false
     },
     {
       "name": "a relayed probe asks the relay for the standard path",
@@ -5164,7 +5405,8 @@
           "n"
         ]
       },
-      "attested": true
+      "attested": true,
+      "enclave_only": false
     },
     {
       "name": "a relayed probe ignores an advertised evidence path",
@@ -5216,7 +5458,8 @@
           "n"
         ]
       },
-      "attested": true
+      "attested": true,
+      "enclave_only": false
     },
     {
       "name": "a relayed error status is fetch_failed",
@@ -5261,7 +5504,8 @@
         "composeReleaseChecked": false,
         "attestedModelIds": null
       },
-      "attested": false
+      "attested": false,
+      "enclave_only": false
     }
   ],
   "chain_nodes": [

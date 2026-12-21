@@ -38,7 +38,7 @@ import { MbrDepositUnaffordableError } from './mbr.js'
 import type { Rail } from './network.js'
 import { type ReserveSizeRejection, noFitMessage, reserveSizeFailureMessage } from './nofit.js'
 import { AsyncSpendGuardError, guardDecides } from './spend-guard.js'
-import { type Operator, isTeeAttested, refOf, servesImageEdit, servesImageGen } from './operator.js'
+import { type Operator, refOf, servesImageEdit, servesImageGen } from './operator.js'
 import {
     BUSY_RETRIES,
     BUSY_RETRY_BUDGET_MS,
@@ -50,6 +50,7 @@ import type { ReserveClient, Reserved, WalletOpener } from './parts.js'
 import {
     type PickDeps,
     type PickResult,
+    type TeeRequirement,
     bodyText,
     modelFor,
     pickCandidates,
@@ -58,6 +59,8 @@ import {
     quoted,
     relayHopForPool,
     relayPool,
+    stricterTee,
+    teeAdmits,
 } from './pick.js'
 import type { Clock, LogAttrs } from './ports.js'
 import { opensOnChain, signerFloorText } from './rail.js'
@@ -113,6 +116,8 @@ export interface DispatchDeps {
     privacy: Privacy
     allowPrivacyOverride: boolean
     requireTeeModels: readonly string[]
+    /** Absent is none. */
+    requireEnclaveModels?: readonly string[] | undefined
     spendGuard?: SpendGuard | undefined
     remedies: Remedies
     /** The network's name, as failure messages give it. Empty when named only by endpoint. */
@@ -273,12 +278,15 @@ export async function dispatch(deps: DispatchDeps, em: Emitter, t: Turn, signal?
     const wantsStream = isImageEdit ? imageEditStream : streamableRequest(body)
     // Resolved ahead of the estimate: the max_output clamp reads the
     // ceilings of only the operators this request could reach.
-    let requireTee = t.requireTee || deps.requireTeeModels.includes(model)
+    // The strictest source wins.
+    let requireTee = stricterTee(t.tee, teeFor(deps, model))
     // The gate names a model, which the catalog may list under another of its
     // spellings: a request that can reach a gated spelling is gated whichever
     // one it named. As Go.
-    if (!requireTee && !isImageEdit) {
-        requireTee = (await pooledModelIds(deps.pick, model, signal)).some((id) => deps.requireTeeModels.includes(id))
+    if (requireTee !== 'enclave' && !isImageEdit) {
+        for (const id of await pooledModelIds(deps.pick, model, signal)) {
+            requireTee = stricterTee(requireTee, teeFor(deps, id))
+        }
     }
 
     let est: Estimate = { inputTokens: 0, maxOutputTokens: 0, deriveMaxOutput: false, maxOutputCeiling: 0 }
@@ -357,7 +365,7 @@ export async function dispatch(deps: DispatchDeps, em: Emitter, t: Turn, signal?
         return
     }
     if (pick.operators.length === 0) {
-        em.fail(emptyPickError(endpoint, model, sizing, pick, deps.rail))
+        em.fail(emptyPickError(endpoint, model, sizing, pick, deps.rail, requireTee))
         return
     }
     let candidates = pick.operators
@@ -646,12 +654,12 @@ export async function dispatch(deps: DispatchDeps, em: Emitter, t: Turn, signal?
                         ),
                     // Pick admitted o under its old key; the re-probe hands back a
                     // new one its verdict does not cover. A TEE-required request
-                    // takes the refreshed node only if it is attested under it, as
-                    // Go's reserveWithTransientRetry checks.
+                    // takes the refreshed node only if it meets the level under it,
+                    // as Go's reserveWithTransientRetry checks.
                     reprobeEphemeral: async (o) => {
                         const refreshed = await deps.pick.registry.reprobeEphemeral(o, signal)
-                        if (refreshed !== null && requireTee && !isTeeAttested(refreshed)) {
-                            log.warn('re-probed node is not attested under its new key; skipping it', {
+                        if (refreshed !== null && !teeAdmits(requireTee, refreshed)) {
+                            log.warn("re-probed node does not meet the request's TEE level under its new key; skipping it", {
                                 operatorId: refreshed.id,
                                 nodeId: refreshed.nodeId,
                             })
@@ -1111,12 +1119,20 @@ function asyncGuardFailure(err: AsyncSpendGuardError): ZsError {
     )
 }
 
+/** The level the Config's model lists put on model, the stricter when both name it. Go's Config.teeFor. */
+function teeFor(deps: Pick<DispatchDeps, 'requireTeeModels' | 'requireEnclaveModels'>, model: string): TeeRequirement {
+    if (deps.requireEnclaveModels?.includes(model)) return 'enclave'
+    if (deps.requireTeeModels.includes(model)) return 'attested'
+    return 'none'
+}
+
 function emptyPickError(
     endpoint: Endpoint,
     model: string,
     sizing: SizingRequest,
     pick: PickResult,
     rail: Rail | undefined,
+    requireTee: TeeRequirement,
 ): ZsError {
     const q = quoted(model)
     if (pick.versionBlocked) {
@@ -1129,7 +1145,10 @@ function emptyPickError(
     if (pick.teeBlocked) {
         return newError(
             'no_tee_capacity',
-            pick.teeBlockedReason || 'no operator with current TEE attestation can serve this request',
+            pick.teeBlockedReason ||
+                (requireTee === 'enclave'
+                    ? 'no operator with current TEE attestation that answers in its own enclave can serve this request'
+                    : 'no operator with current TEE attestation can serve this request'),
         )
     }
     if (pick.stagingBlocked) {

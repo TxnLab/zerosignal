@@ -64,7 +64,7 @@ func TestPickCandidates_VersionFilter_KeepsCompatible(t *testing.T) {
 
 	pick, err := srv.pickCandidates(context.Background(), endpointChatCompletions, "gpt-4o-mini",
 		[]byte(`{"model":"gpt-4o-mini"}`),
-		SizingRequest{Model: "gpt-4o-mini", InputTokens: 100, MaxOutputTokens: 100}, false, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
+		SizingRequest{Model: "gpt-4o-mini", InputTokens: 100, MaxOutputTokens: 100}, teeNone, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
 	if err != nil {
 		t.Fatalf("pickCandidates: %v", err)
 	}
@@ -89,7 +89,7 @@ func TestPickCandidates_VersionFilter_AllIncompatibleSetsVersionBlocked(t *testi
 
 	pick, err := srv.pickCandidates(context.Background(), endpointChatCompletions, "gpt-4o-mini",
 		[]byte(`{"model":"gpt-4o-mini"}`),
-		SizingRequest{Model: "gpt-4o-mini", InputTokens: 100, MaxOutputTokens: 100}, false, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
+		SizingRequest{Model: "gpt-4o-mini", InputTokens: 100, MaxOutputTokens: 100}, teeNone, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
 	if err != nil {
 		t.Fatalf("pickCandidates: %v", err)
 	}
@@ -109,7 +109,7 @@ func TestPickCandidates_VersionFilter_RegistryMissTakesPrecedence(t *testing.T) 
 
 	pick, err := srv.pickCandidates(context.Background(), endpointChatCompletions, "gpt-4o-mini",
 		[]byte(`{}`),
-		SizingRequest{Model: "gpt-4o-mini", InputTokens: 1, MaxOutputTokens: 1}, false, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
+		SizingRequest{Model: "gpt-4o-mini", InputTokens: 1, MaxOutputTokens: 1}, teeNone, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
 	if err != nil {
 		t.Fatalf("pickCandidates: %v", err)
 	}
@@ -140,7 +140,7 @@ func TestPickCandidates_MultiNode_AllEligible_And_ExactNodePin(t *testing.T) {
 	// (a) No affinity → both nodes are candidates, neither collapsed away.
 	body := []byte(`{"model":"gpt-test","messages":[]}`)
 	pick, err := srv.pickCandidates(context.Background(), endpointChatCompletions, model,
-		body, sizing, false, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
+		body, sizing, teeNone, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
 	if err != nil {
 		t.Fatalf("pickCandidates: %v", err)
 	}
@@ -160,7 +160,7 @@ func TestPickCandidates_MultiNode_AllEligible_And_ExactNodePin(t *testing.T) {
 	srv.responseAffinity.Record(7, 2, []string{"rid"})
 	pinBody := []byte(`{"model":"gpt-test","previous_response_id":"rid","input":[]}`)
 	pick, err = srv.pickCandidates(context.Background(), endpointResponses, model,
-		pinBody, sizing, false, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
+		pinBody, sizing, teeNone, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
 	if err != nil {
 		t.Fatalf("pickCandidates (pin): %v", err)
 	}
@@ -189,7 +189,7 @@ func TestPickCandidates_VersionFilter_ResponseIDPin_BlocksIncompatible(t *testin
 
 	body := []byte(`{"model":"gpt-test","previous_response_id":"resp_pinned","input":[]}`)
 	pick, err := srv.pickCandidates(context.Background(), endpointResponses, model,
-		body, SizingRequest{Model: model, InputTokens: 1, MaxOutputTokens: 1}, false, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
+		body, SizingRequest{Model: model, InputTokens: 1, MaxOutputTokens: 1}, teeNone, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
 	if err != nil {
 		t.Fatalf("pickCandidates: %v", err)
 	}

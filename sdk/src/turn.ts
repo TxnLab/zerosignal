@@ -14,6 +14,7 @@ import type { ZsError } from './errors.js'
 import type { Event } from './events.js'
 import type { FeeUnit } from './network.js'
 import type { Operator } from './operator.js'
+import type { TeeRequirement } from './pick.js'
 import type { Logger } from './ports.js'
 import type { Reserved } from './parts.js'
 import { type SettleResult, SettleSlot } from './receipt-check.js'
@@ -33,6 +34,13 @@ export interface Request {
     contentType?: string
     /** Routes only to attested nodes, on top of Config.requireTeeModels. */
     requireTee?: boolean
+    /**
+     * Routes only to attested nodes that answer in their own enclave, with
+     * no upstream on the inference route (isTeeEnclaveOnly), on top of
+     * Config.requireEnclaveModels. It outranks requireTee. An egress tool the
+     * body lists still sends what it sends (SPEC § 3e).
+     */
+    requireEnclave?: boolean
     /**
      * Refuses a node before anything is sealed to it, for content that needs
      * more of a node than requireTee checks. It is asked about each candidate
@@ -63,7 +71,7 @@ export interface Turn {
     endpoint: Endpoint
     body: Uint8Array | string
     contentType: string
-    requireTee: boolean
+    tee: TeeRequirement
     admitNode: Request['admitNode']
     /** The caller's normalized relay preference; the body's outranks it. */
     relay: string
@@ -74,7 +82,7 @@ export function turnOf(r: Request): Turn {
         endpoint: r.endpoint,
         body: r.body,
         contentType: r.contentType ?? '',
-        requireTee: r.requireTee ?? false,
+        tee: r.requireEnclave === true ? 'enclave' : r.requireTee === true ? 'attested' : 'none',
         admitNode: r.admitNode,
         relay: normalizeRelay(r.relay),
     }

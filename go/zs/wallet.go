@@ -941,14 +941,15 @@ func (h *OpenHandle) settleGroupSpec(receipt *ticket.UsageReceipt) (escrow.Settl
 }
 
 // Protest is the payer's freeze when receipt.body_hash doesn't match
-// the proxy's reconstructed plaintext. The dispute excerpt is a
-// caller-supplied byte slice of evidence the off-chain arbiter can
-// inspect (ciphertext chunk + ephemeral priv key per SPEC.md §3b).
-// The contract caps the excerpt length; the caller must pre-truncate.
+// the reply the payer reconstructed. The contract's dispute_excerpt is
+// always sent empty: the chain is public, so any reply bytes there are
+// published for good, and no excerpt could prove the mismatch, since
+// only the whole reply hashes to body_hash. The evidence is the node's
+// signed receipt, which the contract verifies.
 // reason rides as an indexable transaction arg (see escrow.ProtestReason*)
 // so off-chain consumers can categorize the freeze without re-running
 // receipt-vs-plaintext comparisons; the contract rejects 0.
-func (h *OpenHandle) Protest(ctx context.Context, receipt *ticket.UsageReceipt, excerpt []byte, reason escrow.ProtestReasonCode) (string, uint64, error) {
+func (h *OpenHandle) Protest(ctx context.Context, receipt *ticket.UsageReceipt, reason escrow.ProtestReasonCode) (string, uint64, error) {
 	if h.solana != nil {
 		return h.solanaProtest(ctx, receipt, reason)
 	}
@@ -967,14 +968,13 @@ func (h *OpenHandle) Protest(ctx context.Context, receipt *ticket.UsageReceipt, 
 
 	signer := algo.SignWithAccountForATC(h.wallet.keystore, h.wallet.payerAddr)
 	res, err := h.wallet.chain.ComposeProtest(ctx, escrow.ProtestArgs{
-		TicketIDRaw:    ticketIDRaw,
-		AmountCharged:  receipt.AmountCharged,
-		ReceiptDigest:  receiptDigest,
-		ReceiptSig:     receiptSig,
-		DisputeExcerpt: excerpt,
-		ReasonCode:     reason,
-		OperatorID:     h.Operator.ID,
-		NodeID:         h.Operator.NodeID,
+		TicketIDRaw:   ticketIDRaw,
+		AmountCharged: receipt.AmountCharged,
+		ReceiptDigest: receiptDigest,
+		ReceiptSig:    receiptSig,
+		ReasonCode:    reason,
+		OperatorID:    h.Operator.ID,
+		NodeID:        h.Operator.NodeID,
 	}, signer, h.wallet.payerAddr)
 	if err != nil {
 		return "", 0, fmt.Errorf("wallet: protest: %w", err)

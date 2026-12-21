@@ -23,18 +23,44 @@ import (
 // request headers the turn honors are read here, so the Client never sees the
 // request.
 func (s *Server) dispatch(w http.ResponseWriter, r *http.Request, endpoint string, body []byte, format clientFormat) {
+	requireTEE, requireEnclave := parseRequireTEE(r.Header.Values("X-Zs-Require-TEE"))
 	req := zs.Request{
-		Endpoint:    zs.Endpoint(endpoint),
-		Body:        body,
-		ContentType: r.Header.Get("Content-Type"),
-		RequireTEE:  strings.TrimSpace(r.Header.Get("X-Zs-Require-TEE")) != "",
-		Relay:       r.Header.Get("X-Zs-Relay"),
+		Endpoint:       zs.Endpoint(endpoint),
+		Body:           body,
+		ContentType:    r.Header.Get("Content-Type"),
+		RequireTEE:     requireTEE,
+		RequireEnclave: requireEnclave,
+		Relay:          r.Header.Get("X-Zs-Relay"),
 		// The node's own frames are the response, error frames included.
 		FramesOnly: true,
 	}
 	e := newHTTPEmitter(w, r, format, s.fundingHint())
 	e.requestedModel = zs.ExtractModel(body)
 	e.serve(s.Client.Stream(r.Context(), req).Events())
+}
+
+// parseRequireTEE reads X-Zs-Require-TEE, every line of it, as one
+// comma-separated list. "enclave" anywhere in the list asks for the enclave
+// level; any other non-blank value asks for the attested level, which is
+// what every value meant before the enclave level existed, so a caller
+// already sending one keeps its routing. An older SDK reads "enclave" the
+// same way: as the attested level, never as no requirement.
+//
+// The lines are joined as Fetch's Headers joins them, so the TS twin
+// (parseRequireTee), which only ever sees the joined value, reads every
+// request the same way. Reading the first line alone would let a later
+// "enclave" line route weaker here than there.
+func parseRequireTEE(values []string) (tee, enclave bool) {
+	v := strings.Join(values, ", ")
+	if strings.TrimSpace(v) == "" {
+		return false, false
+	}
+	for part := range strings.SplitSeq(v, ",") {
+		if strings.EqualFold(strings.TrimSpace(part), "enclave") {
+			return false, true
+		}
+	}
+	return true, false
 }
 
 // fundingHint is the web app, added to a wallet_unfunded error after the

@@ -11,7 +11,15 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { ZsError, NodeReply } from '../src/errors.js'
 import type { Event, ReceiptVerified } from '../src/events.js'
-import { type FetchTarget, MAX_CLIENT_BODY_BYTES, type ServeOptions, goBlank, openAIFetch, serveTurn } from '../src/fetch/serve.js'
+import {
+    type FetchTarget,
+    MAX_CLIENT_BODY_BYTES,
+    type ServeOptions,
+    goBlank,
+    openAIFetch,
+    parseRequireTee,
+    serveTurn,
+} from '../src/fetch/serve.js'
 import type { Request as TurnRequest, Stream } from '../src/turn.js'
 import { recLogger } from './turn-fixtures.js'
 
@@ -445,12 +453,54 @@ describe('openAIFetch', () => {
             body: enc.encode('{"model":"m"}'),
             contentType: 'application/json',
             requireTee: true,
+            requireEnclave: false,
             relay: 'off',
             framesOnly: true,
         })
         expect(signal).toBeInstanceOf(AbortSignal)
         await f(new Request('https://zerosignal.invalid/v1/responses', { method: 'POST', body: '{}', headers: { 'X-Zs-Require-TEE': '' } }))
-        expect(t.calls[1]!.req).toMatchObject({ endpoint: '/v1/responses', requireTee: false, relay: '', contentType: 'text/plain;charset=UTF-8' })
+        expect(t.calls[1]!.req).toMatchObject({ endpoint: '/v1/responses', requireTee: false, requireEnclave: false, relay: '', contentType: 'text/plain;charset=UTF-8' })
+        await f(new Request(CHAT_URL, { method: 'POST', body: '{}', headers: { 'X-Zs-Require-TEE': ' Enclave ' } }))
+        expect(t.calls[2]!.req).toMatchObject({ requireTee: false, requireEnclave: true })
+    })
+
+    // Go's TestParseRequireTEE, plus the joined values only Headers produces.
+    it.each([
+        ['enclave', false, true],
+        ['ENCLAVE ', false, true],
+        ['\tEnclave', false, true],
+        ['nvidia-cc', true, false],
+        ['enclaves', true, false],
+        ['true', true, false],
+        ['', false, false],
+        ['  ', false, false],
+        // Go's TrimSpace set over UTF-8, not String.prototype.trim's: a UTF-8
+        // no-break space is trimmed, a lone 0xA0 byte (invalid UTF-8) is not.
+        ['enclave\xc2\xa0', false, true],
+        ['\xc2\x85enclave', false, true],
+        ['enclave\xa0', true, false],
+        ['nvidia-cc, enclave', false, true],
+        ['enclave, nvidia-cc', false, true],
+        [', x', true, false],
+    ] as const)('reads X-Zs-Require-TEE %j', (header, requireTee, requireEnclave) => {
+        expect(parseRequireTee(header)).toEqual({ requireTee, requireEnclave })
+    })
+
+    // As the second table in Go's TestParseRequireTEE: Headers joins repeated
+    // lines into the one list Go builds from Header.Values.
+    it.each([
+        [['1', 'enclave'], false, true],
+        [['enclave', '1'], false, true],
+        [['', 'nvidia-cc'], true, false],
+        [['', ''], true, false],
+    ] as const)('reads X-Zs-Require-TEE lines %j as one list', (lines, requireTee, requireEnclave) => {
+        const h = new Headers()
+        for (const line of lines) h.append('X-Zs-Require-TEE', line)
+        expect(parseRequireTee(h.get('X-Zs-Require-TEE'))).toEqual({ requireTee, requireEnclave })
+    })
+
+    it('reads an absent X-Zs-Require-TEE as no requirement', () => {
+        expect(parseRequireTee(null)).toEqual({ requireTee: false, requireEnclave: false })
     })
 
     it.each(['/v1/images/generations', '/v1/images/edits'])('routes %s', async (path) => {

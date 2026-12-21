@@ -797,7 +797,6 @@ describe('AlgodEscrowChain settle calls', () => {
             amountCharged: 50_000n,
             receiptDigest: DIGEST,
             receiptSig: new Uint8Array(64).fill(5),
-            disputeExcerpt: utf8('excerpt'),
             reason: ProtestReason.bodyHash,
             operatorId: 7n,
             nodeId: 1n,
@@ -809,6 +808,9 @@ describe('AlgodEscrowChain settle calls', () => {
         expect(r).toEqual({ txId: t!.txn.txID(), feeMicroalgos: 4000 })
         expect(t!.txn.applicationCall!.accounts).toEqual([])
         expect(t!.txn.applicationCall!.foreignAssets).toEqual([])
+        // dispute_excerpt is ABI bytes: a two-byte length and nothing after
+        // it. The chain is public, so any reply bytes here are published.
+        expect(argsOf(t!.txn)[5]).toEqual(new Uint8Array([0, 0]))
         expect(decodeArg('protest', 5, argsOf(t!.txn)[6]!)).toBe(1n)
         await expect(chain.protest({ ...call, reason: 0 as never })).rejects.toThrow('reason code must be non-zero')
         await expect(chain.protest({ ...call, receiptSig: new Uint8Array(63) })).rejects.toThrow('receipt sig must be 64 bytes')

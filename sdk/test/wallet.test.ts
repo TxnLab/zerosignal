@@ -927,7 +927,7 @@ describe('OpenHandle', () => {
 
         const h = await open()
         await h.ackSettle(receipt, null, signal)
-        await h.protest(receipt, new Uint8Array(), ProtestReason.bodyHash, signal)
+        await h.protest(receipt, ProtestReason.bodyHash, signal)
         await h.refundInactive(signal)
         await h.settleLapsed(signal)
         await wallet.withdrawDeposit(1n, signal)
@@ -1148,9 +1148,9 @@ describe('OpenHandle', () => {
         expect(r).toMatchObject({ groupRejected: false, txid: 'STANDALONE' })
     })
 
-    it('protests with the receipt digest and its decoded signature', async () => {
-        const excerpt = new Uint8Array([1, 2, 3])
-        const r = await (await open()).protest(receipt, excerpt, ProtestReason.bodyHash)
+    // The excerpt is always empty: the chain is public.
+    it('protests with the receipt digest, its decoded signature and no reply content', async () => {
+        const r = await (await open()).protest(receipt, ProtestReason.bodyHash)
         expect(r).toEqual({ txId: 'PROTEST', feeMicroalgos: 2000 })
         expect(chain.calls.protest).toEqual([
             {
@@ -1158,7 +1158,6 @@ describe('OpenHandle', () => {
                 amountCharged: 3030n,
                 receiptDigest: receiptSigDigest(receipt),
                 receiptSig: new Uint8Array(64).fill(5),
-                disputeExcerpt: excerpt,
                 reason: 1,
                 operatorId: BigInt(s.operator_id),
                 nodeId: BigInt(s.node_id),
@@ -1169,11 +1168,11 @@ describe('OpenHandle', () => {
 
     it('refuses to protest on an undecodable receipt signature', async () => {
         const h = await open()
-        await expect(h.protest({ ...receipt, sig: 'AAAA' }, new Uint8Array(), ProtestReason.bodyHash)).rejects.toThrow(
+        await expect(h.protest({ ...receipt, sig: 'AAAA' }, ProtestReason.bodyHash)).rejects.toThrow(
             /wallet: protest: receipt sig length 3/,
         )
         const { sig: _sig, ...unsigned } = receipt
-        await expect(h.protest(unsigned, new Uint8Array(), ProtestReason.bodyHash)).rejects.toThrow(
+        await expect(h.protest(unsigned, ProtestReason.bodyHash)).rejects.toThrow(
             /wallet: protest/,
         )
         expect(chain.calls.protest).toBeUndefined()

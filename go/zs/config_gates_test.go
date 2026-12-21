@@ -513,12 +513,13 @@ func TestOpenHandle_NoSettleGroupIsNotARejectedGroup(t *testing.T) {
 	}
 }
 
-// The protest reaches the chain naming the ticket's node, and reports the fee
-// the payer paid for it.
+// The protest reaches the chain naming the ticket's node, carries the signed
+// receipt and no reply content, and reports the fee the payer paid for it.
 func TestOpenHandle_ProtestSubmitsAndReportsItsFee(t *testing.T) {
 	h, submitted := walletHandle(t)
-	r := &ticket.UsageReceipt{AmountCharged: 11, Sig: base64.StdEncoding.EncodeToString(make([]byte, 64))}
-	_, fee, err := h.Protest(context.Background(), r, []byte("evidence"), escrow.ProtestReasonBodyHash)
+	sig := bytes.Repeat([]byte{0xa5}, 64)
+	r := &ticket.UsageReceipt{AmountCharged: 11, Sig: base64.StdEncoding.EncodeToString(sig)}
+	_, fee, err := h.Protest(context.Background(), r, escrow.ProtestReasonBodyHash)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -531,6 +532,28 @@ func TestOpenHandle_ProtestSubmitsAndReportsItsFee(t *testing.T) {
 	}
 	if !refsNode3_4(calls[0]) {
 		t.Errorf("protest box refs %v, want operator 3 and node 3:4", calls[0].BoxReferences)
+	}
+	args := calls[0].ApplicationArgs
+	if len(args) < 6 {
+		t.Fatalf("%d protest args, want at least 6", len(args))
+	}
+	// ABI bytes: a two-byte length, then the value.
+	abiBytes := func(b []byte) []byte { return append(binary.BigEndian.AppendUint16(nil, uint16(len(b))), b...) }
+	digest := ticket.ReceiptSigDigest(r)
+	for _, want := range []struct {
+		name  string
+		index int
+		value []byte
+	}{
+		{"amount_charged", 2, binary.BigEndian.AppendUint64(nil, 11)},
+		{"receipt_digest", 3, abiBytes(digest[:])},
+		{"receipt_sig", 4, abiBytes(sig)},
+		// The chain is public, so any reply bytes here are published.
+		{"dispute_excerpt", 5, abiBytes(nil)},
+	} {
+		if got := args[want.index]; !bytes.Equal(got, want.value) {
+			t.Errorf("protest %s %x, want %x", want.name, got, want.value)
+		}
 	}
 }
 
@@ -916,14 +939,23 @@ func TestConfig_RelaysUnlessDirect(t *testing.T) {
 
 func TestConfig_TEERequiredOnlyForListedModels(t *testing.T) {
 	c := &Config{RequireTEEModels: []string{"listed"}}
-	if !c.teeRequired("listed") {
-		t.Error("a listed model is not TEE-required")
+	if got := c.teeFor("listed"); got != teeAttested {
+		t.Errorf("a listed model routes at level %d, want attested", got)
 	}
-	if c.teeRequired("other") {
-		t.Error("an unlisted model is TEE-required; one entry must not gate every model")
+	if got := c.teeFor("other"); got != teeNone {
+		t.Errorf("an unlisted model routes at level %d; one entry must not gate every model", got)
 	}
-	if (&Config{}).teeRequired("listed") {
-		t.Error("an empty list requires TEE")
+	if got := (&Config{}).teeFor("listed"); got != teeNone {
+		t.Errorf("an empty list requires level %d", got)
+	}
+}
+
+func TestConfig_EnclaveListOutranksTheAttestedList(t *testing.T) {
+	c := &Config{RequireTEEModels: []string{"both", "tee"}, RequireEnclaveModels: []string{"both", "enclave"}}
+	for model, want := range map[string]teeRequirement{"both": teeEnclave, "tee": teeAttested, "enclave": teeEnclave, "other": teeNone} {
+		if got := c.teeFor(model); got != want {
+			t.Errorf("teeFor(%q) = %d, want %d", model, got, want)
+		}
 	}
 }
 
@@ -1048,7 +1080,7 @@ func TestPickCandidates_ResponsesToolOutputPinsToTheIssuingNode(t *testing.T) {
 	srv.toolAffinity = NewIDAffinity(16, time.Minute, time.Now)
 	srv.toolAffinity.Record(pinned.ID, pinned.NodeID, []string{"call_1"})
 	pick, err := srv.pickCandidates(context.Background(), endpointResponses, model, body,
-		SizingRequest{Model: model, InputTokens: 100, MaxOutputTokens: 100}, false, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
+		SizingRequest{Model: model, InputTokens: 100, MaxOutputTokens: 100}, teeNone, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
 	if err != nil {
 		t.Fatalf("pickCandidates: %v", err)
 	}

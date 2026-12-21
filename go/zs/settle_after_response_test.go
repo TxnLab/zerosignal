@@ -39,7 +39,7 @@ func (b *blockingSettlementHandle) AckSettle(context.Context, *ticket.UsageRecei
 	return AckResult{TxID: "ACK_TXID"}, nil
 }
 
-func (b *blockingSettlementHandle) Protest(context.Context, *ticket.UsageReceipt, []byte, escrow.ProtestReasonCode) (string, uint64, error) {
+func (b *blockingSettlementHandle) Protest(context.Context, *ticket.UsageReceipt, escrow.ProtestReasonCode) (string, uint64, error) {
 	return "", 0, nil
 }
 

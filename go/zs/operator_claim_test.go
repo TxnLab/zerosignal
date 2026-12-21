@@ -82,7 +82,7 @@ func TestCheckReceipt_ActsOnTheOperatorClaim(t *testing.T) {
 			t.Cleanup(func() { c.refunds.Resolve(f.tkt.TicketID) })
 			ctx := withSettleSlot(context.Background(), newSettleSlot())
 			submit, check := c.checkReceipt(ctx, endpointChatCompletions, "m", f.tkt, f.op, tc.handle, f.receipt,
-				wire.BodyHashOfBody(f.plaintext), f.plaintext, tc.group, nil)
+				wire.BodyHashOfBody(f.plaintext), tc.group, nil)
 			if submit == nil {
 				t.Fatal("no submit")
 			}
@@ -128,7 +128,7 @@ func TestCheckReceipt_LogsWhetherTheFreezeWentOut(t *testing.T) {
 			c.nodeExcluder = &ChainOperatorSource{}
 			ctx := withSettleSlot(context.Background(), newSettleSlot())
 			submit, _ := c.checkReceipt(ctx, endpointChatCompletions, "m", f.tkt, f.op, tc.handle, f.receipt,
-				wire.BodyHashOfBody(f.plaintext), f.plaintext, testSettleGroup, nil)
+				wire.BodyHashOfBody(f.plaintext), testSettleGroup, nil)
 			if submit == nil {
 				t.Fatal("no submit")
 			}
@@ -156,7 +156,7 @@ type freezingHandle struct {
 	protestFee, failedFreezeFee uint64
 }
 
-func (h *freezingHandle) Protest(context.Context, *ticket.UsageReceipt, []byte, escrow.ProtestReasonCode) (string, uint64, error) {
+func (h *freezingHandle) Protest(context.Context, *ticket.UsageReceipt, escrow.ProtestReasonCode) (string, uint64, error) {
 	return h.protestTx, h.protestFee, h.protestErr
 }
 
@@ -246,7 +246,7 @@ func TestCheckReceipt_RefusedProtestFreezesAnOverclaim(t *testing.T) {
 			h := &freezingHandle{protestErr: refused, claim: tc.claim, freezeErr: tc.freezeErr}
 			ctx := withSettleSlot(context.Background(), newSettleSlot())
 			submit, check := c.checkReceipt(ctx, endpointChatCompletions, "m", f.tkt, f.op, h, f.receipt,
-				wire.BodyHashOfBody([]byte("other content")), f.plaintext, "", nil)
+				wire.BodyHashOfBody([]byte("other content")), "", nil)
 			if submit == nil {
 				t.Fatal("no submit")
 			}
@@ -347,7 +347,7 @@ func TestCheckReceipt_BarsANodeThatSignsAReceiptForAnotherTicket(t *testing.T) {
 			}
 			ctx := withSettleSlot(context.Background(), newSettleSlot())
 			submit, check := c.checkReceipt(ctx, endpointChatCompletions, "m", f.tkt, f.op, &scriptedSettleHandle{}, f.receipt,
-				computed, f.plaintext, "", nil)
+				computed, "", nil)
 
 			if submit != nil {
 				t.Error("a sig violation built a submit")
@@ -383,7 +383,7 @@ func TestCheckReceipt_ReceiptForAnotherTicketWithoutAnExcluder(t *testing.T) {
 	forAnotherTicket(&f)
 	ctx := withSettleSlot(context.Background(), newSettleSlot())
 	_, check := settleClient().checkReceipt(ctx, endpointChatCompletions, "m", f.tkt, f.op, &scriptedSettleHandle{}, f.receipt,
-		wire.BodyHashOfBody(f.plaintext), f.plaintext, "", nil)
+		wire.BodyHashOfBody(f.plaintext), "", nil)
 	if check.violation != "sig" || check.excluded || check.exclusion != "" {
 		t.Errorf("check %+v, want a sig violation and no exclusion", *check)
 	}

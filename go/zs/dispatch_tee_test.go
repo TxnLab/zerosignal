@@ -9,6 +9,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -74,6 +75,238 @@ var failedTEE = &TEEStatus{
 	FailureTag: tee.FailureStubNotAllowed,
 }
 
+// The enclave level's shapes. attestedTEE above stands for a node forwarding
+// to a named upstream on zero retention: attested, and not enclave-only.
+var (
+	inEnclaveTEE = withTEE(attestedTEE, func(s *TEEStatus) { s.PlaintextInEnclave = true })
+	appraisedTEE = withTEE(attestedTEE, func(s *TEEStatus) { s.UpstreamAppraised = true })
+	carvedOutTEE = withTEE(attestedTEE, func(s *TEEStatus) {
+		s.UpstreamAppraised = true
+		s.UpstreamCarveOuts = []string{"root_backdoor_env:DSTACK_ROOT_PUBLIC_KEY"}
+	})
+)
+
+func withTEE(base *TEEStatus, edit func(*TEEStatus)) *TEEStatus {
+	s := *base
+	edit(&s)
+	return &s
+}
+
+func TestTEEStatus_EnclaveOnly(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status *TEEStatus
+		want   bool
+	}{
+		{"attested with a bound in_enclave posture", inEnclaveTEE, true},
+		// The upstream block is unsigned and may name only a front enclave.
+		{"attested with an appraised upstream and no carve-outs", appraisedTEE, false},
+		{"attested with an appraised upstream that admits a carve-out", carvedOutTEE, false},
+		{"attested forwarding to a zero-retention upstream", attestedTEE, false},
+		{"in_enclave on a failed verdict", withTEE(inEnclaveTEE, func(s *TEEStatus) { s.Verified = false }), false},
+		{"in_enclave without the release match", withTEE(inEnclaveTEE, func(s *TEEStatus) { s.ComposeReleaseChecked = false }), false},
+		{"in_enclave without the image match", withTEE(inEnclaveTEE, func(s *TEEStatus) { s.OSImageChecked = false }), false},
+		{"no status", nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.status.EnclaveOnly(); got != tc.want {
+				t.Errorf("EnclaveOnly = %v, want %v", got, tc.want)
+			}
+			if got := (Operator{TEE: tc.status}).IsTEEEnclaveOnly(); got != tc.want {
+				t.Errorf("IsTEEEnclaveOnly = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// An attested node forwarding to any upstream, appraised or not, passes the
+// attested level and fails the enclave one, which takes the in_enclave nodes
+// and nothing else.
+func TestPickCandidates_EnclaveSkipsAnAttestedForwarder(t *testing.T) {
+	srv := minimalTEEServer(t, []Operator{
+		teeOp(1, "gpt-4o-mini", attestedTEE),
+		teeOp(2, "gpt-4o-mini", appraisedTEE),
+		teeOp(3, "gpt-4o-mini", carvedOutTEE),
+		teeOp(4, "gpt-4o-mini", inEnclaveTEE),
+	})
+	pick := func(req teeRequirement) []uint64 {
+		res, err := srv.pickCandidates(context.Background(), endpointChatCompletions, "gpt-4o-mini", []byte(`{"model":"gpt-4o-mini"}`),
+			SizingRequest{Model: "gpt-4o-mini", InputTokens: 100, MaxOutputTokens: 100}, req, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
+		if err != nil {
+			t.Fatalf("pickCandidates: %v", err)
+		}
+		if res.TEEBlocked {
+			t.Fatalf("level %d: TEEBlocked with enclave-only nodes in the pool", req)
+		}
+		ids := make([]uint64, len(res.Operators))
+		for i, op := range res.Operators {
+			ids[i] = op.ID
+		}
+		slices.Sort(ids)
+		return ids
+	}
+	if got := pick(teeEnclave); !slices.Equal(got, []uint64{4}) {
+		t.Errorf("enclave level kept %v, want [4]", got)
+	}
+	if got := pick(teeAttested); !slices.Equal(got, []uint64{1, 2, 3, 4}) {
+		t.Errorf("attested level kept %v, want all four", got)
+	}
+}
+
+// The max_output clamp reads only the nodes the request's level can reach: an
+// attested forwarder's larger ceiling must not lift an enclave turn's clamp
+// above what its enclave-only nodes serve.
+func TestPoolMaxOutput_EnclaveLevelIgnoresAnAttestedForwarder(t *testing.T) {
+	capped := func(op Operator, maxOut uint64) Operator {
+		c := op.ModelCapacities[op.Models[0]]
+		c.MaxOutputTokens, c.ContextWindow = maxOut, 1_000_000
+		op.ModelCapacities[op.Models[0]] = c
+		return op
+	}
+	enclave, forwarder := spellingOp(1, "a", "hf:org/m", 1), spellingOp(2, "a", "hf:org/m", 1)
+	enclave.TEE, forwarder.TEE = inEnclaveTEE, attestedTEE
+	srv := minimalTEEServer(t, []Operator{capped(enclave, 8192), capped(forwarder, 32768)})
+	for _, tc := range []struct {
+		level teeRequirement
+		want  uint64
+	}{{teeEnclave, 8192}, {teeAttested, 32768}} {
+		if got := srv.poolMaxOutput(context.Background(), "a", tc.level, selection.RoutingPreferences{}); got != tc.want {
+			t.Errorf("level %d: ceiling %d, want %d", tc.level, got, tc.want)
+		}
+	}
+}
+
+func TestPickCandidates_EnclaveWithOnlyForwardersSetsTEEBlocked(t *testing.T) {
+	srv := minimalTEEServer(t, []Operator{
+		teeOp(1, "gpt-4o-mini", attestedTEE),
+		teeOp(2, "gpt-4o-mini", carvedOutTEE),
+		teeOp(3, "gpt-4o-mini", appraisedTEE),
+	})
+	pick, err := srv.pickCandidates(context.Background(), endpointChatCompletions, "gpt-4o-mini", []byte(`{"model":"gpt-4o-mini"}`),
+		SizingRequest{Model: "gpt-4o-mini", InputTokens: 100, MaxOutputTokens: 100}, teeEnclave, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
+	if err != nil {
+		t.Fatalf("pickCandidates: %v", err)
+	}
+	if !pick.TEEBlocked || len(pick.Operators) != 0 {
+		t.Fatalf("got TEEBlocked=%v with %d operators, want blocked and empty", pick.TEEBlocked, len(pick.Operators))
+	}
+}
+
+// The response-id pin is checked past the shared filter, so it applies the
+// level itself.
+func TestPickCandidates_EnclaveOverridesAResponseIDPinOnAForwarder(t *testing.T) {
+	const model = "gpt-4o-mini"
+	body := []byte(`{"model":"gpt-4o-mini","previous_response_id":"rid","input":[]}`)
+	for _, tc := range []struct {
+		status      *TEEStatus
+		wantBlocked bool
+	}{{attestedTEE, true}, {inEnclaveTEE, false}} {
+		srv := minimalTEEServer(t, []Operator{teeOp(1, model, tc.status)})
+		srv.responseAffinity = NewIDAffinity(16, time.Minute, time.Now)
+		srv.responseAffinity.Record(1, 0, []string{"rid"})
+		pick, err := srv.pickCandidates(context.Background(), endpointResponses, model, body,
+			SizingRequest{Model: model, InputTokens: 100, MaxOutputTokens: 100}, teeEnclave, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
+		if err != nil {
+			t.Fatalf("pickCandidates: %v", err)
+		}
+		if pick.TEEBlocked != tc.wantBlocked {
+			t.Errorf("enclave-only %v: TEEBlocked = %v, want %v", tc.status.EnclaveOnly(), pick.TEEBlocked, tc.wantBlocked)
+		}
+	}
+}
+
+// A strict pin on an attested forwarder is not stale evidence, so its reason
+// must not tell the caller to wait for a refresh. One that lost its
+// attestation is, and must.
+func TestPickCandidates_EnclaveStrictPinSaysWhy(t *testing.T) {
+	const model = "gpt-4o-mini"
+	for _, tc := range []struct {
+		name   string
+		status *TEEStatus
+		want   string
+	}{
+		{"forwarder", attestedTEE, "outside an enclave"},
+		{"attestation lost", nil, "no longer has current TEE attestation"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pinned := teeOp(7, model, tc.status)
+			srv := minimalTEEServer(t, []Operator{teeOp(1, model, inEnclaveTEE), pinned})
+			srv.cfg.Affinity.Policy = AffinityStrict
+			srv.toolAffinity = NewIDAffinity(16, time.Minute, time.Now)
+			srv.toolAffinity.Record(pinned.ID, pinned.NodeID, []string{"call_1"})
+			res, err := srv.pickCandidates(context.Background(), endpointChatCompletions, model,
+				[]byte(`{"model":"gpt-4o-mini","messages":[{"role":"tool","tool_call_id":"call_1","content":"x"}]}`),
+				SizingRequest{Model: model, InputTokens: 100, MaxOutputTokens: 100}, teeEnclave, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
+			if err != nil {
+				t.Fatalf("pickCandidates: %v", err)
+			}
+			if r := res.TEEBlockedReason; !res.TEEBlocked || !strings.Contains(r, "operator 7 node") || !strings.Contains(r, tc.want) {
+				t.Fatalf("TEEBlocked=%v reason=%q, want the pin named with %q", res.TEEBlocked, r, tc.want)
+			}
+		})
+	}
+}
+
+func TestDispatch_RequireEnclave_OnlyForwardersIsNoTEECapacity(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		req  Request
+		cfg  func(*Config)
+	}{
+		{"request", Request{RequireEnclave: true}, nil},
+		{"request asking for both levels", Request{RequireTEE: true, RequireEnclave: true}, nil},
+		{"config", Request{}, func(c *Config) { c.RequireEnclaveModels = []string{"gpt-4o-mini"} }},
+		{"config listing both levels", Request{}, func(c *Config) {
+			c.RequireTEEModels = []string{"gpt-4o-mini"}
+			c.RequireEnclaveModels = []string{"gpt-4o-mini"}
+		}},
+		{"attested request, enclave config", Request{RequireTEE: true}, func(c *Config) { c.RequireEnclaveModels = []string{"gpt-4o-mini"} }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := minimalTEEServer(t, []Operator{
+				teeOp(1, "gpt-4o-mini", attestedTEE),
+				teeOp(2, "gpt-4o-mini", carvedOutTEE),
+				teeOp(3, "gpt-4o-mini", appraisedTEE),
+			})
+			srv.tokenizer = testTokenizer()
+			if tc.cfg != nil {
+				tc.cfg(&srv.cfg)
+			}
+			req := tc.req
+			req.Endpoint = EndpointChatCompletions
+			req.Body = []byte(`{"model":"gpt-4o-mini","max_completion_tokens":100}`)
+			ze := requestErr(t, srv, req)
+			if ze.Code != "no_tee_capacity" || ze.Kind != KindNoRoute || !strings.Contains(ze.Message, "enclave") {
+				t.Fatalf("error = %s/%s %q, want no_route/no_tee_capacity naming the enclave level", ze.Kind, ze.Code, ze.Message)
+			}
+		})
+	}
+}
+
+// RequireEnclaveModels follows a model across its spellings as
+// RequireTEEModels does. The nodes are attested forwarders, so only the
+// enclave gate refuses them; an ungated turn reaches reserve, which refuses it.
+func TestDispatch_RequireEnclaveFollowsTheModelAcrossSpellings(t *testing.T) {
+	for _, tc := range []struct {
+		listed, requested string
+		gated             bool
+	}{
+		{"b", "a", true},
+		{"a", "b", true},
+		{"other", "a", false},
+	} {
+		a, b := spellingOp(1, "a", "hf:org/m", 1), spellingOp(2, "b", "hf:org/m", 1)
+		a.TEE, b.TEE = attestedTEE, attestedTEE
+		srv, _ := admitClient(t, []Operator{a, b}, nil)
+		srv.cfg.RequireTEEModels = []string{tc.requested}
+		srv.cfg.RequireEnclaveModels = []string{tc.listed}
+		ze := turnErr(t, srv, `{"model":"`+tc.requested+`","max_completion_tokens":100}`)
+		if gated := ze.Code == "no_tee_capacity"; gated != tc.gated {
+			t.Errorf("listed %s, requested %s: error %s, want gated %v", tc.listed, tc.requested, ze.Code, tc.gated)
+		}
+	}
+}
+
 // A strict tool-call pin whose node lost its attestation blocks, and the 503
 // names the pin and the prefer escape rather than claiming the pool has no
 // attested node: here op 1 is attested and serves the model.
@@ -87,7 +320,7 @@ func TestPickCandidates_ToolAffinityStrict_UnattestedNamesThePin(t *testing.T) {
 		srv.toolAffinity.Record(pinned.ID, pinned.NodeID, []string{"call_1"})
 		res, err := srv.pickCandidates(context.Background(), endpointChatCompletions, model,
 			[]byte(`{"model":"gpt-4o-mini","messages":[{"role":"tool","tool_call_id":"call_1","content":"x"}]}`),
-			SizingRequest{Model: model, InputTokens: 100, MaxOutputTokens: 100}, true, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
+			SizingRequest{Model: model, InputTokens: 100, MaxOutputTokens: 100}, teeAttested, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
 		if err != nil {
 			t.Fatalf("pickCandidates: %v", err)
 		}
@@ -133,7 +366,7 @@ func TestPickCandidates_TEEBlockedReasonOnlyBlamesAStrictUnattestedPin(t *testin
 			srv.toolAffinity = NewIDAffinity(16, time.Minute, time.Now)
 			srv.toolAffinity.Record(tc.pinned.ID, tc.pinned.NodeID, []string{"call_1"})
 			res, err := srv.pickCandidates(context.Background(), endpointChatCompletions, model, body,
-				SizingRequest{Model: model, InputTokens: 100, MaxOutputTokens: 100}, true, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
+				SizingRequest{Model: model, InputTokens: 100, MaxOutputTokens: 100}, teeAttested, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
 			if err != nil {
 				t.Fatalf("pickCandidates: %v", err)
 			}
@@ -173,7 +406,7 @@ func TestPickCandidates_TEEFilter_KeepsOnlyAttested(t *testing.T) {
 	})
 
 	pick, err := srv.pickCandidates(context.Background(), endpointChatCompletions, "gpt-4o-mini", []byte(`{"model":"gpt-4o-mini"}`),
-		SizingRequest{Model: "gpt-4o-mini", InputTokens: 100, MaxOutputTokens: 100}, true, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
+		SizingRequest{Model: "gpt-4o-mini", InputTokens: 100, MaxOutputTokens: 100}, teeAttested, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
 	if err != nil {
 		t.Fatalf("pickCandidates: %v", err)
 	}
@@ -198,7 +431,7 @@ func TestPickCandidates_TEEFilter_AllNonAttestedSetsTEEBlocked(t *testing.T) {
 	})
 
 	pick, err := srv.pickCandidates(context.Background(), endpointChatCompletions, "gpt-4o-mini", []byte(`{"model":"gpt-4o-mini"}`),
-		SizingRequest{Model: "gpt-4o-mini", InputTokens: 100, MaxOutputTokens: 100}, true, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
+		SizingRequest{Model: "gpt-4o-mini", InputTokens: 100, MaxOutputTokens: 100}, teeAttested, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
 	if err != nil {
 		t.Fatalf("pickCandidates: %v", err)
 	}
@@ -221,7 +454,7 @@ func TestPickCandidates_TEEFilter_NoOpWhenRequireFalse(t *testing.T) {
 	})
 
 	pick, err := srv.pickCandidates(context.Background(), endpointChatCompletions, "gpt-4o-mini", []byte(`{"model":"gpt-4o-mini"}`),
-		SizingRequest{Model: "gpt-4o-mini", InputTokens: 100, MaxOutputTokens: 100}, false, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
+		SizingRequest{Model: "gpt-4o-mini", InputTokens: 100, MaxOutputTokens: 100}, teeNone, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
 	if err != nil {
 		t.Fatalf("pickCandidates: %v", err)
 	}
@@ -241,7 +474,7 @@ func TestPickCandidates_TEEFilter_RegistryMissTakesPrecedence(t *testing.T) {
 	srv := minimalTEEServer(t, nil)
 
 	pick, err := srv.pickCandidates(context.Background(), endpointChatCompletions, "gpt-4o-mini", []byte(`{}`),
-		SizingRequest{Model: "gpt-4o-mini", InputTokens: 1, MaxOutputTokens: 1}, true, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
+		SizingRequest{Model: "gpt-4o-mini", InputTokens: 1, MaxOutputTokens: 1}, teeAttested, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
 	if err != nil {
 		t.Fatalf("pickCandidates: %v", err)
 	}
@@ -273,7 +506,7 @@ func TestPickCandidates_TEEFilter_ResponseIDPin(t *testing.T) {
 			srv.responseAffinity = NewIDAffinity(16, time.Minute, time.Now)
 			srv.responseAffinity.Record(1, 0, []string{"rid"})
 			pick, err := srv.pickCandidates(context.Background(), endpointResponses, model, body, sizing,
-				true, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
+				teeAttested, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
 			if err != nil {
 				t.Fatalf("pickCandidates: %v", err)
 			}

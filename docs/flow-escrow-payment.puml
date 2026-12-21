@@ -240,8 +240,9 @@ note over Proxy
   PENDING_SETTLE ticket the receipt digest must equal
   the pending claim's. Silent disagreement via a
   mismatched second settle() also freezes, but
-  protest() carries the structured dispute_excerpt
-  for the arbiter.
+  protest() carries the node's receipt signature,
+  verified on chain, for the arbiter. Its
+  dispute_excerpt is sent empty: the chain is public.
 
   protest() runs an in-contract ed25519verify_bare over
   the operator's receipt sig (open/settle do not — they
@@ -249,7 +250,7 @@ note over Proxy
   (1 outer + 3 OpUp inners; payer pays 4 * minTxnFee).
 end note
 
-Proxy -> Escrow: protest(ticket_id, amount_charged,\n                   receipt_digest, receipt_sig,\n                   dispute_excerpt)\n  sender = t.payer,  fee = 4 * minTxnFee
+Proxy -> Escrow: protest(ticket_id, amount_charged,\n                   receipt_digest, receipt_sig,\n                   dispute_excerpt = empty)\n  sender = t.payer,  fee = 4 * minTxnFee
 Escrow -> Escrow: protest()\n  require status in {OPEN, PENDING_SETTLE}\n  require Txn.sender == t.payer\n  require len(dispute_excerpt) <= max_dispute_excerpt_bytes\n  require latestTimestamp <= expires_at + grace\n  ed25519verify_bare(receipt_digest, receipt_sig,\n                     t.nodeSigning.bytes)\n  if PENDING_SETTLE: require receipt_digest == t.pendingDigest\n  status -> STATUS_FROZEN, frozenAt = now, freezeOrigin = PROTEST\n  (no inner payments — awaits the admin's resolveFrozen)
 Escrow --> Proxy: ok
 note right of Escrow

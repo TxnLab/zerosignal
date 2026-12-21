@@ -31,6 +31,58 @@ Kept above the version history rather than inside it because a heading here that
 generation would make "does this peer speak it?" unanswerable — nothing on the wire carries
 the answer.
 
+### 2026-12-16 — an enclave level for `Require-TEE`
+
+`Require-TEE` routed on one bit, attested, which admits a node whose bound posture forwards
+plaintext to an upstream outside any enclave on its zero-retention promise. That level stays.
+A payer can now also ask for nodes that answer in their own enclave (SPEC §3e "Routing: opt-in
+by request").
+
+- The level is asked for with `X-Zs-Require-TEE: enclave`, `Request.RequireEnclave` ↔
+  `requireEnclave`, or `Config.RequireEnclaveModels` ↔ `requireEnclaveModels`. The header
+  value is read as one comma-separated list across its lines in both SDKs, and Go's handler
+  now reads every line, not the first. Any other non-blank value keeps the attested level,
+  which is also how an older SDK reads `enclave`. The strictest source wins, across pooled
+  spellings too. No candidate is still `503 no_tee_capacity`, with its own message.
+- The verdict and the TEE status gain `PlaintextInEnclave` ↔ `plaintextInEnclave`, set only on
+  a passing dstack verdict whose bound posture is `in_enclave`. The level is
+  `TEEStatus.EnclaveOnly` ↔ `isTeeEnclaveOnly`: attested and `in_enclave`
+  (`operator_vectors.json`, `tee_verdict_vectors.json`). `/v1/zs/operators` reports
+  `enclave_only`, always, and `plaintext_in_enclave` when set.
+- It admits only `in_enclave`. A node forwarding to an upstream it appraised
+  (`upstream_attested`) fails it, carve-outs or not: under `aci/1` and `tinfoil/v3` the node
+  appraises only the front enclave, and the protocol and `carve_outs` ride the unsigned
+  `upstream_attestation` block. A posture version that binds both would let the level admit
+  `tinfoil-gateway/v1` routes.
+- The level describes the inference route. A request that lists a caller-initiated egress
+  tool still sends what that tool sends, and GPU CC mode is verified at neither level.
+
+### 2026-12-16 — `dstack-0.6.5` joins `OSImagesWithoutSSHDaemon`
+
+The `dstack-0.6.5` rootfs was scanned on 2026-12-16 and holds no SSH daemon and nothing else
+that reads a root credential (`go/attest/osimages.go` records the scan). The only reader of the
+list is the node-side ACI upstream compose policy (`RootBackdoorSafeOSImages`): an upstream on
+`dstack-0.6.5` that declares a root-backdoor env is now admitted with a
+`root_backdoor_env:<NAME>` carve-out instead of refused. `dstack-0.6.4` and
+`dstack-nvidia-0.5.12` stay unscanned.
+
+### 2026-12-16 — a protest sends no reply content
+
+On a `body_hash` mismatch the Algorand protest put the first 1800 bytes of the reconstructed
+reply in `dispute_excerpt`, on a public chain, without the host asking. It proved nothing
+either: only the whole reply hashes to `body_hash`. The node's signed receipt, which the
+contract verifies, is the evidence, and SPEC §3b now says a payer MUST NOT put reply bytes
+there.
+
+- `dispute_excerpt` always goes out empty, and the receipt check no longer keeps the reply's
+  plaintext for it.
+- API breaks: Go's `OpenHandle.Protest` lost its excerpt argument and
+  `escrow.ProtestArgs.DisputeExcerpt` is removed; TS `OpenHandle.protest` is now
+  `protest(receipt, reason, signal)` and `ProtestCall.disputeExcerpt` is removed.
+- The generated escrow client (`@txnlab/zerosignal/escrow-client`) still takes
+  `disputeExcerpt`, and the contract still accepts a non-empty one: a host calling it directly
+  must send it empty.
+
 ### 2026-12-10 — `tinfoil-gateway/v1` upstreams
 
 For a zs-node mode still to be released, in which the node uses Tinfoil's inference gateway,

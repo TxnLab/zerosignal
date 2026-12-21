@@ -520,7 +520,7 @@ async function protestFixture(name: string) {
         openFeesMicroalgos: 0,
         signedGroup: new Uint8Array(),
     })
-    const protest = (reason: ProtestReasonCode = ProtestReason.bodyHash) => h.protest(receipt, new TextEncoder().encode('no excerpt on Solana'), reason)
+    const protest = (reason: ProtestReasonCode = ProtestReason.bodyHash) => h.protest(receipt, reason)
     return { ...f, x, receipt, at, protest }
 }
 
@@ -1298,7 +1298,6 @@ describe('Solana settle confirmation', () => {
                 handle: h,
                 receipt: t.receipt,
                 computedHash: bodyHashOfBody(t.plaintext),
-                plaintext: t.plaintext,
                 settleGroup: '7',
                 hop: null,
             },

@@ -28,12 +28,6 @@ import type { NodeRef, Settlement, SettleKind } from './types.js'
 import { ReceiptError, ReceiptForAnotherTicketError, type ReceiptViolation, verifyReceipt } from './verify.js'
 
 /**
- * The contract's default maxDisputeExcerptBytes. The excerpt is cut to it so
- * a protest never reverts on size; below the contract's cap is always safe.
- */
-export const DISPUTE_EXCERPT_CAP = 1800
-
-/**
  * Bounds one ack or protest submit. It is detached from the caller's signal,
  * since a caller that leaves the moment it has its content must not abort the
  * settle, so this is what stops a wedged algod holding it forever.
@@ -178,8 +172,6 @@ export interface TurnReceipt {
     receipt: UsageReceipt
     /** sha256 of the body, or of the concatenated stream frames. */
     computedHash: Uint8Array
-    /** What the node delivered: the protest's excerpt. */
-    plaintext: Uint8Array
     /** The node's settle group, base64, when it sent one that decodes; else null. */
     settleGroup: string | null
     hop: RelayHop | null
@@ -400,12 +392,11 @@ export async function checkTurnReceipt(
     // receipt naming another ticket is a sig violation: where Algorand's
     // protest would take it, it freezes this ticket on evidence about another.
     if (handle === null || violation !== 'body_hash') return { submit: null, check }
-    const excerpt = t.plaintext.slice(0, DISPUTE_EXCERPT_CAP)
     return {
         submit: withSettle(async (signal) => {
             let call
             try {
-                call = await handle.protest(receipt, excerpt, protestReasonFor(violation), signal)
+                call = await handle.protest(receipt, protestReasonFor(violation), signal)
             } catch (perr) {
                 // A Solana protest that landed and failed paid its fee, which
                 // the turn reports as the ack path reports a failed settle's.

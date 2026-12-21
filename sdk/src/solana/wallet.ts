@@ -727,7 +727,7 @@ export class SolanaWallet implements WalletOpener {
         const h: OpenHandle = {
             ...fields,
             ackSettle: (receipt, settleGroup, signal) => this.#ackSettle(h, receipt, settleGroup ?? '', signal),
-            protest: (receipt, _excerpt, reason, signal) => this.#protest(h, receipt, reason, signal),
+            protest: (receipt, reason, signal) => this.#protest(h, receipt, reason, signal),
             freezeOverclaim: (receipt, signal) => this.#freezeOverclaim(h, receipt, signal),
             // Anyone may send either, so each races the node's own, and
             // whichever lands second fails on the closed ticket.

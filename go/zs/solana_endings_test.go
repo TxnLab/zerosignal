@@ -76,7 +76,7 @@ func newSolanaProtestFixture(t *testing.T, name string) *solanaProtestFixture {
 
 func (f *solanaProtestFixture) protest(t *testing.T) (string, uint64, error) {
 	t.Helper()
-	return f.handle.Protest(t.Context(), f.receipt, []byte("no excerpt on Solana"), escrow.ProtestReasonBodyHash)
+	return f.handle.Protest(t.Context(), f.receipt, escrow.ProtestReasonBodyHash)
 }
 
 // The handle's protest is the program's own, byte for byte, of an open ticket
@@ -193,7 +193,7 @@ func TestSolanaHandle_ProtestRefusesBeforeSigning(t *testing.T) {
 			if c.name == "a reason past a byte" {
 				reason = 256
 			}
-			_, _, err := f.handle.Protest(t.Context(), f.receipt, nil, reason)
+			_, _, err := f.handle.Protest(t.Context(), f.receipt, reason)
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("err = %v, want %q", err, c.want)
 			}
@@ -205,7 +205,7 @@ func TestSolanaHandle_ProtestRefusesBeforeSigning(t *testing.T) {
 
 	// 255 is the last reason the program's u8 carries, so it goes out.
 	f := newSolanaProtestFixture(t, "protest_pending")
-	if _, _, err := f.handle.Protest(t.Context(), f.receipt, nil, 0xff); err != nil || len(f.cluster.acks) != 1 {
+	if _, _, err := f.handle.Protest(t.Context(), f.receipt, 0xff); err != nil || len(f.cluster.acks) != 1 {
 		t.Fatalf("reason 255: err %v, %d sent", err, len(f.cluster.acks))
 	}
 }

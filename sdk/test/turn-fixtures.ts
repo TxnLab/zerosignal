@@ -118,7 +118,7 @@ export interface Scripted {
 /** An OpenHandle whose ack and protest answer from s, Go's scriptedSettleHandle. */
 export function handleOf(s: Scripted = {}) {
     const acks: [UsageReceipt, string | null, AbortSignal | undefined][] = []
-    const protests: [UsageReceipt, Uint8Array, number, AbortSignal | undefined][] = []
+    const protests: [UsageReceipt, number, AbortSignal | undefined][] = []
     const looks: string[] = []
     const h = {
         appCallTxId: 'APPCALL',
@@ -140,8 +140,8 @@ export function handleOf(s: Scripted = {}) {
             if (s.frozen !== undefined) res.frozen = s.frozen
             return res
         },
-        async protest(r: UsageReceipt, excerpt: Uint8Array, reason: number, signal?: AbortSignal) {
-            protests.push([r, excerpt, reason, signal])
+        async protest(r: UsageReceipt, reason: number, signal?: AbortSignal) {
+            protests.push([r, reason, signal])
             if (s.throws !== undefined) throw s.throws
             if (s.err) throw s.err
             return { txId: s.txid ?? '', feeMicroalgos: s.fee ?? 0 }

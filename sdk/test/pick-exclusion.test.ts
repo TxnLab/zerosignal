@@ -57,7 +57,7 @@ const request = (endpoint: '/v1/responses' | '/v1/chat/completions', body: strin
     model: MODEL,
     body,
     sizing: { model: MODEL, inputTokens: 100, maxOutputTokens: 100, inputTokensV2: 0, deriveMaxOutput: false, maxOutputCeiling: 0 },
-    requireTee: false,
+    requireTee: 'none' as const,
     toolBudgets: { generationMaxN: 0, editMaxN: 0 },
     prefs: extractRoutingPreferences('{}'),
 })

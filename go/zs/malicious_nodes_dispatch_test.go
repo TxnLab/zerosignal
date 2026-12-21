@@ -40,7 +40,7 @@ func (f *fakeSettlementHandle) AckSettle(_ context.Context, _ *ticket.UsageRecei
 	return AckResult{TxID: "STANDALONE_ACK_TXID", FeeMicroalgos: 5000, GroupRejected: f.groupRejected}, nil
 }
 
-func (f *fakeSettlementHandle) Protest(_ context.Context, _ *ticket.UsageReceipt, _ []byte, _ escrow.ProtestReasonCode) (string, uint64, error) {
+func (f *fakeSettlementHandle) Protest(_ context.Context, _ *ticket.UsageReceipt, _ escrow.ProtestReasonCode) (string, uint64, error) {
 	f.protestCalls++
 	return "", 0, nil
 }
@@ -98,7 +98,7 @@ func TestRunReceiptChecks_ExcludesNodeOnGroupRejection(t *testing.T) {
 
 	check := srv.runReceiptChecks(
 		context.Background(), endpointChatCompletions, "test-model",
-		tkt, op, handle, receipt, computed, plaintext, group, nil,
+		tkt, op, handle, receipt, computed, group, nil,
 	)
 
 	if !check.excluded {
@@ -116,7 +116,7 @@ func TestRunReceiptChecks_ExcludesNodeOnGroupRejection(t *testing.T) {
 	honestHandle := &fakeSettlementHandle{groupRejected: false}
 	honest := honestSrv.runReceiptChecks(
 		context.Background(), endpointChatCompletions, "test-model",
-		tkt, op, honestHandle, receipt, computed, plaintext, group, nil,
+		tkt, op, honestHandle, receipt, computed, group, nil,
 	)
 	if honest.excluded {
 		t.Error("an honest settle reported an exclusion")
@@ -189,7 +189,7 @@ func TestPickCandidates_ExcludedNodeOffContinuationPins(t *testing.T) {
 	for _, policy := range []AffinityPolicy{AffinityNone, AffinityPrefer, AffinityStrict} {
 		srv.cfg.Affinity.Policy = policy
 		pick, err := srv.pickCandidates(context.Background(), endpointResponses, routingModel, responseBody,
-			sizing, false, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
+			sizing, teeNone, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
 		if err != nil {
 			t.Fatalf("pickCandidates (%s): %v", policy, err)
 		}
@@ -207,7 +207,7 @@ func TestPickCandidates_ExcludedNodeOffContinuationPins(t *testing.T) {
 		srv.log = slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 		srv.cfg.Affinity.Policy = policy
 		pick, err := srv.pickCandidates(context.Background(), endpointChatCompletions, routingModel, toolBody,
-			sizing, false, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
+			sizing, teeNone, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
 		if err != nil {
 			t.Fatalf("pickCandidates (%s): %v", policy, err)
 		}
@@ -238,7 +238,7 @@ func TestPickCandidates_ExcludedNewestPinIsNoPreference(t *testing.T) {
 
 	body := []byte(`{"model":"` + routingModel + `","messages":[{"role":"tool","tool_call_id":"call_old"},{"role":"tool","tool_call_id":"call_new"}]}`)
 	pick, err := srv.pickCandidates(context.Background(), endpointChatCompletions, routingModel, body,
-		SizingRequest{Model: routingModel, InputTokens: 100, MaxOutputTokens: 100}, false, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
+		SizingRequest{Model: routingModel, InputTokens: 100, MaxOutputTokens: 100}, teeNone, selection.ImageToolBudgets{}, selection.RoutingPreferences{})
 	if err != nil {
 		t.Fatalf("pickCandidates: %v", err)
 	}

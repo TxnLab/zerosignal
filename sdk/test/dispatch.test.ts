@@ -584,6 +584,64 @@ describe('an empty pick', () => {
         }
     })
 
+    // An attested node forwarding to any upstream, appraised or not, passes
+    // the attested level and fails the enclave one. As Go's
+    // TestDispatch_RequireEnclave_OnlyForwardersIsNoTEECapacity.
+    it('is no_tee_capacity at the enclave level when only attested forwarders serve the model', async () => {
+        const attested = {
+            mode: 'dstack-tdx',
+            attestedAt: 0,
+            verifierId: 'dstack-tdx',
+            verified: true,
+            failureTag: '',
+            osImageChecked: true,
+            composeReleaseChecked: true,
+        }
+        const appraised = { ...attested, upstreamAppraised: true as const }
+        const carvedOut = { ...appraised, upstreamCarveOuts: ['root_backdoor_env:DSTACK_ROOT_PUBLIC_KEY'] }
+        for (const [name, req, depsOver] of [
+            ['request', { requireEnclave: true }, {}],
+            ['request asking for both levels', { requireTee: true, requireEnclave: true }, {}],
+            ['config', {}, { requireEnclaveModels: [MODEL] }],
+            ['config listing both levels', {}, { requireTeeModels: [MODEL], requireEnclaveModels: [MODEL] }],
+            ['attested request, enclave config', { requireTee: true }, { requireEnclaveModels: [MODEL] }],
+        ] as const) {
+            const forwarders = [op(1, { tee: attested }), op(2, { tee: carvedOut }), op(3, { tee: appraised })]
+            const h = harness(forwarders, { deps: depsOver })
+            const em = await h.run(chat(), req)
+            expect(em.failed, name).toMatchObject({
+                code: 'no_tee_capacity',
+                message: 'no operator with current TEE attestation that answers in its own enclave can serve this request',
+            })
+            expect(h.rc.calls, name).toEqual([])
+        }
+        // The control: the attested level takes them.
+        const h = harness([op(1, { tee: attested })])
+        const em = await h.run(chat(), { requireTee: true })
+        expect(em.failed).toBeUndefined()
+        expect(ids(h.rc.calls)).toEqual([1])
+    })
+
+    it('takes an in_enclave node at the enclave level, past attested forwarders', async () => {
+        const attested = {
+            mode: 'dstack-tdx',
+            attestedAt: 0,
+            verifierId: 'dstack-tdx',
+            verified: true,
+            failureTag: '',
+            osImageChecked: true,
+            composeReleaseChecked: true,
+        }
+        const h = harness([
+            op(1, { tee: attested }),
+            op(2, { tee: { ...attested, upstreamAppraised: true } }),
+            op(3, { tee: { ...attested, plaintextInEnclave: true } }),
+        ])
+        const em = await h.run(chat(), { requireEnclave: true })
+        expect(em.failed).toBeUndefined()
+        expect(ids(h.rc.calls)).toEqual([3])
+    })
+
     it('lists each node the sizing filter refused, with the limit it blew', async () => {
         const failed = await fail([withCap(op(1), { contextWindow: 4 }), withCap(op(2), { maxOutputTokens: 64 })])
         expect(failed.code).toBe('context_length_exceeded')
@@ -1078,6 +1136,39 @@ describe('the reserve request', () => {
             })
             const em = await h.run(chat(), { requireTee })
             const label = `requireTee=${requireTee} healedVerified=${healedVerified}`
+            expect(h.rc.calls.length, label).toBe(wantSecond ? 2 : 1)
+            if (wantSecond) expect(em.runs[0]!.op, label).toBe(healed)
+            else expect(em.runs, label).toEqual([])
+        }
+    })
+
+    // The same re-check at the enclave level: a node that was enclave-only
+    // under its old key and comes back an attested forwarder is refused.
+    it('takes a re-probed node for an enclave request only if enclave-only under its new key', async () => {
+        const attested = {
+            mode: 'dstack-tdx',
+            attestedAt: 0,
+            verifierId: 'dstack-tdx',
+            verified: true,
+            failureTag: '',
+            osImageChecked: true,
+            composeReleaseChecked: true,
+        }
+        const inEnclave = { ...attested, plaintextInEnclave: true as const }
+        for (const [healedTee, wantSecond] of [
+            [attested, false],
+            [inEnclave, true],
+        ] as const) {
+            const healed = op(1, { tee: healedTee })
+            const h = harness([op(1, { tee: inEnclave })], {
+                registry: { reprobeEphemeral: async () => healed },
+                answer: async (o, req, _hop, n) => {
+                    if (n === 0) throw new NoEphemeralError()
+                    return reservedFor(o, req)
+                },
+            })
+            const em = await h.run(chat(), { requireEnclave: true })
+            const label = `healed enclave-only=${wantSecond}`
             expect(h.rc.calls.length, label).toBe(wantSecond ? 2 : 1)
             if (wantSecond) expect(em.runs[0]!.op, label).toBe(healed)
             else expect(em.runs, label).toEqual([])
@@ -2191,6 +2282,7 @@ describe('the Client’s parts', () => {
             privacy: 'direct',
             allowPrivacyOverride: true,
             requireTeeModels: ['other'],
+            requireEnclaveModels: ['enclaved'],
             retryBudget: 1234,
             remedies: { raiseSpendCap: 'raise it here' },
         })
@@ -2202,6 +2294,7 @@ describe('the Client’s parts', () => {
         expect(deps).toMatchObject({
             allowPrivacyOverride: true,
             requireTeeModels: ['other'],
+            requireEnclaveModels: ['enclaved'],
             retryBudget: 1234,
             remedies: cfg.remedies,
         })
@@ -2494,6 +2587,32 @@ describe('a node serving the model under another spelling', () => {
     ])('is gated by require_tee_models naming %s when %s is asked for', async (listed, requested, gated) => {
         const h = harness([spelling(1, MODEL), spelling(2, 'other')], {
             deps: { requireTeeModels: [listed] },
+            answer: async () => Promise.reject(new ReserveHTTPError({ status: 400, code: 'invalid_request' })),
+        })
+        const em = await h.run(`{"model":"${requested}","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}`)
+        expect(em.failed!.code === 'no_tee_capacity').toBe(gated)
+    })
+
+    // As Go's TestDispatch_RequireEnclaveFollowsTheModelAcrossSpellings. The
+    // nodes are attested forwarders and the requested id is on the attested
+    // list, so only the enclave gate refuses them.
+    it.each([
+        ['other', MODEL, true],
+        [MODEL, 'other', true],
+        ['unrelated', MODEL, false],
+    ])('is gated by require_enclave_models naming %s when %s is asked for', async (listed, requested, gated) => {
+        const attested = {
+            mode: 'dstack-tdx',
+            attestedAt: 0,
+            verifierId: 'dstack-tdx',
+            verified: true,
+            failureTag: '',
+            osImageChecked: true,
+            composeReleaseChecked: true,
+        }
+        const forwarder = (id: number, model: string) => Object.assign(spelling(id, model), { tee: attested })
+        const h = harness([forwarder(1, MODEL), forwarder(2, 'other')], {
+            deps: { requireTeeModels: [requested], requireEnclaveModels: [listed] },
             answer: async () => Promise.reject(new ReserveHTTPError({ status: 400, code: 'invalid_request' })),
         })
         const em = await h.run(`{"model":"${requested}","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}`)

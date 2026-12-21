@@ -440,7 +440,17 @@ func (s *Client) FeeRate() (feeBps uint64, ok bool) { return s.feeRateNow() }
 
 func (c *Config) relayByDefault() bool { return c.Privacy != PrivacyDirect }
 
-func (c *Config) teeRequired(model string) bool { return slices.Contains(c.RequireTEEModels, model) }
+// teeFor is the level the Config's model lists put on model, the stricter
+// when both name it.
+func (c *Config) teeFor(model string) teeRequirement {
+	switch {
+	case slices.Contains(c.RequireEnclaveModels, model):
+		return teeEnclave
+	case slices.Contains(c.RequireTEEModels, model):
+		return teeAttested
+	}
+	return teeNone
+}
 
 // networkName names the chain in a funding error, spelled as the handler's
 // funding hint compares it.
@@ -456,8 +466,9 @@ type settlementHandle interface {
 	// falls back to the standalone path (payer pays ~5,000 µALGO outer fee).
 	AckSettle(ctx context.Context, receipt *ticket.UsageReceipt, settleGroup string) (AckResult, error)
 	// Protest freezes the ticket. The payer signs and pays for it, so the fee
-	// is the payer's.
-	Protest(ctx context.Context, receipt *ticket.UsageReceipt, excerpt []byte, reason escrow.ProtestReasonCode) (txid string, feeMicroalgos uint64, err error)
+	// is the payer's. It takes no reply content: the protest goes on a public
+	// chain.
+	Protest(ctx context.Context, receipt *ticket.UsageReceipt, reason escrow.ProtestReasonCode) (txid string, feeMicroalgos uint64, err error)
 }
 
 // WalletOpener is the escrow side of the payer: *Wallet, or a fake that

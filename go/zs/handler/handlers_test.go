@@ -650,6 +650,52 @@ func TestHandleOperators_CarriesTheUpstreamAppraisal(t *testing.T) {
 	}
 }
 
+// enclave_only is the routing answer, so it is always present; the in_enclave
+// input beside it is shown only when set.
+func TestHandleOperators_CarriesTheEnclaveLevel(t *testing.T) {
+	op := func(id uint64, inEnclave, appraised bool) zs.Operator {
+		return zs.Operator{
+			ID: id, BaseURL: fmt.Sprintf("http://%d", id), Reachable: true,
+			ProtoVersion: wire.ProtoVersion, Models: []string{"m"},
+			TEE: &zs.TEEStatus{Mode: "dstack-tdx", Verified: true, OSImageChecked: true, ComposeReleaseChecked: true,
+				PlaintextInEnclave: inEnclave, UpstreamAppraised: appraised},
+		}
+	}
+	// In-enclave, but not attested: routing refuses it, so the listing must too.
+	unattested := op(4, true, false)
+	unattested.TEE.ComposeReleaseChecked = false
+	reg, err := zs.NewStaticRegistryProvider([]zs.Operator{op(1, true, false), op(2, false, true), op(3, false, false), unattested})
+	if err != nil {
+		t.Fatalf("registry: %v", err)
+	}
+	s := testServer(testConfig(), deps{RegistryProvider: reg})
+	w := httptest.NewRecorder()
+	s.handleOperators(w, httptest.NewRequest(http.MethodGet, "/v1/zs/operators", nil))
+
+	var got struct {
+		Operators []struct {
+			OperatorID uint64                     `json:"operator_id"`
+			TEE        map[string]json.RawMessage `json:"tee"`
+		} `json:"operators"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	want := map[uint64][2]string{1: {"true", "true"}, 2: {"false", ""}, 3: {"false", ""}, 4: {"false", "true"}}
+	for _, o := range got.Operators {
+		w := want[o.OperatorID]
+		if g := string(o.TEE["enclave_only"]); g != w[0] {
+			t.Errorf("operator %d enclave_only = %q, want %q", o.OperatorID, g, w[0])
+		}
+		if g := string(o.TEE["plaintext_in_enclave"]); g != w[1] {
+			t.Errorf("operator %d plaintext_in_enclave = %q, want %q", o.OperatorID, g, w[1])
+		}
+	}
+	if len(got.Operators) != len(want) {
+		t.Fatalf("%d operators, want %d", len(got.Operators), len(want))
+	}
+}
+
 func TestHandleOperators_EmptyRegistryReturnsEmptyList(t *testing.T) {
 	s := testServer(testConfig(), deps{})
 

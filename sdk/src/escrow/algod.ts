@@ -450,7 +450,7 @@ export class AlgodEscrowChain implements EscrowChain {
             c.payer,
             {
                 method: 'protest',
-                args: [c.ticketIdRaw, c.amountCharged, c.receiptDigest, c.receiptSig, c.disputeExcerpt, BigInt(c.reason)],
+                args: [c.ticketIdRaw, c.amountCharged, c.receiptDigest, c.receiptSig, new Uint8Array(), BigInt(c.reason)],
                 boxes: [ticketBoxKey(c.ticketIdRaw), operatorBoxKey(c.operatorId), nodeBoxKey(c.operatorId, c.nodeId)],
                 inners: 3n,
             },

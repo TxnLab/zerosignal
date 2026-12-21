@@ -325,6 +325,7 @@ describe('resolveConfig', () => {
             privacy: 'direct',
             allowPrivacyOverride: true,
             requireTeeModels: ['m'],
+            requireEnclaveModels: ['e'],
             affinity: { policy: 'none', ttl: 11, max: 12 },
             maxOutputCeiling: 4096,
             maxOutputByModel: { m: 7 },
@@ -352,6 +353,7 @@ describe('resolveConfig', () => {
             privacy: 'direct',
             allowPrivacyOverride: true,
             requireTeeModels: ['m'],
+            requireEnclaveModels: ['e'],
             disableTee: false,
             affinity: { policy: 'none', ttl: 11, max: 12 },
             maxOutputCeiling: 4096,
@@ -437,6 +439,10 @@ describe('resolveConfig', () => {
         expect(resolveConfig({ ...base, disableTee: true, requireTeeModels: ['m'] }).warnings).toHaveLength(1)
         expect(resolveConfig({ ...base, disableTee: true }).warnings).toEqual([])
         expect(resolveConfig({ ...base, requireTeeModels: ['m'] }).warnings).toEqual([])
+        const enclaveOff = resolveConfig({ ...base, disableTee: true, requireEnclaveModels: ['e'] }).warnings
+        expect(enclaveOff).toHaveLength(1)
+        expect(enclaveOff[0]).toContain('requireEnclaveModels ["e"] have no route')
+        expect(resolveConfig({ ...base, requireEnclaveModels: ['e'] }).warnings).toEqual([])
     })
 
     // Go's resolution: DisableTEE wins, an unset verifier is the default one.

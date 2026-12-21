@@ -285,7 +285,6 @@ export function bufferedResponder(deps: ResponderDeps, call: SealedCall, slot?: 
                     handle,
                     receipt,
                     computedHash: bodyHashOfBody(plaintext),
-                    plaintext,
                     settleGroup: settleGroupOf(meta, settleGroupHdr),
                     hop,
                     slot,

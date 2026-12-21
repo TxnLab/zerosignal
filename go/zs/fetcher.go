@@ -1380,14 +1380,15 @@ func (s *ChainOperatorSource) probeAttestation(ctx context.Context, op *Operator
 	}
 	verdict := s.TEEVerifier.Verify(ctx, advertised, bundle, op.TEENode())
 	op.TEE = &TEEStatus{
-		Mode:              advertised.Mode,
-		AttestedAt:        verdict.AttestedAt,
-		VerifierID:        verdict.VerifierID,
-		Verified:          verdict.Pass,
-		FailureTag:        verdict.FailureTag,
-		AttestedModelIDs:  verdict.AttestedModelIDs,
-		UpstreamCarveOuts: verdict.UpstreamCarveOuts,
-		UpstreamAppraised: verdict.UpstreamAppraised,
+		Mode:               advertised.Mode,
+		AttestedAt:         verdict.AttestedAt,
+		VerifierID:         verdict.VerifierID,
+		Verified:           verdict.Pass,
+		FailureTag:         verdict.FailureTag,
+		AttestedModelIDs:   verdict.AttestedModelIDs,
+		UpstreamCarveOuts:  verdict.UpstreamCarveOuts,
+		UpstreamAppraised:  verdict.UpstreamAppraised,
+		PlaintextInEnclave: verdict.PlaintextInEnclave,
 	}
 	if c := verdict.MeasurementChecks; c != nil {
 		op.TEE.OSImageChecked = c.OSImage

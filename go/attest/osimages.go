@@ -143,14 +143,55 @@ func TrustedDstackOSImages() []string {
 // IMAGE, not the upstream's own containers; see ComposePolicy
 // .RootBackdoorSafeOSImages for that half.
 //
-// THE LIST IS EMPTY. The two images scanned, dstack-0.5.9 and 0.5.12, are no
+// DSTACK-0.6.5, scanned 2026-12-16 by the same four steps (the steps above
+// describe 0.5.x where the two differ). From Dstack-TEE/dstack release
+// mkosi-os-v0.6.5, asset dstack-0.6.5.tar.gz (metadata.json is_dev false).
+//  1. digest.txt == sha256(sha256sum.txt) == the os-image-hash below, and all
+//     nine listed artifacts re-hash. The rootfs is now a GPT disk whose one
+//     partition, dstack-rootfs, holds the squashfs with its verity tree after
+//     it, so the partition was cut out (sectors 2048..+1193984) and verified
+//     as /init opens it: `veritysetup verify part part c9092cf7…f070
+//     --hash-offset=605732864` passes, and a one-digit-wrong hash fails.
+//     Those are the dstack.rootfs_hash and dstack.rootfs_size of the cmdline
+//     TestBootChain065_PinsTheScannedCmdline replays to the row's RTMR2, so
+//     the scanned rootfs is the one the measured boot mounts.
+//  2. The squashfs is zstd-compressed; `unsquashfs -lls` lists 15,243
+//     entries, one per inode, and all ten control names are present.
+//  3. No sshd, ssh, scp, sftp-server, ssh-keygen, ssh-agent, dropbear,
+//     tinyssh, host keys, ssh.service or systemd-ssh-generator. What "ssh"
+//     names remain have nothing to run them: an sshd_config.d fragment and
+//     an ssh.service.d drop-in (for the development image) whose binaries
+//     and unit are absent, systemd's client proxy helpers with no client,
+//     ssh-access.target, an empty /root/.ssh, and libssh2. One writer of
+//     /root/.ssh/authorized_keys exists, tmpfiles' provision.conf fed by the
+//     ssh.authorized_keys.root credential; the measured cmdline's
+//     systemd.import_credentials=no disables it, and no server would read
+//     the file. Nothing in dstack-util, dstack-guest-agent or dstack-volume
+//     reads authorized_keys, ssh_authorized_keys or a root password from
+//     /dstack/user_config; dstack-util reads only its launch token there.
+//  4. The initramfs holds no getty, login, su or sulogin links, only the
+//     static busybox (which has those applets, invoked by nothing) and
+//     veritysetup, and /init still panics on failure. The rootfs has no
+//     agetty or login; getty@, serial-getty@ and debug-shell are masked, and
+//     getty.target is again a dangling want. The kernel is built without
+//     MAGIC_SYSRQ and without VT. systemd-firstboot is enabled but skipped
+//     (/etc is read-only squashfs at sysinit, and credential import is off).
+//     sulogin's starters and the OnFailure ordering are as above, root is
+//     `*`, and nothing references DSTACK_ROOT_PASSWORD.
+//
+// So on 0.6.5 the cmdline premise carries a second rule as well:
+// systemd.import_credentials=no. TestBootChain065_PinsTheScannedCmdline
+// shows the boot-chain row's RTMR2, read from a production quote, is the
+// replay of exactly the published cmdline, switch included.
+//
+// What stays off the list: dstack-0.5.9 and 0.5.12 were scanned but are no
 // longer trusted (TrustedDstackBootChains), and this list must stay a subset
-// of that one. dstack-nvidia-0.5.12 and the 0.6 line (0.6.4, 0.6.5) are
-// trusted, but their rootfs has not been enumerated. The nvidia rootfs is a
-// different, larger image, and the 0.6 images are a different build
-// (Debian/mkosi), so none inherits a scan, and no 0.6 release inherits
-// another's. An upstream on any of them gets the STRICT root-backdoor rule.
-// Add an image once its scan is run, not before.
+// of that one. dstack-nvidia-0.5.12 and dstack-0.6.4 are trusted and not
+// scanned: the nvidia rootfs is a different, larger image, and no 0.6
+// release inherits another's scan. An upstream on either gets the STRICT
+// root-backdoor rule. Add an image once its scan is run, not before.
 func OSImagesWithoutSSHDaemon() []string {
-	return []string{}
+	return []string{
+		"4771a29e03e93f0e2d5e37174cd8bb1112942c9689deb36b16c5df9e183d8623", // dstack-0.6.5
+	}
 }

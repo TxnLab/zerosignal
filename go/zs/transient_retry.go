@@ -198,8 +198,8 @@ func sleepCtx(ctx context.Context, d time.Duration) bool {
 // candidate, tracked across attempts by reprobed, because a node with no live
 // ephemeral will keep refusing however many times we ask.
 //
-// When requireTEE is set, a re-probed operator counts only if it is attested
-// under its new key. The verdict is keyed by the ephemeral, so the re-probe
+// When requireTEE is set, a re-probed operator counts only if it meets that
+// level under its new key. The verdict is keyed by the ephemeral, so the re-probe
 // that hands back a new one also leaves the old verdict behind; pick's TEE
 // filter never sees the refreshed operator, so without this check the request
 // would be sealed to a key nothing attested.
@@ -214,7 +214,7 @@ func (s *Client) reserveWithTransientRetry(
 	hop *RelayHop,
 	relaySel []selection.Operator,
 	usePrivacy bool,
-	requireTEE bool,
+	requireTEE teeRequirement,
 	deadline time.Time,
 	resize func(Operator, *ticket.ReserveRequest),
 ) reserveAttempt {
@@ -227,8 +227,8 @@ func (s *Client) reserveWithTransientRetry(
 		},
 		reprobe: func(op Operator) (Operator, bool) {
 			refreshed, ok := s.registryProvider.ReprobeEphemeral(ctx, op)
-			if ok && requireTEE && !refreshed.IsTEEAttested() {
-				s.log.Warn("re-probed node is not attested under its new key; skipping it",
+			if ok && !requireTEE.admits(refreshed) {
+				s.log.Warn("re-probed node does not meet the request's TEE level under its new key; skipping it",
 					"operator_id", refreshed.ID, "node_id", refreshed.NodeID)
 				return op, false
 			}

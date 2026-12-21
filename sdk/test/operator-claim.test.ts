@@ -49,7 +49,6 @@ function run(deps: ReceiptCheckDeps, f: Fixture, handle: OpenHandle, o: { matchi
         handle,
         receipt: f.receipt,
         computedHash: computed,
-        plaintext: f.plaintext,
         settleGroup: o.group ?? null,
         hop: null,
     })

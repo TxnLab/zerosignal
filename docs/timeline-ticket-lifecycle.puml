@@ -100,7 +100,8 @@
 '      protest() is the payer's one-call freeze primitive: callable while
 '      status is OPEN or PENDING_SETTLE and before [F], it runs an in-contract
 '      ed25519verify_bare over the operator's receipt sig (under the key the
-'      ticket recorded at open) and carries a length-capped dispute_excerpt.
+'      ticket recorded at open). Its dispute_excerpt argument is sent empty:
+'      the chain is public, and the signed receipt is the evidence.
 '      open() and settle() instead authenticate the operator via Algorand
 '      consensus (no in-contract ed25519verify_bare). A FROZEN ticket is
 '      closed by the admin's resolveFrozen, which splits the escrow.
