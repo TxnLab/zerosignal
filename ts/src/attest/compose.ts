@@ -292,6 +292,21 @@ export function phalaPreLaunchDigests(): readonly string[] {
 }
 
 /**
+ * The init scripts a ZeroSignal verifier recognizes. Go's
+ * `PhalaInitScriptDigests`, whose doc says what each script does and why it is
+ * safe to recognize; the compose vectors pin the two together.
+ *
+ * Phala Cloud's API adds these itself when a CVM is deployed or updated. The
+ * entry is "signed user_config verification v1" (1599 bytes, 2026-12-22): it
+ * keeps the user_config the host supplied only under a signature for this app,
+ * and otherwise writes {}. That file is unmeasured, so the host can write less
+ * with the script than without.
+ */
+export function phalaInitScriptDigests(): readonly string[] {
+    return ['31bdb7e71f97cdfdbb9360976dfc7bc30edfb4cce58cbfe43e9481db6a5dd605']
+}
+
+/**
  * The key_provider_id values of Phala Cloud's KMS: the DER-encoded P-256
  * public key of its CA. Go's `PhalaKMSKeyProviderIDs`; the compose vectors
  * pin the two together.
@@ -396,6 +411,7 @@ export function zeroSignalComposePolicy(): ComposePolicy {
         enforceEnvAllowlist: true,
 
         preLaunchScriptDigests: phalaPreLaunchDigests(),
+        initScriptDigests: phalaInitScriptDigests(),
 
         keyProvider: 'kms',
         keyProviderIds: phalaKMSKeyProviderIds(),

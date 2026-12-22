@@ -31,6 +31,28 @@ Kept above the version history rather than inside it because a heading here that
 generation would make "does this peer speak it?" unanswerable — nothing on the wire carries
 the answer.
 
+### 2026-12-22 — Phala's init script that checks `user_config`
+
+A node updated on Phala on 2026-12-22 was refused with an `init_script` compose violation,
+though its operator had set no script: Phala Cloud's API now adds one itself. A node deployed
+or updated from then on can carry it, and a payer on an older build refuses that node whatever
+release it runs.
+
+- `PhalaInitScriptDigests` ↔ `phalaInitScriptDigests` lists the script, "signed user_config
+  verification v1" (`31bdb7e7…`, 1599 bytes, `testdata/attest/init_user_config_v1.txt`), and
+  `ZeroSignalComposePolicy` ↔ `zeroSignalComposePolicy` sets it as `InitScriptDigests`. The
+  policy for a third-party upstream lists none.
+- The script runs as root before dockerd and the pre-launch script. It keeps the host-supplied
+  `user_config` only under a signature, by a key written into the script, over the node's app
+  id and the payload, and writes `{}` when that check fails. `user_config` is unmeasured, so
+  the host can write less with the script than without it. It can still carry
+  `ssh_authorized_keys`, which are useless on `dstack-0.6.5`, the one image found to run no SSH
+  server (`OSImagesWithoutSSHDaemon`).
+- The scripts Phala lets a customer turn on by name (`docker_cleanup`, `env_merge`) are not
+  listed, so a node running one is refused.
+- The `phala_2026_12_init_script_user_config*` document vectors carry the real script, a copy
+  holding another key, and a second script beside it.
+
 ### 2026-12-16 — an enclave level for `Require-TEE`
 
 `Require-TEE` routed on one bit, attested, which admits a node whose bound posture forwards

@@ -510,6 +510,11 @@ func TestACIUpstreamPolicy_IsNotTheNodePolicy(t *testing.T) {
 			"policy carrying the zs-node list refuses the real gateway's boot hook",
 			got, ACIUpstreamPreLaunchDigests())
 	}
+	// Nor may it borrow the zs-node init scripts: no upstream has been measured
+	// running one.
+	if got := ACIUpstreamComposePolicy(nil).InitScriptDigests; len(got) != 0 {
+		t.Fatalf("the upstream policy accepts init scripts %v, none measured on an upstream", got)
+	}
 }
 
 // TestACIUpstreamPolicy_AppraisesAThirdPartyDocument runs the CONSTRUCTED policy

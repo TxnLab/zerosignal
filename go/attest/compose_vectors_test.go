@@ -201,8 +201,8 @@ func composePolicies(t *testing.T) map[string]ComposePolicy {
 	storage := ZeroSignalComposePolicy()
 	storage.StorageFS = "ext4"
 
-	// Blesses one init script, upper-cased so the hex comparison is pinned
-	// too. No shipped policy lists one.
+	// Blesses one init script no shipped policy lists, upper-cased so the hex
+	// comparison is pinned too.
 	initBlessed := ZeroSignalComposePolicy()
 	initBlessed.InitScriptDigests = []string{strings.ToUpper(initBlessedDigest)}
 
@@ -296,6 +296,71 @@ func TestPhalaPreLaunchDigests_TrustsV0021(t *testing.T) {
 	sum := sha256.Sum256([]byte(prelaunchV0021(t)))
 	if !slices.Contains(PhalaPreLaunchDigests(), hex.EncodeToString(sum[:])) {
 		t.Fatalf("PhalaPreLaunchDigests() no longer lists v0.0.21 (%x)", sum)
+	}
+}
+
+// initUserConfigV1 is Phala's init script "signed user_config verification v1",
+// the bytes a dstack-0.6.5 node updated on 2026-12-22 measured.
+func initUserConfigV1(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(prelaunchDir, "init_user_config_v1.txt"))
+	if err != nil {
+		t.Fatalf("read the user_config script: %v", err)
+	}
+	return string(b)
+}
+
+// initUserConfigOtherKey is that script with one byte of the embedded key
+// changed, past the DER header, so it still names an Ed25519 key.
+func initUserConfigOtherKey(t *testing.T) string {
+	t.Helper()
+	script := initUserConfigV1(t)
+	other := strings.Replace(script, "AyEAJBbb", "AyEAJBbc", 1)
+	if other == script {
+		t.Fatal("the script no longer holds the key this changes")
+	}
+	return other
+}
+
+// phala202612 is a release node's document as Phala wrote it on 2026-12-22,
+// running the given init scripts.
+func phala202612(t *testing.T, release string, initScripts ...string) string {
+	t.Helper()
+	b, err := json.Marshal(initScripts)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	return `{"manifest_version":"3","runner":"docker-compose","docker_compose_file":` +
+		jsonString(t, release) +
+		`,"allowed_envs":["NODE_LLM_OPENAI_API_KEY"],"init_script":` + string(b) +
+		`,"key_provider":"kms","key_provider_id":"` + PhalaKMSKeyProviderIDs()[0] + `",` +
+		`"pre_launch_script":` + jsonString(t, prelaunchV0021(t)) + `,` +
+		`"port_policy":{"ports":[{"port":8090,"pp":false},{"port":9090,"pp":false}],` +
+		`"restrict_mode":true}}`
+}
+
+// TestPhalaInitScriptDigests_TrustsUserConfigV1 is TrustsV0021 for the init
+// script: the document vectors record whatever Go decides, so they alone would
+// follow a digest dropped from Go's list. The altered copies must stay refused.
+func TestPhalaInitScriptDigests_TrustsUserConfigV1(t *testing.T) {
+	release := realisticCompose(realImage, someConfig)
+	verify := func(scripts ...string) error {
+		doc := phala202612(t, release, scripts...)
+		_, err := VerifyAppCompose(doc, sealed(doc), ZeroSignalComposePolicy())
+		return err
+	}
+	script := initUserConfigV1(t)
+	if err := verify(script); err != nil {
+		t.Fatalf("Phala's user_config script is refused: %v", err)
+	}
+	for name, scripts := range map[string][]string{
+		"another signing key": {initUserConfigOtherKey(t)},
+		"a trailing newline":  {script + "\n"},
+		"a second script":     {script, "echo hi"},
+	} {
+		if err := verify(scripts...); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
 	}
 }
 
@@ -1252,6 +1317,26 @@ func buildDocumentVectors(t *testing.T, release string, policies map[string]Comp
 				`"pre_launch_script":` + jsonString(t, prelaunchV0021(t)) + `,` +
 				`"port_policy":{"ports":[{"port":8090,"pp":false},{"port":9090,"pp":false}],` +
 				`"restrict_mode":true}}`,
+			"zerosignal",
+		},
+		{
+			"phala_2026_12_init_script_user_config",
+			"the shape Phala's update wrote on 2026-12-22: the real init script that " +
+				"checks user_config's signature. Clean, so a digest dropped from either " +
+				"language's list fails here",
+			phala202612(t, release, initUserConfigV1(t)),
+			"zerosignal",
+		},
+		{
+			"phala_2026_12_init_script_user_config_altered",
+			"the same script holding another signing key: one byte is another script",
+			phala202612(t, release, initUserConfigOtherKey(t)),
+			"zerosignal",
+		},
+		{
+			"phala_2026_12_init_script_user_config_and_another",
+			"a recognized script does not cover for one beside it",
+			phala202612(t, release, initUserConfigV1(t), "echo hi"),
 			"zerosignal",
 		},
 		{

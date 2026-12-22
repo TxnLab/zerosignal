@@ -857,6 +857,11 @@ describe('zeroSignalComposePolicy', () => {
         expect(p.enforceEnvAllowlist).toBe(true)
         expect(p.allowedEnvSuffixes).toEqual(['_MNEMONIC'])
         expect(p.preLaunchScriptDigests).toEqual(phalaPreLaunchDigests())
+        // From the script's own bytes, not the list: a digest dropped here
+        // would otherwise agree with itself.
+        expect(p.initScriptDigests).toEqual([
+            hexOf(fs.readFileSync(path.join(testdataDir, 'attest/init_user_config_v1.txt'), 'utf8')),
+        ])
         expect(p.toggles?.local_key_provider_enabled).toBe(false)
         // Pinned by VALUE here and cross-checked against Go's own slice in
         // attest-compose-vectors.test.ts. Both are needed: this one catches

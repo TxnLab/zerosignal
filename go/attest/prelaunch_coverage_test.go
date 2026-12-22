@@ -14,8 +14,9 @@ import (
 	"testing"
 )
 
-// prelaunchDir holds the pre-launch scripts captured off real CVMs, one file
-// per script, named for the version it self-identifies as. The v0.0.19 script
+// prelaunchDir holds the pre-launch (prelaunch_*.txt) and init (init_*.txt)
+// scripts captured off real CVMs, one file per script, named for the version it
+// self-identifies as. The v0.0.19 script
 // is NOT here: it lives inside ds_info.json, because the replay tests need it
 // attached to the quote that measured it, and a second copy would be a second
 // thing to keep in step.
@@ -112,6 +113,34 @@ func TestPhalaPreLaunchDigests_ScriptSizesAreWhatTheDocClaims(t *testing.T) {
 		if got.bytes != size {
 			t.Errorf("%s is %d bytes, want %d (%s)", digest, got.bytes, size, got.origin)
 		}
+	}
+}
+
+// TestPhalaInitScriptDigests_EveryEntryHasItsScript holds init scripts to the
+// same rule, and pins the size PhalaInitScriptDigests' doc quotes.
+func TestPhalaInitScriptDigests_EveryEntryHasItsScript(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join(prelaunchDir, "init_*.txt"))
+	if err != nil {
+		t.Fatalf("glob %s: %v", prelaunchDir, err)
+	}
+	known := map[string]int{}
+	for _, f := range files {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatalf("read %s: %v", f, err)
+		}
+		sum := sha256.Sum256(raw)
+		known[hex.EncodeToString(sum[:])] = len(raw)
+	}
+	for _, digest := range PhalaInitScriptDigests() {
+		if _, ok := known[digest]; !ok {
+			t.Errorf("PhalaInitScriptDigests() blesses %s, but no init_*.txt in %s hashes to it, "+
+				"so nobody reviewing this list can read what it grants", digest, prelaunchDir)
+		}
+	}
+	const userConfigV1 = "31bdb7e71f97cdfdbb9360976dfc7bc30edfb4cce58cbfe43e9481db6a5dd605"
+	if got := known[userConfigV1]; got != 1599 {
+		t.Errorf("the user_config script is %d bytes, want 1599", got)
 	}
 }
 
