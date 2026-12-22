@@ -577,7 +577,7 @@ type ComposePolicy struct {
 	// init_script, which runs as root before the app's runner just as the
 	// pre-launch script does, and takes up to several scripts. Same reading:
 	// an empty script is always accepted, and an empty list permits nothing
-	// else. No shipped policy lists one, because no observed document runs one.
+	// else.
 	InitScriptDigests []string
 
 	// KeyProvider pins the provider the guest takes its keys from ("kms",
@@ -808,6 +808,36 @@ func PhalaPreLaunchDigests() []string {
 	}
 }
 
+// PhalaInitScriptDigests are the init scripts a ZeroSignal verifier recognizes.
+// As with PhalaPreLaunchDigests, Phala Cloud's API adds them when a CVM is
+// deployed or updated, on Phala's schedule and unannounced, and an entry must
+// come from a script someone has read. The digest is the whole check: who put a
+// script in the document proves nothing. The scripts Phala lets a customer turn
+// on by name (docker_cleanup, env_merge) are not listed, so a node running one
+// is refused.
+//
+// "signed user_config verification v1" (1599 bytes) arrived on a dstack-0.6.5
+// tdx.small updated 2026-12-22. dstack-prepare.sh sources it as root before
+// dockerd and the pre-launch script. It reads the .user-config the host
+// supplied and keeps its payload only under an Ed25519 signature, by a key
+// written into the script, over the app id the guest measured and the payload.
+// On any failure, a missing python3 or openssl included, it writes {} instead.
+// It opens no connection, leaves no variable behind, and writes nothing else
+// but a temporary directory under /run.
+//
+// It is safe to recognize whoever holds that key. user_config rides no measured
+// field, so without the script the host writes what it likes there, and with it
+// the host can write less. It does not make user_config trustworthy: a payload
+// signed earlier for the same app still verifies, and the signer can still put
+// ssh_authorized_keys in one. Those keys are useless on a guest image that runs
+// no SSH server, which is established only for the images in
+// OSImagesWithoutSSHDaemon; ZeroSignalComposePolicy does not require one.
+func PhalaInitScriptDigests() []string {
+	return []string{
+		"31bdb7e71f97cdfdbb9360976dfc7bc30edfb4cce58cbfe43e9481db6a5dd605",
+	}
+}
+
 // PhalaKMSKeyProviderIDs are the key_provider_id values of Phala Cloud's KMS:
 // the DER-encoded P-256 public key of its CA.
 //
@@ -913,6 +943,7 @@ func ZeroSignalComposePolicy() ComposePolicy {
 		EnforceEnvAllowlist: true,
 
 		PreLaunchScriptDigests: PhalaPreLaunchDigests(),
+		InitScriptDigests:      PhalaInitScriptDigests(),
 
 		KeyProvider:    "kms",
 		KeyProviderIDs: PhalaKMSKeyProviderIDs(),
