@@ -112,7 +112,7 @@ A reserve is bound to one specific operator at one specific price. Discovery (wh
 | `payer_issued_at` † | int64 (optional) | Unix-seconds start of the signature's validity window, `[issued_at, issued_at + 60s]` ("Reserve-request signature"). |
 | `input_bound_version` † | uint8 (optional) | Which input-token bound version computed `input_count`, so the node re-measures with the same function. Omitted or 0 ⇒ version 1. A caller sets `2` only against a target that advertises support; a node rejects an unimplemented version at reserve time ("Input-token bound"). |
 | `deployment` † | string | `base64` of the caller's 32-byte deployment id ("Deployment binding"). Binds the tickets and receipts, and when `payer_sig` is present selects its bound layout. Required from 9.14: a node refuses a reserve without it (`400 deployment_mismatch`). |
-| `ticket_id` † | string (optional) | The ticket id the caller asks the node to issue, in the ticket's canonical spelling: padded standard base64 of 16 bytes. A payer on Solana sends a fresh random one on every reserve and refuses a ticket naming any other ("The open and the ack on Solana"); a payer on Algorand sends none, and the node chooses. A Solana node issues exactly this id, and refuses the reserve with `409 ticket_id_taken` when it already holds a ticket with it. Outside `payer_sig`: the payer's own check of the ticket is the guard. |
+| `ticket_id` † | string (optional) | The ticket id the caller asks the node to issue, in the ticket's canonical spelling: padded standard base64 of 16 bytes. A payer on Solana sends a fresh random one on every reserve and refuses a ticket naming any other ("The open and the ack on Solana"); a payer on Algorand sends none, and the node chooses. A Solana node issues exactly this id, and refuses the reserve with `409 ticket_id_taken` when it already holds a ticket with it, or still remembers one as used (§ 10 "Signed errors"). Outside `payer_sig`: the payer's own check of the ticket is the guard. |
 
 † Reserve request only: not part of the ticket or `Ticket.CanonicalBytes()`. The exceptions are `deployment` and `ticket_id`, whose values the ticket carries and the node's ticket signature covers.
 
@@ -154,7 +154,7 @@ The image fields (and future video fields) are excluded from the canonical bytes
 
 **A signing caller MUST implement this one-shot `node_time` resync.** Without it, every reserve from a device more than the skew tolerance off gets `401`. `proxy_recipient` is regenerated per reserve, so a fresh reserve after any hard failure has a new digest and nonce. Reference: the proxy (`proto/go/zs/reserve.go`) and the TS SDK (`proto/sdk/src/reserve.ts`) re-stamp to `node_time`, re-sign, re-seal and retry once; a persistent rejection then surfaces as `invalid_payer_sig` instead of looping.
 
-**Replay set.** `proxy_recipient` is a fresh X25519 recipient per request, so it doubles as the anti-replay nonce. A node that enforces signatures keeps a bounded, TTL'd set of seen `proxy_recipient` values covering the `60s + 30s` window. It checks membership right after a successful verify, but **records a value only when a slot is successfully reserved**. A `401`, `415`, `429` or other refused request never consumes the nonce. A repeat within the window is refused `409 reserve_replayed`. Without this, a relay could replay a captured sealed body to fill a victim's slot cap and manufacture abandon strikes against an honest payer.
+**Replay set.** `proxy_recipient` is a fresh X25519 recipient per request, so it doubles as the anti-replay nonce. A node that enforces signatures keeps a bounded, TTL'd set of seen `proxy_recipient` values covering the `60s + 30s` window. It checks membership right after a successful verify, but **records a value only when a slot is successfully reserved, or when a refusal strikes the payer** (its slot cap, a missing opt-in or an unusable token account): replaying that one would repeat the strike. Any other refused request does not consume the nonce. A repeat within the window is refused `409 reserve_replayed`. Without this, a relay could replay a captured sealed body to fill a victim's slot cap and manufacture abandon strikes against an honest payer.
 
 **Requirement.** An escrow-mode node **requires** a valid signature on every reserve. A missing, forged, wrong-target or out-of-window `payer_sig` is refused `401 invalid_payer_sig`; a replayed sealed body is refused `409 reserve_replayed`. `payer_sig` and `payer_issued_at` live inside the sealed body and no ticket or receipt signature covers them, so node, proxy and reference client ship signing as one coordinated release. A node has an internal off-switch for test isolation and non-standard unsigned callers; it is not an operator setting.
 
@@ -184,9 +184,9 @@ deployment = sha256("zs-deployment-v1\x00" ‖ u8(rail) ‖ genesis_hash[32] ‖
 - **Reserve and ticket.** A payer sets `deployment` on every reserve, signs the bound reserve layout, and requires the ticket to come back bound to that deployment. A payer that doesn't know its deployment reserves nothing. A node refuses a reserve naming another deployment, or none, with `400 deployment_mismatch`, before checking the signature, so the refusal names the cause rather than reading as a bad signature. A payer seldom reaches it: a node on another deployment usually fails the payer's details and ephemeral checks at discovery first. A reserve naming the node's own deployment gets a bound ticket, and its receipt is bound too.
 - **Receipt.** Bound to its ticket's deployment: the node copies the ticket's `deployment` onto the receipt. `settle()` and `protest()` take the receipt digest as an opaque argument, so the bound layout needs no contract change.
 - **Ephemeral advertisement.** A node publishes `ephemeral_sig_v2` with `ephemeral_deployment` ("Operator details"), and the payer judges the advertisement by it alone. A 9.13 node also published `ephemeral_sig` over the legacy layout; a 9.14 node doesn't, and no payer reads it.
-- **Details.** A node also names its deployment in `deployment` on `/v1/zs/details`, unsigned. A payer drops a node naming another deployment or none, as it drops a node whose probe failed: the node is neither listed nor sealable that cycle. A string that is not base64 of a nonzero 32-byte id is refused. A payer that doesn't know its own deployment yet drops every node. The field lets a payer skip a node it could never be served by; the signed bindings above are what a node misstating it cannot pass.
+- **Details.** A node also names its deployment in `deployment` on `/v1/zs/details`. A payer drops a node naming another deployment or none, as it drops a node whose probe failed: the node is neither listed nor sealable that cycle. A string that is not base64 of a nonzero 32-byte id is refused. A payer that doesn't know its own deployment yet drops every node. The field lets a payer skip a node it could never be served by; the signed bindings above are what a node misstating it cannot pass.
 
-**Why the legacy layouts are refused.** `proto_version` is unsigned, so a relay can lower it and strip the bound fields from details. While the legacy layouts were accepted (9.13), the payer then checked the legacy ephemeral signature, and because the same version decided whether it named its deployment, it also accepted a legacy ticket and receipt from that node: the binding held against honest relays and stale configuration, not against a relay that rewrites details. From 9.14 no verifier accepts an unbound object whatever the version says, so stripping the fields leaves a node the payer refuses. This is a minor, not a major, because every 9.13 peer already uses the bound layouts toward a ≥ 9.13 peer (§ 3c "Relationship to the crypto domain tags"): a 9.13 payer names its deployment to a 9.14 node and reads only `ephemeral_sig_v2` from it, and a 9.13 node serves a 9.14 payer's bound reserve as before. Only software older than 9.13 loses its peers, and it fails with a refusal rather than being filtered at discovery. One 9.13 payer also loses them for a while: one whose deployment read failed ran unbound, and it refuses every 9.14 node, which publishes no legacy ephemeral signature, until the read succeeds.
+**Why the legacy layouts are refused.** Before 9.15 the details document was unsigned (§ 3c "Signed details"), so a relay could lower `proto_version` and strip the bound fields. While the legacy layouts were accepted (9.13), the payer then checked the legacy ephemeral signature, and because the same version decided whether it named its deployment, it also accepted a legacy ticket and receipt from that node: the binding held against honest relays and stale configuration, not against a relay that rewrites details. From 9.14 no verifier accepts an unbound object whatever the version says, so stripping the fields leaves a node the payer refuses. This is a minor, not a major, because every 9.13 peer already uses the bound layouts toward a ≥ 9.13 peer (§ 3c "Relationship to the crypto domain tags"): a 9.13 payer names its deployment to a 9.14 node and reads only `ephemeral_sig_v2` from it, and a 9.13 node serves a 9.14 payer's bound reserve as before. Only software older than 9.13 loses its peers, and it fails with a refusal rather than being filtered at discovery. One 9.13 payer also loses them for a while: one whose deployment read failed ran unbound, and it refuses every 9.14 node, which publishes no legacy ephemeral signature, until the read succeeds.
 
 ### Input-token bound
 
@@ -555,8 +555,8 @@ The cross-operator aggregate a proxy republishes on its own `/v1/zs/details` can
 | Missing or undecodable `payer_addr` (required for escrow admission) | `400` | code `missing_payer_addr` / `invalid_payer_addr` |
 | `payer_sig` missing (when `zs.require_payer_sig`, and always on Solana), forged, bound to another node's `(operator_id, node_id)` or to no deployment, or outside the signature window | `401 Unauthorized` | code `invalid_payer_sig`. The body carries `node_time=<unix>` so a skewed-clock client can resync and re-sign once ("Reserve-request signature"). |
 | `deployment` names an escrow deployment other than the node's, or none: the payer is configured for another network or escrow, or predates 9.13 | `400` | code `deployment_mismatch`. Checked before the signature. Not retryable at this node ("Deployment binding"). |
-| Replayed sealed reserve: a `proxy_recipient` already seen within the signature window | `409 Conflict` | code `reserve_replayed`. A `proxy_recipient` is recorded only by a prior *successful* reservation. The client should re-reserve with a fresh `proxy_recipient`. |
-| `ticket_id` names a ticket the node already holds (Solana) | `409 Conflict` | code `ticket_id_taken`. The client re-reserves with a fresh `ticket_id`. |
+| Replayed sealed reserve: a `proxy_recipient` already seen within the signature window | `409 Conflict` | code `reserve_replayed`. A `proxy_recipient` is recorded by a prior *successful* reservation, or by a refusal that struck the payer. The client should re-reserve with a fresh `proxy_recipient`. |
+| `ticket_id` names a ticket the node already holds, or remembers as used (Solana) | `409 Conflict` | code `ticket_id_taken`. The client re-reserves with a fresh `ticket_id`. |
 | Payer holds no prepaid-pool opt-in (when `zs.require_payer_optin`) | `403 Forbidden` | code `payer_not_opted_in`. Opt-in is not funding: a drained but opted-in pool still passes. A client opts in before its first reserve. Both SDKs do when the wallet supports it (their own wallets do): a payer who isn't opted in gets the pool's first deposit before the reserve, and when that payer can't afford it the request ends with `mbr_pool_underfunded` or `wallet_unfunded` before any node holds a slot. See "Funds gate" under "Reserve-request signature". |
 | The payer's USDC token account (its associated account of the deployment's mint) is missing, frozen, or not a token-program account of that mint owned by the payer (Solana) | `403 Forbidden` | code `payer_usdc_account_unusable`. Every ending refunds the payer what the node didn't earn, and a refund that account can't take goes to the treasury, lost to the payer. Checked on every reserve, whatever `zs.require_payer_optin` says, through the opt-in check's cache and cold-miss budget; an unreadable account is `503 payer_optin_unavailable`. Payer-scoped like `payer_not_opted_in`: every node refuses alike, so the SDKs stop at it. |
 | Opt-in check unavailable: the cold-miss budget is exhausted, or the opt-in probe failed (transient algod) | `503 Service Unavailable` | code `payer_optin_unavailable`, with `Retry-After`. Fails closed, because admitting an unverified payer would reopen slot exhaustion. See "`payer_optin_unavailable` as an alert" below. |
@@ -653,7 +653,7 @@ A credit meant for another node or operator refuses as `bad_signature`, one for 
 
 Either answers `400 epoch_not_issuable` for an epoch that isn't accepted at the issuer's clock. The caller proves whatever the issuer's gate wants in headers its host adds.
 
-**Discovery.** A node lists the issuer keys it trusts in `/v1/zs/details` as `free_credit_issuers` (absent when it trusts none). A payer fetches and attaches only a credit from one of those issuers, so a node that trusts no issuer is sent none. The field is unsigned; a node that lies in it only turns credits away.
+**Discovery.** A node lists the issuer keys it trusts in `/v1/zs/details` as `free_credit_issuers` (absent when it trusts none). A payer fetches and attaches only a credit from one of those issuers, so a node that trusts no issuer is sent none. A node that lies in it only turns credits away.
 
 **The payer.** A host names the issuers it can reach (`zs.Config.FreeCredits` ↔ `Config.freeCredits`: an issuer key to a transport; the SDK's HTTP transport speaks the issue wire and takes a hook that adds the gate's headers). With none, the default and what `zs-proxy` runs, a payer fetches and sends no credit. A reserve carries one, as `free_credit` in the sealed reserve request, only when all of these hold:
 - the network is Solana;
@@ -706,7 +706,7 @@ A deployed app that predates the method doesn't have it. Probe once (simulate `m
 
 A ticket-gated request carries the ticket id inside the sealed inner-request frame (§ 4) and binds it into the AEAD AAD with `algorand_tx_id` (§ 6). The node age-decrypts first, as it must, since the admission tag commits to `sha256(plaintext_body)`. It then runs these admission checks, in order, before any inference work:
 
-1. **Ticket lookup.** For encrypted envelopes, the decrypted `ticket_id` MUST be present and match an unconsumed entry in the node's ticket store. The lookup is non-destructive. Missing `ticket_id` → `402 ticket_required`; unknown or already consumed → `402 ticket_invalid`. The lookup does **not** check expiry. Expiry is enforced by `Consume` (against the open-call admission window) and by the background sweep, so an expired but unswept ticket still yields `K_response` to steps 2–3 and is refused at step 4 with `402 ticket_invalid`. That is harmless: whoever holds that `K_response` is by definition the party that reserved it.
+1. **Ticket lookup.** For encrypted envelopes, the decrypted `ticket_id` MUST be present and match an unconsumed entry in the node's ticket store. The lookup is non-destructive. Missing `ticket_id` → `402 ticket_required`; unknown → `402 ticket_invalid`; already consumed → `402 ticket_used`, for a while after the request that consumed it is done (§ 10 "Signed errors"). The lookup does **not** check expiry. Expiry is enforced by `Consume` (against the open-call admission window) and by the background sweep, so an expired but unswept ticket still yields `K_response` to steps 2–3 and is refused at step 4 with `402 ticket_invalid`. That is harmless: whoever holds that `K_response` is by definition the party that reserved it.
 2. **Admission tag.** The inner header's `admission_tag` MUST verify against `HMAC-SHA256(K_response, …)` (formula below). Missing or mismatched → `402 admission_tag_invalid`. This runs **before** `Consume`, so a forged tag does not burn the ticket.
 3. **Reply-to binding.** The inner header's `reply_to_public_key` MUST equal the `proxy_recipient` declared on the reserve that issued this ticket. Mismatch → `402 reply_to_mismatch`. Like step 2, this runs **before** `Consume`. The admission tag does not cover `reply_to_public_key`, so without this check anyone holding a plaintext inner frame could re-frame the same body and tag to their own recipient and recover `K_response` from the wrapped-key header. This is defense in depth on top of the tag, not a substitute for it.
 4. **Consume.** The ticket is atomically marked consumed. A later request reusing the same `ticket_id` fails at step 1. A free Solana ticket is checked against the free cap in flight again here, since reserves made together all pass while nothing runs, and refused `429 no_capacity` with the ticket deleted once the cap (or, without a credit, its uncredited share) is full. One whose reserve carried a credit then spends it; if another turn spent it first, the node refuses `409 free_credit_spent` and deletes the ticket ("Free credits").
@@ -1455,7 +1455,37 @@ Reserve (§ 3a) is where a proxy *commits* to an operator's prices and capacity 
 
 - **Content-Type** (response): `application/json`, plaintext: no envelope, no auth.
 - **Always active** on every node. The reference proxy probes it once per operator at registry refresh; direct clients (TUIs, dashboards, custom routers) are also expected consumers.
-- **Request**: an empty `GET`, with no body and no required headers beyond `Accept: application/json`.
+- **Request**: an empty `GET`, with no body and no required headers beyond `Accept: application/json`. A payer adds `?nonce=` and gets a signed answer ("Signed details" below); a dashboard that only displays the document may leave it out.
+
+### Signed details (since 9.15)
+
+`GET /v1/zs/details?nonce=<64 hex>` asks the node to sign its answer. The body is then an envelope around the document, not the document itself:
+
+```json
+{
+  "details": "{\"operator_id\":42,\"node_id\":7, ... }",
+  "sig": "<base64 Ed25519>"
+}
+```
+
+`details` is the document under "Response" below as JSON text, inside a JSON string. `sig` verifies under the node's on-chain `signing_addr`, the key that signs its tickets, over:
+
+```
+sig = Ed25519( SHA-256( "zs-details-v1\0" || deployment[32] || be64(operator_id) || be64(node_id)
+                        || lenStr(raw_query) || SHA-256(details) ) )
+```
+
+`raw_query` is the request's query string without the `?`, byte for byte as the payer sent it, `nonce` and any `model` / `expand` included. `details` is hashed as the UTF-8 bytes of the decoded string.
+
+- **Why it is signed.** A payer in relay mode reads this document through a relay. Before 9.15 only the ephemeral recipient was signed, so a relay could rewrite everything else (models, prices, limits, the `tee` block) or replay an old answer.
+- **The payer** MUST send a fresh random nonce with every probe, MUST verify the signature against the chain-resolved ids and key, its own deployment id and the query it sent, and MUST parse the `details` text it verified. It MUST refuse any 2xx answer that fails this, the bare document and a body cut short included, and MUST NOT fall back to reading it unsigned. A payer that does not know its deployment, or the node's key, sends nothing.
+- **Attributing a refusal.** A direct answer that fails is the node's fault. Through a relay it is either party's, so the payer treats it as a relay's `relay_upstream_unreachable` claim (§ 3f): it tries another relay, charges the first if the target then answers with a valid signature, and gives up on the node if every relay brings an answer that fails. An error status is held to the same rule: signed (§ 10 "Signed errors"), it is the node's answer and credits the relay; unsigned, it fails like any other answer.
+- **The node** signs the query it received and MUST NOT normalize it. A `nonce` that is not exactly one value of 64 hex characters, or is all zero, is `400 invalid_nonce`. A node that cannot sign answers `500 details_signing_failed`, never the bare document. A relay-only node signs too, since payers drop a relay whose own details do not verify.
+- **A relay** forwards the query verbatim (§ 3f).
+- **What it does not cover.** Without a nonce neither the document nor an error is signed. A node behind only bad relays still looks down to a payer that has no other way to reach it.
+- **The other signatures stay.** `ephemeral_sig_v2` is still verified on its own: `/v1/zs/reserve` and the evidence bundle rest on the recipient it binds.
+
+Reference: `ticket.SignDetails` / `SignedDetails.VerifyFor` ↔ `signDetails` / `verifyDetailsFor`, pinned by `signed_details` in `testdata/vectors.json`.
 
 ### Response
 
@@ -1519,7 +1549,7 @@ Reserve (§ 3a) is where a proxy *commits* to an operator's prices and capacity 
 | `node_id` | uint64 | This node's id within `operator_id` (§ 3 "Node id"). `signing_addr` and the advertised ephemeral recipient belong to this node. One node process advertises exactly one `(operator_id, node_id)`. Omitted when unassigned. |
 | `owner_addr` | string | Owner Algorand address (§ 3 "Operator owner address"). Receives funds at settlement. |
 | `signing_addr` | string | Node signing Algorand address (§ 3 "Node signing address"). Its private key signs tickets; clients verify ticket signatures against the public key decoded from it. |
-| `deployment` | string | Since 9.13: base64 of the 32-byte id of the escrow deployment this node issues tickets for (§ 3a "Deployment binding"). Unsigned; a payer drops a node naming another deployment or none. |
+| `deployment` | string | Since 9.13: base64 of the 32-byte id of the escrow deployment this node issues tickets for (§ 3a "Deployment binding"). A payer drops a node naming another deployment or none. |
 | `ephemeral_age_pubkey` | string | The short-lived `age` recipient (`age1...`) for sealing request envelopes (§ 4). It is the **only** encryption recipient. See "Ephemeral recipient" below. |
 | `ephemeral_issued_at` | int64 | Unix-seconds **start** of the ephemeral's validity window (its mint or rotation time). See "Ephemeral recipient" below. |
 | `ephemeral_expiry` | int64 | Unix-seconds **end** of the validity window. See "Ephemeral recipient" below. |
@@ -1558,7 +1588,7 @@ Reserve (§ 3a) is where a proxy *commits* to an operator's prices and capacity 
 | `max_tool_iterations` | int | Cap on chat→tool→chat loops per tool-bearing request. A caller sizes a tool-carrying reserve's `input_count` as `body_bound + max_tool_iterations × tool_headroom_per_iteration` (§ 3a "Input-token bound"), so the escrow covers the input a tool loop accumulates. Omitted when no registry is loaded. |
 | `tool_headroom_per_iteration` | uint64 | Input-token headroom per tool-loop iteration that the operator recommends, sized from its tools' typical result size (e.g. `web_read`'s byte cap). Advisory: a mismatch changes only the reserve size, never correctness, since the node's inference-time input-budget check reconciles actual usage. Omitted/`0` on older nodes; callers then use a built-in default (4000). |
 | `version` | string | Node build identification, `<release>+<commit>[-dirty] [<commit-time>]`. Informational only: clients MUST NOT parse it, nor compare it semantically, to drive routing or settlement, which stay driven by ticket-pinned values. See "Build version" below. |
-| `proto_version` | string | Wire-protocol generation, `<major>.<minor>` (currently `"9.14"`). **Parsed by clients**, unlike `version`. Compatibility is **major equality**: a peer (proxy or direct client) drops an operator whose major differs from its own build's. Minor differences MUST NOT cause filtering. 9.9, 9.10 and 9.14 are the minor bumps that are not backwards-compatible: 9.8 and 9.9 verifiers refuse each other's `dstack-tdx` evidence, as do 9.9 and 9.10 (§ 3e verifier step 6); and a 9.14 peer refuses the unbound signing layouts, so a peer that predates 9.13, or a 9.13 payer running without its deployment, loses its 9.14 peers (§ 3a "Deployment binding"). Each refusal comes from a signature or evidence check, not from comparing versions, so discovery does not filter the peer. An absent value reads as `"1.0"`, so a node that omits the field falls out of a current peer's candidate set by major inequality. See "Protocol version negotiation" below. |
+| `proto_version` | string | Wire-protocol generation, `<major>.<minor>` (currently `"9.15"`). **Parsed by clients**, unlike `version`. Compatibility is **major equality**: a peer (proxy or direct client) drops an operator whose major differs from its own build's. Minor differences MUST NOT cause filtering. 9.9, 9.10, 9.14 and 9.15 are the minor bumps that are not backwards-compatible: 9.8 and 9.9 verifiers refuse each other's `dstack-tdx` evidence, as do 9.9 and 9.10, and 9.14 and 9.15 (§ 3e verifier step 6); a 9.15 payer refuses a node older than 9.15, which does not sign its details ("Signed details" above); and a 9.14 peer refuses the unbound signing layouts, so a peer that predates 9.13, or a 9.13 payer running without its deployment, loses its 9.14 peers (§ 3a "Deployment binding"). Each refusal comes from a signature or evidence check, not from comparing versions, so discovery does not filter the peer. An absent value reads as `"1.0"`, so a node that omits the field falls out of a current peer's candidate set by major inequality. See "Protocol version negotiation" below. |
 | `config_hash` | string | `"sha256:<hex>"` fingerprint of the operator's **policy** config: what the node serves and at what price. Nodes with the same policy advertise the same hash, and it changes when any policy field does. Advisory: clients MUST NOT drive routing or settlement from it. See "Policy fingerprint" below. |
 
 **Ephemeral recipient.**
@@ -1597,7 +1627,7 @@ Reserve (§ 3a) is where a proxy *commits* to an operator's prices and capacity 
 | Value | Meaning |
 |---|---|
 | `tee_attested` | Local weights inside a TEE: nothing leaves the node to answer the request, and the node's own non-retention is hardware-attested. |
-| `upstream_attested` | The node runs in a TEE and forwards to an upstream enclave it appraised, conceding no carve-out (§ 3e `upstream_attestation`). Which enclave that is depends on the protocol. Under `aci/1` (an ACI/1 gateway) and `tinfoil/v3` (a Tinfoil router) it is the **front** enclave, reached over a channel pinned to its attested TLS key. The model runs behind it, in an enclave the upstream appraises, under the upstream's policy, and the node does not, so three parties hold the prompt in clear: the node checked two of them, and measured code chose the third, under a policy that can be looser than the node's. Under `tinfoil-gateway/v1` it is the **model** enclave itself: the node seals each prompt to that enclave's attested key and Tinfoil's gateway relays ciphertext, so two parties hold the prompt in clear and the node checked both. The protocol is named only in the unsigned `upstream_attestation` block, which a relay can rewrite, so a consumer MUST NOT render the two-party reading on the strength of that block's `protocol`; it renders the three-party reading unless it has bound evidence of the protocol, such as the node's measured configuration. Below `tee_attested` because the prompt leaves the node, for code on another operator's release cadence. Above `upstream_confirmed` because the node's half is its own quote and the upstream enclave it reached is a measurement the node checked, where `upstream_confirmed` rests on the upstream's word about itself and says nothing about the node. |
+| `upstream_attested` | The node runs in a TEE and forwards to an upstream enclave it appraised, conceding no carve-out (§ 3e `upstream_attestation`). Which enclave that is depends on the protocol. Under `aci/1` (an ACI/1 gateway) and `tinfoil/v3` (a Tinfoil router) it is the **front** enclave, reached over a channel pinned to its attested TLS key. The model runs behind it, in an enclave the upstream appraises, under the upstream's policy, and the node does not, so three parties hold the prompt in clear: the node checked two of them, and measured code chose the third, under a policy that can be looser than the node's. Under `tinfoil-gateway/v1` it is the **model** enclave itself: the node seals each prompt to that enclave's attested key and Tinfoil's gateway relays ciphertext, so two parties hold the prompt in clear and the node checked both. A consumer renders the two-party reading only from its own verdict (`Verdict.SealedToModelEnclaves` ↔ `sealedToModelEnclaves`, § 3e "Routing: opt-in by request"), which reads the protocol from the signed `upstream_attestation` block, and the three-party reading otherwise. Below `tee_attested` because the prompt leaves the node, for code on another operator's release cadence. Above `upstream_confirmed` because the node's half is its own quote and the upstream enclave it reached is a measurement the node checked, where `upstream_confirmed` rests on the upstream's word about itself and says nothing about the node. |
 | `upstream_confirmed` | The upstream affirms zero retention on every response, and the node refuses any 2xx that does not (xAI's `x-zero-data-retention: true`). |
 | `upstream_enforced` | The node pins a constraint the upstream's own semantics make tighten-only, so a retaining endpoint is unroutable rather than merely unused (OpenRouter's `provider.zdr` + `data_collection: "deny"`). |
 | `no_upstream` | Local weights or a loopback runtime, no TEE: the prompt never leaves the box to be answered, but the node's own non-retention is policy rather than evidence. |
@@ -1612,9 +1642,9 @@ Reserve (§ 3a) is where a proxy *commits* to an operator's prices and capacity 
   - verifier step 7 admitted the upstream on the attested branch, not the xAI one;
   - the `upstream_attestation` block carries no `carve_outs`.
 
-  Both reference SDKs hand a host the posture bit and the attested branch as one fact, `Verdict.UpstreamAppraised` ↔ `upstreamAppraised`, set only on a passing dstack verdict, and the node's TEE status copies it beside `UpstreamCarveOuts` ↔ `upstreamCarveOuts` (§ 3e `upstream_attestation`, item 3). Both are for display: no routing level reads them, since the block that names the protocol and carries the carve-outs is unsigned (§ 3e "Routing: opt-in by request"). A check still pending counts as not passed. The reference node advertises `upstream_attested` only when its configuration lets the appraisal concede nothing, but the consumer's check is what makes that true for a node it cannot inspect. Node-side non-retention is an unconditional operator obligation (§ 3a "Prompt and response non-retention") that only a TEE turns into evidence, so read this field together with `tee`, never alone.
+  Both reference SDKs hand a host the posture bit and the attested branch as one fact, `Verdict.UpstreamAppraised` ↔ `upstreamAppraised`, set only on a passing dstack verdict, and the node's TEE status copies it beside `UpstreamCarveOuts` ↔ `upstreamCarveOuts` (§ 3e `upstream_attestation`, item 3). Both are for display: the enclave level reads the narrower `SealedToModelEnclaves` instead (§ 3e "Routing: opt-in by request"). A check still pending counts as not passed. The reference node advertises `upstream_attested` only when its configuration lets the appraisal concede nothing, but the consumer's check is what makes that true for a node it cannot inspect. Node-side non-retention is an unconditional operator obligation (§ 3a "Prompt and response non-retention") that only a TEE turns into evidence, so read this field together with `tee`, never alone.
 - **The ceiling is two-sided.** "Destination" means the endpoint that served the request. `upstream_enforced`, a constraint the node sends and never sees confirmed, also says nothing about an intermediary in front of that endpoint, which is the case whenever the upstream is a broker. This field covers neither end of the path.
-- **Gates nothing, and MUST NOT.** It is node-authored with no peer corroboration, unlike `weights_digest`. Raising placement on it would reward the boldest claim, and demoting on its absence would penalize every honest passthrough. A payer who wants the property enforced asks explicitly with `X-Zs-Require-TEE`, which routes on the payer's own verdict and never on this field: its `enclave` level admits what `tee_attested` describes, a bound `in_enclave` posture, and not `upstream_attested` (§ 3e "Routing: opt-in by request" says why).
+- **Gates nothing, and MUST NOT.** It is node-authored with no peer corroboration, unlike `weights_digest`. Raising placement on it would reward the boldest claim, and demoting on its absence would penalize every honest passthrough. A payer who wants the property enforced asks explicitly with `X-Zs-Require-TEE`, which routes on the payer's own verdict and never on this field: its `enclave` level admits what `tee_attested` describes, a bound `in_enclave` posture, and of the `upstream_attested` nodes only those that seal to model enclaves they appraised (§ 3e "Routing: opt-in by request" says why).
 
 **Oracle health.** While the oracle is unhealthy, new reservations still succeed, but they pin `algo_usd_price = 0` in the reserve response and drop the µALGO component of the minimum charge to `0` for that cycle (on Solana, `sol_usd_price` and the lamport component). The oracle-independent token component still applies (§ 3a "Minimum charge"). In-flight tickets settle correctly, because rates are pinned at issuance.
 
@@ -1630,7 +1660,7 @@ Reserve (§ 3a) is where a proxy *commits* to an operator's prices and capacity 
 
 - `<commit>` is an abbreviated git SHA. `<release>` is the published version, or `dev` when the build could not determine one. For example: `0.21.0+abc1234 [2026-05-03T12:00:00Z]` from a release binary, `dev+abc1234 [2026-05-03T12:00:00Z]` from one compiled at the same commit, and `dev+abc1234-dirty [...]` with uncommitted changes on top.
 - **Two matching CLEAN tails were built from the same source**, however each was built; that is what the shape is for. A `-dirty` tail is **not**: it names the commit its build departed from and carries nothing about the departure, so two of them can match over different source.
-- Reading two tails side by side is the intended use, as a legibility aid for operators and dashboards. Nothing may be **gated** on the result. The value is an unsigned, uncorroborated claim a node makes about itself, so it is never evidence.
+- Reading two tails side by side is the intended use, as a legibility aid for operators and dashboards. Nothing may be **gated** on the result. The value is an uncorroborated claim a node makes about itself, so it is never evidence.
 - Nodes that predate the field omit it. Builds that predate this *format* emit the older `<commit>:<branch> [<date>]` shape, so the same source reports two different strings across that boundary.
 - The reference proxy unions versions across operators and re-exposes them as a deduplicated, byte-sorted (not version-ordered) `node_versions` list on its own aggregate `/v1/zs/details`.
 
@@ -1803,7 +1833,7 @@ A divergence between an advertised value and the eventual ticket is therefore no
 
 `proto_version` advertises the wire-protocol generation a node speaks. Unlike the rest of the details payload, which is *advisory*, `proto_version` **drives routing**: a proxy or direct client filters out operators whose advertised major differs from its own build's constant, before any reserve round-trip.
 
-**Shape.** `<major>.<minor>` strings, currently `"9.14"`. Both segments are non-negative integers. A major alone (`"9"`) decodes as major-only. A patch suffix (`"9.8.1"`) is tolerated; compatibility still consults only the major segment.
+**Shape.** `<major>.<minor>` strings, currently `"9.15"`. Both segments are non-negative integers. A major alone (`"9"`) decodes as major-only. A patch suffix (`"9.8.1"`) is tolerated; compatibility still consults only the major segment.
 
 **Compatibility rule.** Major equality. A proxy or client with `wire.ProtoVersion = "9.11"` accepts operators advertising `"9.0"`, `"9.5"`, or `"9.999.x"`. It rejects a different or unparseable major. Minor-version capability checks are separate and fail closed when a feature requires them.
 
@@ -1811,7 +1841,7 @@ A divergence between an advertised value and the eventual ticket is therefore no
 
 **Relationship to the crypto domain tags.** `proto_version` is independent of the version tags in the cryptographic layer (`zs-admission-v1\x00`, and the signing tags `zs-ticket-v3\x00`, `zs-receipt-v3\x00`, `zs-reserve-v2\x00`, `zs-ephemeral-v2\x00`; their unbound predecessors `zs-ticket-v2`, `zs-receipt-v2`, `zs-reserve-v1` and `zs-ephemeral-v1` are still defined but refused from 9.14) and of the `application/vnd.zs+json` MIME. The rules:
 
-- A **minor** bump is reserved for additive, backwards-compatible changes, such as a new optional field on a discovery response or a new SSE event the client can ignore. It MUST NOT replace a domain tag (an added one, and the retirement of one it superseded, are covered below). 9.9, 9.10 and 9.14 are the minor bumps so far that were not backwards-compatible: 9.9 and 9.10 for dstack-tdx evidence (§ 3e verifier step 6), 9.14 for peers that predate 9.13 or a 9.13 payer running unbound (§ 3a "Deployment binding").
+- A **minor** bump is reserved for additive, backwards-compatible changes, such as a new optional field on a discovery response or a new SSE event the client can ignore. It MUST NOT replace a domain tag (an added one, and the retirement of one it superseded, are covered below). 9.9, 9.10, 9.14 and 9.15 are the minor bumps so far that were not backwards-compatible: 9.9 and 9.10 for dstack-tdx evidence (§ 3e verifier step 6), 9.14 for peers that predate 9.13 or a 9.13 payer running unbound (§ 3a "Deployment binding"), and 9.15 for dstack-tdx evidence again and for a 9.15 payer against any older node, whose details are unsigned (§ 3c "Signed details"). A 9.14 payer keeps every 9.15 node for traffic that needs no TEE.
 - A **major** bump is required for any wire-incompatible change. It MAY come with new domain tags or a new MIME, but need not.
 - Replacing a domain tag (`-v1` → `-v2` with `-v1` no longer accepted) in one step, or rotating the request MIME, is always wire-incompatible and MUST come with a major bump of `proto_version`.
 - Adding a tag beside one that stays accepted is a minor, provided each side uses the new tag only toward a peer whose advertised minor shows it understands it. 9.13 does this for the deployment-bound layouts (§ 3a "Deployment binding").
@@ -2185,7 +2215,7 @@ A `dstack-tdx` bundle carries no `gpu_eat` and adds the runtime measurement log,
 | `generated_at` | RFC 3339 | When the bundle was minted. **Node-authored and covered by no signature**, so a verifier MUST treat it as a self-report: the window around it is absolute (a future date is as stale as an old one), an absent or unparseable value is stale rather than skipped, and the verifier imposes its own ceiling on top of the node's `2 × refresh_seconds` rule (`stale_evidence` failure tag). See "Evidence age" below. |
 | `refresh_seconds` | uint | The node's configured `tee.attestation.refresh_interval` in whole seconds (default `1h` → `3600`), so the verifier can size its own re-verification loop. **Node-authored, so a verifier MUST NOT let it be the only bound on evidence age.** See "Evidence age" below. |
 | `collateral` | object | Optional, `dstack-tdx` (since 9.7). The Intel-signed collateral set for this quote's platform: PCK CRL, root CA CRL, TCB info for the quote's FMSPC, and QE identity, each with its issuer chain. A **resilience fallback, not a preferred source** (rules below). |
-| `upstream_attestation` | object | Optional, `attested_passthrough` only (since 9.8). Pointers and digests describing the enclave this node forwards plaintext **to** (under `tinfoil-gateway/v1`, the enclaves it seals the prompt to): `protocol`, `base_url`, `report_url`, `keyset_digest`, `verified_at`, `lease_expires_at`, `carve_outs`, and under `tinfoil-gateway/v1` `enclaves`. It says **nothing about the node itself** (rules below). |
+| `upstream_attestation` | object | Optional, `attested_passthrough` only (since 9.8). Pointers and digests describing the enclave this node forwards plaintext **to** (under `tinfoil-gateway/v1`, the enclaves it seals the prompt to): `protocol`, `base_url`, `report_url`, `keyset_digest`, `verified_at`, `lease_expires_at`, `carve_outs`, and under `tinfoil-gateway/v1` `enclaves`. Bound into `report_data` since 9.15 (`H_upstream`), all but `verified_at` and `lease_expires_at`; absent is committed as absent. It says **nothing about the node itself** (rules below). |
 | `app_models` | array | Optional, since 9.9. The entries `H_app` is computed over: one per model the node advertises on `/v1/zs/details`, each `{model_id, source, weights_digest, weights_state}`. The bundle carries the entries rather than `H_app` so the verifier can recompute it and compare with `report_data[32:64]`. **Every key is present in every entry**, even when its value is empty; an entry with a missing key, a `null`, or a value of the wrong type is refused. Order is irrelevant: `H_app` sorts by `model_id` UTF-8 bytes. An absent or empty list claims the node serves no models. See "Model measurement" below. |
 | `nonce` | string | Optional, since 9.9. The caller's `?nonce=` challenge, echoed as hex. Absent on the cached bundle. A verifier that sent a challenge MUST refuse the bundle if this field is absent or decodes to a different value (verifier step 6). |
 | `stub` | bool | True only for the dev `stub` mode. Production proxies MUST reject `stub == true` unless explicitly opted in. |
@@ -2236,9 +2266,9 @@ Reference: `EvidenceMaxAgeCeiling` (`proto/go/zs/tee/verify.go`) / `EVIDENCE_MAX
 **`upstream_attestation`: the node's claim about the party it forwards TO, carried as pointers rather than as evidence.** Since 9.8, and only on `attested_passthrough`. Four rules:
 
 1. **A verifier MUST NOT read it as saying anything about this node.** The node's own half is the quote, the replay and the compose gate above; this field adds other, independent enclaves to appraise (one, or under `tinfoil-gateway/v1` one per entry in `enclaves`) and does not strengthen the first.
-2. **`report_url` is the point of the field, not decoration.** A payer MAY re-fetch it **with their own nonce**, which is a freshness guarantee no relayed recording can provide. The keyset digest is the key material that report's `report_data` commits to, so a payer's independent fetch is checkable against what the node claims it appraised: the block's `keyset_digest` for a single upstream enclave, each entry's `keyset_digest` under `tinfoil-gateway/v1`. Every keyset digest is rendered `sha256:<64 lowercase hex digits>`. The node's own verdict is deliberately absent, for the same reason a measurement field would be: a verdict is the one thing a payer must not take from a party in the chain under appraisal.
+2. **`report_url` is the point of the field, not decoration.** A payer MAY re-fetch it **with their own nonce**, which is a freshness guarantee no relayed recording can provide. The keyset digest is the key material that report's `report_data` commits to, so a payer's independent fetch is checkable against what the node claims it appraised: the block's `keyset_digest` for a single upstream enclave, each entry's `keyset_digest` under `tinfoil-gateway/v1`. Every keyset digest is rendered `sha256:<64 lowercase hex digits>`. The block carries no verdict field: that the block is present, under the node's quote, is the measured node's statement that its appraisal passed when the bundle was minted.
 
-   **Neither reference SDK re-fetches it today.** A fetch from the payer's own address tells the upstream which payer is behind which node, which works against payer unlinkability unless it is relayed. Until one does, what a payer holds is the node's bound `upstream_attested` bit and the presence of this block (verifier step 7), not an appraisal of its own.
+   **Neither reference SDK re-fetches it today.** A fetch from the payer's own address tells the upstream which payer is behind which node, which works against payer unlinkability unless it is relayed. Until one does, what a payer holds is the node's word, signed by a quote whose measurement the payer checked: that the published release appraised this upstream (verifier step 7). It is not an appraisal of the payer's own.
 
    What each recognized `protocol` means for the two fields:
 
@@ -2255,7 +2285,7 @@ Reference: `EvidenceMaxAgeCeiling` (`proto/go/zs/tee/verify.go`) / `EVIDENCE_MAX
    For example, with `a` and `b` standing for 64 repeated `a` and `b` digits, the two entries (`glm-5-3`, `inf22-0.tinfoil.example`, `sha256:a…`) and (`deepseek-v4-1-flash`, `inf16-0.tinfoil.example`, `sha256:b…`) hash the bytes `deepseek-v4-1-flash inf16-0.tinfoil.example sha256:b…\nglm-5-3 inf22-0.tinfoil.example sha256:a…\n`, giving `sha256:96e14fc3d77aaddaf793742b85aa75a7a61e8d7b717f1be8e8111c756a15f43c`.
 3. **`carve_outs` is normative and MUST NOT be omitted when non-empty.** It names each policy rule the node's upstream appraisal *downgraded* rather than enforced, as `<rule>:<detail>` — today only `root_backdoor_env:<ENV_NAME>`. A verifier MUST read a non-empty list as **capping what a clean upstream appraisal means**: a declared dstack root-shell channel is measured by *name* and not by *value*, so nobody can tell whether it was used, and RTMR3 records boot rather than runtime, so a shell changes what runs while every other check keeps passing. An **absent** list means the node enforced every rule its policy carries; it does **not** mean the policy was strict.
 
-   Both reference SDKs **report** a non-empty list. A passing dstack verdict whose bound posture sets `upstream_attested` and whose block names a recognized `protocol` carries the list (`Verdict.UpstreamCarveOuts` ↔ `upstreamCarveOuts`), and the node's TEE status copies it for the host to show. No routing level reads it: the attested level admits the node either way, and the enclave level refuses every node that forwards to an upstream, with or without carve-outs ("Routing: opt-in by request" below). The block is unsigned, so the list is the node's own admission and a relay could remove it: a non-empty list is a fact about that node, while an absent one proves nothing.
+   Both reference SDKs **report** a non-empty list. A passing dstack verdict whose bound posture sets `upstream_attested` and whose block names a recognized `protocol` carries the list (`Verdict.UpstreamCarveOuts` ↔ `upstreamCarveOuts`), and the node's TEE status copies it for the host to show. The attested level admits the node either way; the enclave level refuses one with any carve-out ("Routing: opt-in by request" below). Since 9.15 the quote signs the list, so a relay cannot remove an entry: an absent list from a node that passed is the measured release's statement that its appraisal conceded nothing.
 4. **An unrecognized `protocol` makes the block unverifiable, not ignorable.** A verifier that does not implement it MUST treat the upstream half as unestablished rather than skip it and accept the rest — the node is advertising a verification the verifier cannot reproduce.
 
 What this block does **not** let a payer confirm is the per-request half. The upstream's protocol may bind each request's receipt to the credential that made it (ACI/1 § 7.6 does), in which case the receipts naming where each individual prompt went are retrievable by the node alone. `tinfoil/v3` has no per-request receipt at all: each request rides a TLS connection pinned to the key the appraisal attested, so the per-request half is that channel, which only the node can observe. `tinfoil-gateway/v1` has none either: the node seals each request body to the HPKE key of a model enclave it appraised (Tinfoil's Encrypted HTTP Body Protocol), so the gateway relays ciphertext, and the per-request half is that sealing, which again only the node can observe. Either way, the appraisal is independently reproducible and the per-request check is asserted.
@@ -2271,7 +2301,8 @@ The `posture` object:
 | `plaintext_terminates` | string | `"in_enclave"` or `"named_upstream"`. An unrecognized value is treated as unknown, **never as the stronger of the two**. |
 | `upstream_base_url` | string | The single API the prompt is forwarded to, when `plaintext_terminates == "named_upstream"`; absent otherwise. Naming it is the point of the weaker posture: "readable by exactly one party" is a claim about a party the payer can identify, so a posture that declines to name one is not making the claim. Usually that API reads the plaintext. Under `tinfoil-gateway/v1` it is Tinfoil's gateway, which relays ciphertext sealed to model enclaves operated by the same party, Tinfoil, so the named party is the same one. |
 | `zero_retention` | bool | The measured image refuses to serve a response the named upstream did not confirm zero-retention on. A statement about what the software enforces, not about the upstream's terms of service. |
-| `upstream_attested` | bool | Since 9.10. The node is configured to appraise the enclave behind the named upstream that receives the prompt (`tee.upstream_attestation`): the upstream's own enclave, or under `tinfoil-gateway/v1` the model enclaves the gateway relays to. It publishes that appraisal as the bundle's `upstream_attestation` block while it holds. Bound, unlike the block; see "Posture measurement". |
+| `upstream_attested` | bool | Since 9.10. The node is configured to appraise the enclave behind the named upstream that receives the prompt (`tee.upstream_attestation`): the upstream's own enclave, or under `tinfoil-gateway/v1` the model enclaves the gateway relays to. It publishes that appraisal as the bundle's `upstream_attestation` block while it holds. This bit is the configuration and does not move with the appraisal; see "Posture measurement". |
+| `image_upstream_base_url` | string | Since 9.15. The hosted API the node's image route sends prompts to, a second upstream beside `upstream_base_url`; absent when the node serves no images or renders them in its own CVM. No enclave stands behind it, so a node that sets it does not meet the enclave level through its text route. Only a `named_upstream` posture may set it. |
 
 **`plaintext_terminates` describes the INFERENCE path** — where the node sends the prompt in order to produce an answer. It is not a claim that no byte derived from the prompt can leave under any circumstance, because one class of egress is not the node's to decide: **built-in tools (§ 3d) are caller-initiated**. A `zs_web_search`, `zs_web_read` or `zs_image_search` call exists for a request only because the caller listed that type in the request body's `tools[]`. So a node MAY advertise `in_enclave` (or `named_upstream`) and also advertise the egress built-ins in `builtin_tools[]` on `/v1/zs/details`. A verifier MUST NOT treat the two as contradictory, and MUST NOT demote on the pair.
 
@@ -2279,7 +2310,7 @@ What makes that sound is the pairing of two things, and **neither is sufficient 
 
 Two limits on reading that as consent. The advertisement is **type-only**, so a payer learns *that* a tool egresses, never to where; and on an aggregating relying party such as the reference proxy, `builtin_tools[]` is a **deduplicated union across operators**, so it does not say which operator serves which tool. A client that presents the tools as a user-facing choice is therefore making a claim this field does not carry on its own.
 
-This does **not** extend to routes the node picks. An image backend is one the operator points somewhere: a caller asking for an image cannot see or choose where it goes, and a dedicated image model reaches it with no tool involved. So the image route is held to the posture itself — in-enclave under `in_enclave`, or, under `named_upstream`, an upstream whose zero-retention the node confirms per response — and the reference node refuses to start otherwise.
+This does **not** extend to routes the node picks. An image backend is one the operator points somewhere: a caller asking for an image cannot see or choose where it goes, and a dedicated image model reaches it with no tool involved. So the image route is held to the posture itself — in-enclave under `in_enclave`, or, under `named_upstream`, an upstream whose zero-retention the node confirms per response and which `image_upstream_base_url` names — and the reference node refuses to start otherwise.
 
 ### Verifier responsibilities
 
@@ -2324,16 +2355,17 @@ A relying party (the proxy) verifies in this order. Each check has a canonical f
    3. **The nonce.** If the verifier sent a challenge, it MUST NOT be all zero, the bundle's `nonce` MUST decode to it (otherwise `aux_binding_mismatch`), and the challenge is the nonce. If it sent none, the nonce is the bundle's `nonce` decoded, or 32 zero bytes when the field is absent; a present value that is not 64 hex characters is `aux_binding_mismatch`. A bundle minted for another caller's challenge therefore verifies for a verifier that sent none. Such a bundle gives that verifier no freshness guarantee; a verifier that needs one sends its own challenge.
    4. `H_app` over the bundle's `app_models` ("Model measurement" below). If `H_app` refuses the entries, the failure tag is `happ_preimage_invalid`.
    5. `H_posture` over the bundle's `posture` ("Posture measurement" below). If `H_posture` refuses it, the failure tag is `posture_preimage_invalid`.
-   6. `[32:64]` MUST equal `SHA-256("zs-aux-v2\0" || be64(node_id) || H_app || H_posture || nonce)`, where `node_id` is **chain-resolved, never read from the bundle**. On a mismatch, the failure tag is `happ_preimage_missing` if `app_models` is absent or empty, else `aux_binding_mismatch`. The digest cannot say which input differs, so `aux_binding_mismatch` covers a changed catalog, posture, node id or nonce, and `happ_preimage_missing` covers a withheld catalog as well as a node-id, posture or nonce mismatch on an empty one.
+   6. `H_upstream` over the bundle's `upstream_attestation` ("Upstream measurement" below).
+   7. `[32:64]` MUST equal `SHA-256("zs-aux-v3\0" || be64(node_id) || H_app || H_posture || H_upstream || nonce)`, where `node_id` is **chain-resolved, never read from the bundle**. On a mismatch, the failure tag is `happ_preimage_missing` if `app_models` is absent or empty, else `aux_binding_mismatch`. The digest cannot say which input differs, so `aux_binding_mismatch` covers a changed catalog, posture, upstream block, node id or nonce, and `happ_preimage_missing` covers a withheld catalog as well as a mismatch of any of the others on an empty one.
 
-   Steps 3–6 are one shared function per language (`attest.ReportDataHalves.VerifyAux` / `verifyAux`, tags via `AuxFailureTag` / `auxFailureTag`), pinned against each other by the `aux_verify` vectors. Verifiers call it rather than reimplementing it.
+   Steps 3–7 are one shared function per language (`attest.ReportDataHalves.VerifyAux` / `verifyAux`, tags via `AuxFailureTag` / `auxFailureTag`), pinned against each other by the `aux_verify` vectors. Verifiers call it rather than reimplementing it.
 
-   **Why this is a minor bump.** Before 9.9, `[32:64]` had to be zero; now zero is refused. `ProtoVersionCompatible` compares majors, so 9.8 and 9.9 remain compatible for everything else, and a major bump would drop every non-TEE node from routing over a rule only dstack-tdx nodes use. The cost is on dstack-tdx only: a 9.9 verifier refuses a 9.8 node with `aux_binding_absent`, and a 9.8 verifier refuses a 9.9 node with `key_binding_mismatch`, because its rule requires a zero upper half. The second tag is fixed in deployed 9.8 code and cannot be improved. 9.10 repeats that choice for the same reason. The aux tag moved to `zs-aux-v2`, so 9.9 and 9.10 refuse each other's dstack-tdx nodes with `aux_binding_mismatch`, and nothing else is affected.
-7. **Posture.** Judge the `posture` value step 6 hashed, never a copy read from elsewhere. Refuse (`advertisement_mismatch`) an incoherent block: an `in_enclave` posture that names an upstream, a `named_upstream` posture that names none, or an unrecognized `plaintext_terminates`, which is never read as the stronger value. A `named_upstream` posture MUST also pass `NamedUpstreamAdmissible` (Go `inject`, TypeScript `namedUpstreamAdmissible`, pinned by `testdata/dialect_vectors.json`), or the failure tag is `posture_upstream_unverifiable`. It requires all of:
+   **Why this is a minor bump.** Before 9.9, `[32:64]` had to be zero; now zero is refused. `ProtoVersionCompatible` compares majors, so 9.8 and 9.9 remain compatible for everything else, and a major bump would drop every non-TEE node from routing over a rule only dstack-tdx nodes use. The cost is on dstack-tdx only: a 9.9 verifier refuses a 9.8 node with `aux_binding_absent`, and a 9.8 verifier refuses a 9.9 node with `key_binding_mismatch`, because its rule requires a zero upper half. The second tag is fixed in deployed 9.8 code and cannot be improved. 9.10 repeats that choice for the same reason. The aux tag moved to `zs-aux-v2`, so 9.9 and 9.10 refuse each other's dstack-tdx nodes with `aux_binding_mismatch`, and nothing else is affected. 9.15 does the same with `zs-aux-v3`: 9.14 and 9.15 refuse each other's dstack-tdx evidence with that tag.
+7. **Posture.** Judge the `posture` value step 6 hashed, never a copy read from elsewhere. Refuse (`advertisement_mismatch`) an incoherent block: an `in_enclave` posture that names an upstream or an image upstream, a `named_upstream` posture that names none, or an unrecognized `plaintext_terminates`, which is never read as the stronger value. A `named_upstream` posture MUST also pass `NamedUpstreamAdmissible` (Go `inject`, TypeScript `namedUpstreamAdmissible`, pinned by `testdata/dialect_vectors.json`), or the failure tag is `posture_upstream_unverifiable`. It requires all of:
    - `upstream_base_url` is `https`, carries no userinfo, and names a plain LDH host. The URL carries no ASCII control byte and no `%` that is not followed by two hex digits, anywhere. Go's `url.Parse` and WHATWG `URL` disagree outside that subset, so both refuse everything outside it.
    - Either the host is xAI (`x.ai` or a subdomain of it, matched on a label boundary, never by substring, ASCII only) and `zero_retention` is set, or the posture's bound `upstream_attested` is set **and** the bundle carries an `upstream_attestation` object whose `protocol` is `aci/1`, `tinfoil/v3` or `tinfoil-gateway/v1` (`UpstreamAttested` / `upstreamAttested`, pinned by the same vectors). A block with any other protocol, or a value that is not an object, does not count.
 
-   The two inputs on the second branch do different jobs. The bound bit says the measured binary was configured to appraise its upstream, so a relay that adds a block to any other node gains nothing. The unsigned block says the appraisal currently holds: the node omits it while its lease on the upstream is lapsed or revoked, when it also refuses requests. This check does not verify the block's contents; a payer who wants that fetches its `report_url` with a nonce of their own.
+   The two inputs on the second branch do different jobs. The bit says the measured binary was configured to appraise its upstream. The block says the appraisal held when the bundle was minted: the node omits it while its lease on the upstream is lapsed or revoked, when it also refuses requests. Step 6 bound both. This check does not appraise the upstream again; a payer who wants that fetches the block's `report_url` with a nonce of their own.
 
    Every input the decision rests on is bound, so this check repeats the node's own boot validation, and a bug in either one alone does not admit a lookalike upstream: an operator's own server, named so that a substring match would read it as `api.x.ai`, and answering with the zero-retention header itself.
 
@@ -2449,10 +2481,10 @@ The arithmetic above and the `report_data` binding hash are **one implementation
 ```
 H_app = SHA-256( "zs-happ-v1\0" || be32(n) || entry[0] || … || entry[n-1] )
 entry = lenStr(model_id) || lenStr(source) || lenStr(weights_digest) || u8(weights_state)
-aux   = SHA-256( "zs-aux-v2\0" || be64(node_id) || H_app || H_posture || nonce )
+aux   = SHA-256( "zs-aux-v3\0" || be64(node_id) || H_app || H_posture || H_upstream || nonce )
 ```
 
-`H_posture` is defined under "Posture measurement" below; the `v2` tag dates from its addition in 9.10.
+`H_posture` and `H_upstream` are defined under "Posture measurement" and "Upstream measurement" below. Each moved the tag when it was added: `H_posture` in 9.10 (`v2`), `H_upstream` in 9.15 (`v3`).
 
 `lenStr` is a big-endian `uint32` **byte** length followed by the UTF-8 bytes; every field is length-prefixed and an empty one still occupies its four length bytes. Entries sort by `model_id`'s **UTF-8 bytes** (not UTF-16 code units, which order differently above the BMP) before hashing, inside the implementation rather than as a caller duty. `nonce` is 32 bytes, all zero when absent. Both domain tags end in a NUL so no tag can be a prefix of another.
 
@@ -2476,24 +2508,46 @@ An **empty entry list is valid**. A node publishes it until its catalog is avail
 ### Posture measurement — `H_posture` (since 9.10)
 
 ```
-H_posture = SHA-256( "zs-posture-v1\0" || u8(0) )                                  posture absent
-H_posture = SHA-256( "zs-posture-v1\0" || u8(1) || lenStr(plaintext_terminates)
+H_posture = SHA-256( "zs-posture-v2\0" || u8(0) )                                  posture absent
+H_posture = SHA-256( "zs-posture-v2\0" || u8(1) || lenStr(plaintext_terminates)
                      || lenStr(upstream_base_url) || u8(zero_retention)
-                     || u8(upstream_attested) )                                     posture present
+                     || u8(upstream_attested) || lenStr(image_upstream_base_url) )  posture present
 ```
 
-`upstream_attested` is true when the node is configured to appraise the upstream enclave that receives the prompt (`tee.upstream_attestation`). It is derived from configuration, not from the appraisal's current verdict, so a node does not re-mint when its lease on the upstream changes; the bundle's unsigned `upstream_attestation` block carries that state instead. The bit exists because the block is unsigned: step 7 requires both, so a relay that adds a block to a node which never signed the bit gains nothing.
+The `v2` tag dates from the addition of `image_upstream_base_url` in 9.15.
+
+`upstream_attested` is true when the node is configured to appraise the upstream enclave that receives the prompt (`tee.upstream_attestation`). It is derived from configuration, not from the appraisal's current verdict; the bundle's `upstream_attestation` block carries that ("Upstream measurement" below). Step 7 requires both.
 
 The node hashes the `TEEPosture` it publishes, built from its effective configuration. The verifier hashes the bundle's `posture` as decoded. A JSON `null` posture is absent, and inside the object a `null` or missing field is its zero value (`""` or `false`), which is how Go's decoder leaves it. Unknown keys are ignored and do not enter the preimage. Present-but-empty (`{}`) is not absent, because the presence byte differs.
 
-Every `posture` field is in the preimage. Adding one requires a new `zs-posture` tag. The Go suite fails if a field is added to `TEEPosture` without that change. Refusals: a posture that is not an object or null, or a field that is neither null nor of its type, in both languages (Go's bundle decoder marks such a posture rather than failing the bundle, so the verdict names it); and in Go, a string that is not valid UTF-8, so the node refuses to mint rather than publish a digest no verifier reproduces. Every refusal is `posture_preimage_invalid`. Keys other than the four are ignored, and keys match exactly. The `h_posture` vectors pin the digest, and the `aux_verify` vectors pin the verdict when a posture is rewritten, stripped, or added.
+Every `posture` field is in the preimage. Adding one requires a new `zs-posture` tag. The Go suite fails if a field is added to `TEEPosture` without that change. Refusals: a posture that is not an object or null, or a field that is neither null nor of its type, in both languages (Go's bundle decoder marks such a posture rather than failing the bundle, so the verdict names it); and in Go, a string that is not valid UTF-8, so the node refuses to mint rather than publish a digest no verifier reproduces. Every refusal is `posture_preimage_invalid`. Keys other than the five are ignored, and keys match exactly. The `h_posture` vectors pin the digest, and the `aux_verify` vectors pin the verdict when a posture is rewritten, stripped, or added.
+
+### Upstream measurement — `H_upstream` (since 9.15)
+
+```
+H_upstream = SHA-256( "zs-upstream-v1\0" || u8(0) )                                block absent
+H_upstream = SHA-256( "zs-upstream-v1\0" || u8(1) || lenStr(protocol) || lenStr(base_url)
+                      || lenStr(report_url) || lenStr(keyset_digest)
+                      || be32(len(enclaves)) || enclave...
+                      || be32(len(carve_outs)) || lenStr(carve_out)... )            block present
+enclave    = lenStr(model) || lenStr(host) || lenStr(keyset_digest)
+```
+
+It commits to the `upstream_attestation` block. Before 9.15 the block was unsigned, so a relay could rename its protocol or strip its `carve_outs`, and a payer could route on neither.
+
+- Lists are hashed in the order published, and a verifier MUST NOT sort them. The node hashes and publishes one value, so a reordered list is an edited one.
+- `verified_at` and `lease_expires_at` are left out. They move on every re-appraisal, and binding them would cost a new quote each time. They are for display, and a verifier MUST NOT decide on them.
+- A JSON `null` block is absent; a present but empty one (`{}`) is not. An absent or `null` field inside it is its zero value. A block or field of the wrong type fails the bundle's decoding.
+- A node MUST mint again when the block it would publish differs from the one it signed, and SHOULD do so within about a minute, so a lapsed lease or a changed enclave set does not stand until the next key rotation. A verifier can still read a bundle that old. The node's own refusal to forward without a live lease is what covers the gap.
+
+The `h_upstream` vectors pin the digest.
 
 ### Routing: opt-in by request
 
 Two surfaces, both small:
 
 - **Header `X-Zs-Require-TEE`** at proxy entry: a transport-time signal that does not traverse the sealed envelope. The value is read as one comma-separated list across all of the header's lines. A part equal to `enclave` (trimmed, case-insensitive) asks for the **enclave** level below; any other non-blank value, such as `nvidia-cc`, asks for the **attested** level, so `nvidia-cc, enclave`, or a `1` line followed by an `enclave` line, asks for the enclave level. An SDK older than the enclave level reads every non-empty value as the attested level, `enclave` included, so a caller sending `enclave` to one gets attested routing, never none.
-- **Payer config** for blanket policies on sensitive models: `RequireTEEModels` ↔ `requireTeeModels` for the attested level and `RequireEnclaveModels` ↔ `requireEnclaveModels` for the enclave level (the reference proxy's `zs.tee.require_for_models` feeds the first). A model either list names gates every spelling of it (§ 3c "One model, many wire ids").
+- **Payer config** for blanket policies on sensitive models: `RequireTEEModels` ↔ `requireTeeModels` for the attested level and `RequireEnclaveModels` ↔ `requireEnclaveModels` for the enclave level (the reference proxy's `zs.tee.require_for_models` and `zs.tee.require_enclave_for_models`). A model either list names gates every spelling of it (§ 3c "One model, many wire ids").
 
 When more than one source applies to a request, the strictest level wins. Candidate selection (§ 3f "Path selection") then drops every operator below it.
 
@@ -2501,18 +2555,22 @@ When more than one source applies to a request, the strictest level wins. Candid
 
 An attested node may still forward plaintext to a party outside any enclave: a `named_upstream` posture whose upstream only promises zero retention (xAI with `zero_retention`, verifier step 7's non-attested branch) passes. That level is meaningful, because the posture is bound and the node's measured code enforces it, but the upstream is a party the payer's verifier never checked.
 
-**Enclave.** A node meets the enclave level when it is attested **and** its bound posture says `plaintext_terminates: in_enclave` (`Verdict.PlaintextInEnclave` ↔ `plaintextInEnclave`, set only on a passing dstack verdict, since `H_posture` commits the posture). Both SDKs apply it as `TEEStatus.EnclaveOnly` ↔ `isTeeEnclaveOnly`, pinned by `operator_vectors.json`.
+**Enclave.** A node meets the enclave level when it is attested **and** either:
 
-The level is a claim about the **inference route**: the node answers the prompt inside its own CVM, and no upstream receives it to answer it. It is not a claim that nothing derived from the prompt leaves the node. An `in_enclave` node MAY serve the caller-initiated egress tools (§ 3c "Every tier describes the INFERENCE route", § 3e's note under `posture`), so a request that lists one, whether a `zs_web_search`, `zs_web_read` or `zs_image_search` built-in, a remote `mcp` entry or a provider-native `web_search`, still sends what that tool sends. Routing does not strip them (see "`Require-TEE` constrains routing" above); a caller that wants the level unqualified omits them.
+- its bound posture says `plaintext_terminates: in_enclave` (`Verdict.PlaintextInEnclave` ↔ `plaintextInEnclave`), so it answers in its own CVM; or
+- since 9.15, it seals every prompt to a model enclave it appraised (`Verdict.SealedToModelEnclaves` ↔ `sealedToModelEnclaves`). That requires all of: the posture sets `upstream_attested`, passes step 7 and names no `image_upstream_base_url`; and the `upstream_attestation` block's `protocol` is `tinfoil-gateway/v1`, its `base_url` equals the posture's `upstream_base_url`, it lists at least one enclave, and it carries no `carve_outs`.
 
-The enclave is the node's own CVM, whose CPU TEE evidence (the TDX quote, its measurements and its bindings) the payer checked. It does not cover the GPU: a `dstack-tdx` bundle carries no `gpu_eat`, and no reference verifier checks one, so whether the GPU runs in confidential-computing mode is not verified at either level.
+Both are set only on a passing dstack verdict, whose step 6 bound the posture and the block. Both SDKs apply the level as `TEEStatus.EnclaveOnly` ↔ `isTeeEnclaveOnly`, pinned by `operator_vectors.json` and `tee_verdict_vectors.json`.
 
-A node that forwards to an upstream it appraised (`upstream_attested`, `Verdict.UpstreamAppraised` ↔ `upstreamAppraised`) does **not** meet the enclave level, even with no `carve_outs`, for two reasons:
+The level is a claim about the **inference route**: only attested enclaves read the prompt to answer it. It is not a claim that nothing derived from the prompt leaves the node. A node at this level MAY serve the caller-initiated egress tools (§ 3c "Every tier describes the INFERENCE route", § 3e's note under `posture`), so a request that lists one, whether a `zs_web_search`, `zs_web_read` or `zs_image_search` built-in, a remote `mcp` entry or a provider-native `web_search`, still sends what that tool sends. Routing does not strip them (see "`Require-TEE` constrains routing" above); a caller that wants the level unqualified omits them.
 
-- **The appraised enclave need not be the one that runs the model.** Under `aci/1` and `tinfoil/v3` the node appraises the upstream's front enclave, and the model enclave behind it is the upstream's own appraisal under its own policy (§ 3c `upstream_attested`). Only under `tinfoil-gateway/v1` does the node appraise the model enclave itself. The protocol is named only in the unsigned `upstream_attestation` block, so a payer cannot tell the two-party route from the three-party one.
-- **No conceded rule is bound.** `carve_outs` rides the same unsigned block, and the bound `upstream_attested` bit says the node appraises its upstream, not that the appraisal conceded nothing: the reference node sets it whenever upstream attestation is on, whatever its root-backdoor setting. A relay that stripped `carve_outs` would lift a node that conceded a rule.
+What the payer checked differs between the two. For the node's own CVM it is the CPU TEE evidence: the TDX quote, its measurements and its bindings. A model enclave behind the node is appraised by the node, not the payer; the payer relies on that because it checked that the node runs a published release, and the quote signs which enclaves that release admitted. The GPU of an `in_enclave` node is not verified at either level: a `dstack-tdx` bundle carries no `gpu_eat`, and no reference verifier checks one.
 
-A posture version that binds the upstream protocol and whether the appraisal conceded anything into `H_posture` is what would let the enclave level admit `tinfoil-gateway/v1` routes. Until then the upstream fields are reported for display (§ 3c) and route nothing.
+Every other node that forwards to an upstream it appraised (`Verdict.UpstreamAppraised` ↔ `upstreamAppraised`) stays at the attested level:
+
+- **Under `aci/1` and `tinfoil/v3`** the node appraises the upstream's front enclave, and the model enclave behind it is the upstream's own appraisal under its own policy (§ 3c `upstream_attested`).
+- **With any `carve_outs`,** the appraisal downgraded a rule it would otherwise have enforced.
+- **With an `image_upstream_base_url`,** a request for an image goes to an API outside any enclave. The level is per node, not per model, so that route holds the whole node back.
 
 If no candidate meets the level, the proxy returns `503 no_tee_capacity` (§ 10) at either level. That is distinct from `no_operator` and `operators_busy`, so a client can retry on a different cadence: TEE recovery usually means a node refreshing its evidence, not new capacity being provisioned. Reference: `pickCandidates`, `teeRequirement.admits` over `op.IsTEEAttested()` / `op.IsTEEEnclaveOnly()`.
 
@@ -2600,8 +2658,10 @@ sealed or names nothing:
 | settle ack | response | not sealed: a bare status and a code that names no ticket (§ 3a "Settle ack") |
 
 The response headers a relay copies through are `X-Zs-Response-Key` (age-wrapped
-to the caller's ephemeral, so opaque without its private half) and the sealed
-`X-Zs-Receipt` and `X-Zs-Settle-Group`. Nothing else identifying rides the wire.
+to the caller's ephemeral, so opaque without its private half), the sealed
+`X-Zs-Receipt` and `X-Zs-Settle-Group`, and on a plaintext error
+`X-Zs-Error-Sig` (§ 10 "Signed errors"), a signature over what the relay already
+carries. Nothing else identifying rides the wire.
 
 One response header is authored by the **relay itself** rather than copied:
 
@@ -2714,10 +2774,10 @@ Ed25519 signing key, which the
 relay does not hold. A relay can therefore neither forge a different ephemeral
 nor strip the fields to coerce a weaker recipient. With no anchor key (§ 8)
 there is nothing weaker to seal *to*, and a caller that finds no hard-valid
-ephemeral fails closed to another operator (§ 4) rather than downgrading. The
-one move left to a relay is to **replay a stale-but-unexpired** `/details` (an
-older, still validly signed advertisement). The signed `ephemeral_issued_at`
-makes that detectable and attributable ("stale-ephemeral replay" below).
+ephemeral fails closed to another operator (§ 4) rather than downgrading. Nor
+can it **replay** an older `/details` whose advertisement is still valid: the
+target signs the whole answer over the caller's fresh nonce (§ 3c "Signed
+details").
 
 ### Path selection
 
@@ -2947,7 +3007,9 @@ app pick identically.
     the relay; two or more relays agreeing back each other up and are credited;
     a lone claim is judged by whether the target was last seen reachable
     (against the relay if so, credited if not).
-  - Any other status is the target's own response, forwarded verbatim.
+  - Any other status is the target's own response, forwarded verbatim, when the
+    target signed it (§ 10 "Signed errors"). Unsigned, it is no better than the
+    relay's claim above and is treated as one.
 
   This lets a flaky relay drop out of the candidate set without a healthy target
   being mistaken for down. `relay.IsHopErrorCode` is the shared classifier;
@@ -3034,21 +3096,17 @@ staging flag is carried into the shared policy as `selection.Operator.staging`.
     black-holes forwards accrues a failure streak and is deprioritized to the
     fallback tier. A fork that answers its own discovery probe still stays
     `Reachable`, so the streak, not the probe, is what demotes it.
-  - **Stale-ephemeral replay** (§ 8) is covered by a sibling signal. When a
-    relay-fetched `/v1/zs/details` carries an ephemeral whose signed
-    `ephemeral_issued_at` is older than `FreshnessTarget` (§ 3c), the caller
-    records a relay-staleness fault and prefers a fresher path. The block is
-    still *used* if it is the only hard-valid one (it remains decryptable and
-    forward-secret), so the user is never failed for a relay's staleness; only
-    the relay's reputation pays. A fresh block over the same relay resets the
-    streak.
+  - **An old ephemeral is not the relay's fault.** The target signs its details
+    over the caller's nonce (§ 3c "Signed details"), so an ephemeral older than
+    `FreshnessTarget` means the target is late rotating. The caller uses the
+    block (it remains decryptable and forward-secret) and MUST NOT count its age
+    against the relay.
   - The heavier on-chain `evictOperator` lever is **admin-only** and
     independent of this app-side signal. It tombstones a misbehaving operator
     and slashes a percentage of its escrowed USDC stake to the treasury. It is a
     moderation action, not an automatic consequence of a reputation streak.
 
-  Reference: `proto/go/zs/relay_reputation.go`, `RecordRelayOutcome`
-  (forward outcomes) and `RecordRelayStaleEphemeral` (staleness faults).
+  Reference: `proto/go/zs/relay_reputation.go`, `RecordRelayOutcome`.
 
 ### Privacy is the default
 
@@ -3209,7 +3267,7 @@ The `ciphertext` recipient is the node's signed **ephemeral** recipient; there i
 
 **All pass → seal to the ephemeral. Any fail (absent, expired, over-lifetime, future-dated, or bad signature) → refuse the operator and fall through to another candidate.** There is **no fallback recipient and no silent downgrade**; forward secrecy is unconditional (§ 8).
 
-Separately, and without gating: on a relayed path, an `ephemeral_issued_at` older than `FreshnessTarget` downranks the *relay* without failing the user (§ 3f).
+An `ephemeral_issued_at` older than `FreshnessTarget` fails nothing and is not held against the relay that carried it (§ 3f).
 
 **Refetch-and-retry on stale-seal decrypt failure.** The ephemeral key is in-memory-only, dies on restart, and rotates out of the decrypt-overlap window (§ 3c, § 8). A sealing party's cached ephemeral can therefore briefly outlive the key the node holds.
 - The node decrypts only with its current and previous-in-overlap identities (there is no anchor identity). When a request was sealed to a recipient it no longer holds, it returns a distinguishable envelope-decrypt error: `400 bad_reserve_envelope` on reserve, and on inference a plaintext error per § 10.
@@ -3226,8 +3284,8 @@ Every prompt-carrying response is a sealed envelope. The proxy detects the strea
 ### 5.1 Plaintext rejection (sealed-only)
 
 - **Trigger**: `X-Zs-Response-Key` header is absent on a 2xx response.
-- **Proxy behavior**: treated as a protocol violation; the proxy returns 502 `proxy_error / operator_unsealed_response` to the client. Streaming variants are refused before any frames are pumped.
-- **Pre-envelope errors only**: a node MAY return plaintext `application/json` with status >= 400 for transport-level failures it hits before sealing is set up (malformed envelope, ticket failures, missing identity). The proxy passes those through so the client sees the cause. Successful (2xx) responses without sealing are forbidden.
+- **Proxy behavior**: treated as a protocol violation; the proxy returns 502 `proxy_error / operator_unsealed_response` to the client. Streaming variants are refused before any frames are pumped. Through a relay, which may have removed the header, the turn ends as `unverified_response` instead (§ 10 "Signed errors").
+- **Pre-envelope errors only**: a node MAY return plaintext `application/json` with status >= 400 for transport-level failures it hits before sealing is set up (malformed envelope, ticket failures, missing identity). The proxy passes those through so the client sees the cause, a relayed one only when the node signed it. Successful (2xx) responses without sealing are forbidden.
 
 ### 5.2 Non-streaming encrypted response
 
@@ -3292,7 +3350,10 @@ Plaintext frame (within an otherwise-encrypted stream):
 data: [DONE]
 
 ```
-- Any frame **without** `event: zs` is passed through unchanged. This covers the `[DONE]` sentinel, mixed streams, and any SSE metadata lines the node wants visible. **Plaintext frames do not advance the AAD frame counter**; only `event: zs` frames do. Both sides follow the same convention.
+- Inside a sealed stream a node MUST send nothing in the clear but the `[DONE]` sentinel, with no event name, and SSE comments (`: zs-keepalive`).
+- The payer passes on those two alone. It MUST drop any other frame it did not open, event name, `id` and `retry` included: a relay can write one between the node's, and an OpenAI client would read it as the model's words or a tool call to run. For the same reason it passes on a comment without its text, as `: zs-keepalive`: a payer that ends a line only at LF would hand on a lone CR inside one, where an SSE client starts a new line.
+- A relayed stream that ends, or brings `[DONE]`, before anything in it opened MUST NOT read as a finished answer (§ 10 "Signed errors").
+- **Plaintext frames do not advance the AAD frame counter**; only `event: zs` frames do. Both sides follow the same convention, so a dropped frame costs the ones after it nothing.
 
 #### Out-of-band settlement event types
 
@@ -3329,8 +3390,8 @@ Proxy behavior:
    - `frame.Event == "zs"`: base64-decode `data`, split into `(nonce, ct)`, AEAD-open with `response_key` and AAD = `FrameAAD(tx_id, ticket_id, frame_index)`, increment `frame_index`, accumulate the plaintext for `body_hash`, and emit a new SSE frame to the client with `data: <plaintext_frame_data>` and `event:` cleared.
    - `frame.Event == "zs-settle-group"`: open under `HeaderAAD(tx_id, ticket_id, "settle-group")`, decode, and cache the group, with no counter change. The client never sees it.
    - `frame.Event == "zs-receipt"`: AEAD-open at the current `frame_index` (then increment it), parse the JSON receipt, and run receipt verification + settle/protest. The client never sees it; the reference proxy optionally substitutes its own unsigned `zs.usage` frame when the client opted in via `X-Zs-Usage-Frame`.
-   - Anything else: emit to the client verbatim; `frame_index` unchanged.
-3. On any AEAD-open failure mid-stream, the proxy emits an OpenAI-shaped error frame followed by `data: [DONE]` and closes the stream (§ 10). Because the counter diverges, a reorder, drop or duplication of any encrypted frame shows up as an AEAD-open failure on the *next* encrypted frame, not necessarily the tampered one. That includes the receipt frame, which is then discarded rather than trusted.
+   - Anything else: emit the `[DONE]` sentinel to the client, and `: zs-keepalive` for a comment, and drop the rest; `frame_index` unchanged.
+3. On any AEAD-open failure mid-stream, and at the end of a relayed stream in which nothing opened, the proxy emits an OpenAI-shaped error frame followed by `data: [DONE]` and closes the stream (§ 10). Because the counter diverges, a reorder, drop or duplication of any encrypted frame shows up as an AEAD-open failure on the *next* encrypted frame, not necessarily the tampered one. That includes the receipt frame, which is then discarded rather than trusted.
 
 The client sees a normal OpenAI stream, with no `event: zs` and no `X-Zs-Response-Key`.
 
@@ -3557,7 +3618,7 @@ Numbered walkthrough from client submission to client response. Code names for e
 
 **Streaming request:** the same up to step 5; step 6 then takes the streaming path.
 - The response detection of step 9 runs in the frame factory instead. The response key is unwrapped once, when the upstream headers arrive, and the proxy initializes `frame_index = 0`.
-- Each subsequent SSE frame either passes through (no `event: zs`; `frame_index` unchanged) or is AEAD-opened with `response_key` and AAD = `FrameAAD(tx_id, ticket_id, frame_index)`, after which `frame_index` is incremented.
+- Each subsequent SSE frame is either not sealed (no `event: zs`; `frame_index` unchanged), and dropped unless it is `[DONE]` or a comment (§ 5.3), or is AEAD-opened with `response_key` and AAD = `FrameAAD(tx_id, ticket_id, frame_index)`, after which `frame_index` is incremented.
 - After the final encrypted content frame the node emits `event: zs-settle-group` (when present; sealed under `HeaderAAD`, no counter change), then the **sealed** `event: zs-receipt` frame at the next `frame_index` (§ 5.3 "Out-of-band settlement event types").
 - The proxy caches the group, AEAD-opens and verifies the receipt, and acks the atomic settle group inline when the receipt frame arrives (the same route as step 9), then forwards the trailing `[DONE]` to the client.
 
@@ -3590,11 +3651,11 @@ What the scheme does **not** guarantee:
 - **Request metadata privacy**: URL path (`/v1/chat/completions` vs `/v1/responses`), HTTP method, timing, ciphertext size, and client-supplied headers the proxy may forward are all visible on the wire between proxy and node.
 - **Hiding the existence of encryption from a passive observer**: the content-type and vendor header reveal that ZeroSignal is in use.
 - **Replay protection at the envelope-crypto layer**: none, and it isn't needed there.
-  - Prompt-carrying requests are ticket-gated (§ 3a) and tickets are single-use (`Consume`), so a recorded envelope re-submitted after the original was served fails at admission step 1 with `402 ticket_invalid`.
+  - Prompt-carrying requests are ticket-gated (§ 3a) and tickets are single-use (`Consume`), so a recorded envelope re-submitted after the original was served fails at admission step 1 with `402 ticket_used`, or `ticket_invalid` once the node has forgotten the ticket.
   - The `ticket_id` rides *inside* the seal, so that rejection lands after the age-decrypt rather than before it. This costs nothing: the admission tag commits to `sha256(plaintext_body)`, so the decrypt is the node's forced-work floor either way, and there is no cheaper pre-decrypt gate to lose.
   - Nothing in the AEAD/envelope construction itself rejects a replay, so the protection is only as strong as the admission gate. That gate is mandatory on every prompt endpoint; there is no unadmitted path.
   - A node MAY additionally reject duplicate `algorand_tx_id` values, but the burned ticket already covers the replay case.
-- **Anti-downgrade against an active MITM between proxy and node**: an attacker who controls the channel can strip `X-Zs-Response-Key` to attempt a downgrade to plaintext. The proxy refuses unsealed 2xx responses (§ 5.1), so a downgrade produces a 502 to the client rather than a silent leak. TLS between proxy and node is still the primary defense. For transport-level error responses (status >= 400, plaintext OpenAI-shaped JSON) the proxy passes through, since pre-envelope errors are unauthenticatable by construction.
+- **Anti-downgrade against an active MITM between proxy and node**: an attacker who controls the channel can strip `X-Zs-Response-Key` to attempt a downgrade to plaintext. The proxy refuses unsealed 2xx responses (§ 5.1), so a downgrade produces a 502 to the client rather than a silent leak. TLS between proxy and node is still the primary defense. A plaintext error (status >= 400, OpenAI-shaped JSON) cannot be sealed, so since 9.15 the node signs it, and a payer that receives one through a relay checks the signature before acting on it (§ 10 "Signed errors").
 - **Truncation detection at the protocol layer**: dropping the trailing frames of a stream produces a valid-looking but incomplete response. OpenAI's chunk schema already carries this signal (`finish_reason`, `[DONE]` sentinel) at the application layer.
 - **Ephemeral-key survival across restart**: the signed ephemeral sealing key (§ 3c, § 4) is in-memory-only and dies on restart **by design**. That erasure *is* the forward secrecy, so it MUST NOT be persisted.
   - There is no durable anchor to fall back to. A request sealed to a pre-restart (or already-rotated) ephemeral fails to decrypt; the sender refetches `/v1/zs/details` for the current ephemeral and retries, against this or another operator. A node with no fresh ephemeral 503s rather than serve a dead block.
@@ -3700,7 +3761,9 @@ fixture's `code_cases` table gives all three answers for every code a node or
 relay emits.
 
 Attribution follows the same verdict. A relay-generated code faults the relay,
-and a `relay_upstream_unreachable` claim is treated differentially (§ 3f).
+and a `relay_upstream_unreachable` claim is treated differentially (§ 3f). On a
+relayed response the code to classify is the one "Signed errors" below leaves
+standing, which for an unsigned error is not always the one in the body.
 
 An infrastructure failure with **no** code is unattributable *from the response
 body alone*, and guessing does active harm in both directions: crediting keeps a broken
@@ -3748,7 +3811,11 @@ marker absence status-first, ignoring `error.code` entirely.
   `upstream_connect_error`, or a node's per-IP throttle answering a coded `429`
   ahead of the relay handler), and attributing those to the target evicts a
   healthy node from discovery.
-- The two probes MUST agree on this; the dispatch path MUST NOT adopt it.
+- An answer whose signature verifies is the target's own, whatever its marker or
+  code, so a probe checks that first.
+- The two probes MUST agree on this; the dispatch path MUST NOT adopt it. It
+  needs no such rule against a target that signs: an unsigned front-door status
+  has no code left to outrank the marker.
 
 A verdict still unattributed after this narrowing is the genuinely undecidable
 residue: a gateway timeout from any relay. It is resolved by **rotation**, which
@@ -3780,7 +3847,8 @@ puts it in the same differential path rather than a new one.
 | ChaCha20-Poly1305 AEAD-open fails on an SSE frame mid-stream (including reorder/drop/duplication detected via AAD frame-index mismatch) | Stream already started (status already sent; likely 200) | Proxy emits `data: {"error": {...}}\n\n` then `data: [DONE]\n\n` and closes the stream, the same as any other mid-stream failure in the proxy's SSE pump. |
 | Upstream TCP error / timeout | 502 `proxy_error`, `upstream_unreachable` | Proxy error. |
 | Upstream LLM provider returned a transient overload (`429`/`502`/`503`/`504`) that the node's bounded in-place retry could not ride out | Streaming: sealed error frame then `[DONE]`; non-streaming: node-authored sealed body carrying the upstream's HTTP status | `code=provider_overloaded`, node-authored. Transient; client should retry shortly. See "`provider_overloaded`" below. |
-| Pre-envelope transport error from the node (status >= 400, plaintext `application/json`, no `X-Zs-Response-Key`) | Whatever the node returned | Passed through unchanged so the client sees the cause (`ticket_required`, `bad_envelope`, etc.). |
+| Pre-envelope transport error from the node (status >= 400, plaintext `application/json`, no `X-Zs-Response-Key`) | Whatever the node returned | Passed through unchanged so the client sees the cause (`ticket_required`, `bad_envelope`, etc.). Through a relay, only when the node's signature verifies ("Signed errors" below). |
+| An answer relayed after the escrow opened that nothing shows to be the node's: an error it did not sign, or, in place of the `operator_*`, `response_handler` and `stream_setup` rows above, a success with no key, or a key or body that does not open ("Signed errors" below) | 502 `proxy_error`, `unverified_response` | Proxy-authored: a relay may have written it, so none of it (code, text, `Retry-After`) is shown as the node's, and the node is not blamed. The turn stays paid and is not resent, since the node may be serving it; the payer recovers the escrow as for any unsettled ticket. |
 | Reserve refused for capacity (`active tickets >= max_active_tickets`) | 429 `invalid_request_error`, `no_capacity` | Plaintext OpenAI-shaped error on the reserve endpoint; `Retry-After` header set. Proxy should try another operator or wait. |
 | Reserve refused for unknown model — or a priced model the operator's backend isn't currently serving | 400 `invalid_request_error`, `unsupported_model` | Proxy should skip this operator for this model. |
 | Reserve refused because the operator's upstream LLM backend is unreachable (failed the node's periodic health probe) | `503 server_error`, `provider_unavailable` | Node-authored; transient. The operator also advertises zero models on `/v1/zs/details` while in this state. Proxy should try another operator and re-poll the operator's `/v1/zs/details` before routing to it again. |
@@ -3788,17 +3856,18 @@ puts it in the same differential path rather than a new one.
 | Request body has no `max_tokens` / `max_completion_tokens` / `max_output_tokens`, no per-model default, and the proxy's global fallback is disabled (`fallback_max_output_tokens: 0`) | 400 `invalid_request_error`, `max_output_required` | Emitted by the proxy before reserve — the node needs a concrete output ceiling to compute `max_price`. Does not fire in the default config, where the global fallback supplies a ceiling for omitting clients. |
 | Reserve price computation overflow | 400 `invalid_request_error`, `price_overflow` | Token counts too large for the configured rates; proxy should reduce `max_output_tokens`. |
 | Sealed request with no `ticket_id` | 402 `invalid_request_error`, `ticket_required` | Proxy must call `/v1/zs/reserve` first and include the returned ticket id. |
-| Sealed request with unknown/expired/consumed `ticket_id` | 402 `invalid_request_error`, `ticket_invalid` | Ticket expired before payment arrived, or replay detected — obtain a fresh ticket. |
+| Sealed request with an unknown or expired `ticket_id` | 402 `invalid_request_error`, `ticket_invalid` | Ticket expired before payment arrived — obtain a fresh ticket. |
+| Sealed request whose `ticket_id` an earlier one has already used (before 9.15, `ticket_invalid`) | 402 `invalid_request_error`, `ticket_used` | The node has taken this request, and may be serving it. A payer sends each once, so through a relay this is the relay's doing ("Signed errors" below). |
 | Sealed request on a free Solana ticket when the node's free turns in flight (or, without a credit, its share of them) filled since the reserve | 429 `invalid_request_error`, `no_capacity` | The ticket is gone and nothing was paid; reserve again after the `Retry-After`. |
 | Sealed request on a free Solana ticket whose credit another turn spent since its reserve | 409 `invalid_request_error`, `free_credit_spent` | The ticket is gone. Nothing was paid, so a fresh reserve costs nothing; an honest payer never sends one credit on two turns ("Free credits"). |
 | Sealed request whose inner-header `reply_to_public_key` is not the ticket's reserve-time `proxy_recipient` | 402 `invalid_request_error`, `reply_to_mismatch` | Caller must reuse the reserve-time ephemeral identity as the envelope's reply-to (§ 4). Checked before `Consume`, so the ticket survives — re-send with the correct identity. |
 | Sealed request whose body `model` differs from the ticket's reserved model | 400 `invalid_request_error`, `model_mismatch` | Sealed, with a zero-cost receipt, so the escrow settles at zero. Reserve for the model you intend to call — the ticket's model, not the body's, determines the rates and limits. |
-| Sealed request whose on-chain payment verification failed at admission (algod lookup error, txn not found in the pool within the node's poll window, txn already rejected by the pool (`pool-error` set), ABI args ≠ ticket, or, since 9.12, a handed-over `open_group` that does not match `algorand_tx_id` or that algod rejected on submit) | 402 `invalid_request_error`, `payment_verification_failed` | The ticket was consumed before verification ran and is **burned** (§ 3a "Payment-verification failure burns the ticket"). **Re-reserve**; never resubmit the same `ticket_id`, which now fails as `ticket_invalid`. If the `open()` group did confirm on-chain, the payer recovers the escrowed `max_price` via `refundInactive` after `expires_at + grace`; the reference proxy's refund watchdog automates this. The error is plaintext and passes back through any relay, so its message MUST name only the failure class: never the `algorand_tx_id`, the `ticket_id` or an address, any of which lets the relay find the `open()` on-chain and tie the caller's IP to the payer (§ 3f). |
+| Sealed request whose on-chain payment verification failed at admission (algod lookup error, txn not found in the pool within the node's poll window, txn already rejected by the pool (`pool-error` set), ABI args ≠ ticket, or, since 9.12, a handed-over `open_group` that does not match `algorand_tx_id` or that algod rejected on submit) | 402 `invalid_request_error`, `payment_verification_failed` | The ticket was consumed before verification ran and is **burned** (§ 3a "Payment-verification failure burns the ticket"). **Re-reserve**; never resubmit the same `ticket_id`, which now fails as `ticket_used`. If the `open()` group did confirm on-chain, the payer recovers the escrowed `max_price` via `refundInactive` after `expires_at + grace`; the reference proxy's refund watchdog automates this. The error is plaintext and passes back through any relay, so its message MUST name only the failure class: never the `algorand_tx_id`, the `ticket_id` or an address, any of which lets the relay find the `open()` on-chain and tie the caller's IP to the payer (§ 3f). |
 | Second `escrow.settle` call from the same side as the pending claim, with args that differ from it | On-chain revert `same side cannot re-claim with different args` | Caller-logic bug: only the counterparty of the pending claim can answer it with different args. A same-side re-claim with byte-for-byte matching args is a no-op (§ 3a "Settlement windows"). See "Settle outcomes" below. |
 | Second `escrow.settle` call from the counterparty, with args that differ from the pending claim | No revert; the ticket transitions to `STATUS_FROZEN` | The counterparty disagreed with the first side's claim. The admin arbitrates and closes the ticket with `resolveFrozen`; the first claim stays on-chain as the disputed reference, and `freezeOrigin` records the mismatch. |
 | `escrow.settle` broadcast after `ticket.expires_at + ticket.settlement_grace_seconds` (both unix seconds) | On-chain revert `settle after refund deadline` | Neither party acked in time. The operator force-finalizes a pending operator claim via `escrow.settleLapsed`; the payer recovers funds via `escrow.refundInactive` when no operator claim is pending. |
 | `escrow.settleLapsed` broadcast while `pendingBy != OPERATOR` | On-chain revert `only operator claims can lapse into settle` | `settleLapsed` finalizes operator-initiated pending claims only. If the payer posted the pending claim and the operator never responded, the payer uses `refundInactive` instead. |
-| `Require-TEE` request when no operator survives the TEE filter (every otherwise-fitting candidate is below the request's level: `op.IsTEEAttested() == false`, or at the `enclave` level `op.IsTEEEnclaveOnly() == false`, which every node forwarding to an upstream is, appraised or not) | `503 service_unavailable`, `no_tee_capacity` | Proxy refuses; client should retry on a TEE-recovery cadence (typically the operator's `attestation.refresh_interval`). Distinct from `no_operator` and `operators_busy` — see § 3e. |
+| `Require-TEE` request when no operator survives the TEE filter (every otherwise-fitting candidate is below the request's level: `op.IsTEEAttested() == false`, or at the `enclave` level `op.IsTEEEnclaveOnly() == false`) | `503 service_unavailable`, `no_tee_capacity` | Proxy refuses; client should retry on a TEE-recovery cadence (typically the operator's `attestation.refresh_interval`). Distinct from `no_operator` and `operators_busy` — see § 3e. |
 | No operator serves the requested model | `404 invalid_request_error`, `no_operator` | Proxy-authored; pick a different model. OpenAI's status for a model it doesn't serve. |
 | Every otherwise-eligible node serving the model is flagged `staging` and the caller didn't opt in (§ 3f "Staging gate") | `400 invalid_request_error`, `no_production_operator` | Proxy-authored; enable `allow_staging` to reach them, or pick a different model. |
 | Every otherwise-eligible node serving the model has a signing account below the spendable floor (5 ALGO; 10,120 lamports on Solana; the message names the rail's), or a strict tool-affinity pin or a `previous_response_id` pin resolves to one (§ 3f "Signer-funding gate") | `503 service_unavailable`, `no_funded_operator` | Proxy-authored; clears when an operator tops up its signing account. Retry later; for an unpinned request, a different model; for a pinned one, a new conversation. |
@@ -3869,11 +3938,133 @@ block production drops the group. It is detected in one of two ways:
   `ticket not found` because the ticket box was never created. This is the
   backstop for whatever the watchdog misses.
 
+### Signed errors (since 9.15)
+
+A node refuses many requests before it has a key to seal the answer with, so
+those errors are plaintext. A relay in between could write one itself: end a
+turn with a made-up refusal, hold a payer off with a long `Retry-After`, or make
+a healthy node look full. So the node signs them, in a response header:
+
+```
+X-Zs-Error-Sig: base64( Ed25519( SHA-256(
+    "zs-error-v1\0" || deployment[32] || be64(operator_id) || be64(node_id)
+    || lenStr(method) || lenStr(path) || lenStr(raw_query) || lenStr(content_type)
+    || SHA-256(request_body) || be64(status) || lenStr(retry_after)
+    || SHA-256(response_body) ) ) )
+```
+
+The key is the node's on-chain `signing_addr`. `path` is the route without any
+prefix of the node's base URL, `raw_query` the query string without the `?`, and
+`content_type` and `retry_after` the header's text, each empty when absent.
+
+- **Why the request is in it.** It is what makes the signature good for one
+  answer. A sealed body differs on every send and a details query carries a
+  nonce, so a relay cannot reuse an error the node gave someone else, or an
+  older one of the payer's own. The method and `Content-Type` are there because
+  a relay chooses the ones it forwards: a node refuses a wrong one, and that
+  refusal must not verify for the request the payer sent.
+- **The node** signs every plaintext error (status >= 400, no
+  `X-Zs-Response-Key`) it answers on `/v1/zs/reserve`, `/v1/zs/settle-ack`,
+  `/v1/chat/completions`, `/v1/responses`, `/v1/images/generations`,
+  `/v1/images/edits`, and `/v1/zs/details` with a `nonce`, those from ahead of
+  the handler included. It signs what it received and MUST NOT normalize it,
+  reads the rest of a body it refused early so as to hash it, up to a bound, and
+  never keeps it. An error it cannot sign goes out unsigned.
+- **It MUST NOT sign** two kinds of error. One is any on `/v1/zs/relay`: that is
+  the node's as a relay, and a payer would read it as the target's. The other is
+  one about the address a request came from, such as a rate limit per IP.
+  Through a relay that address is the relay's, so a relay could trip the limit
+  on purpose and hand the payer a signed refusal, while sending the same request
+  from another address to be served. A limit per payer is about the request, and
+  is signed.
+- **A request it has already taken** gets a code of its own: `reserve_replayed`
+  for a reserve, `ticket_used` for an inference. The node goes on answering
+  `ticket_used` for at least as long as a payer waits for an answer (the
+  reference node: 10 minutes), since "no such ticket" would read as a refusal of
+  the request it served. Until then it MUST NOT issue the id again, on Solana
+  where the payer chooses it: a relay can read a used id off the chain, and a
+  ticket of its own under it would turn the repeat into some other refusal.
+- **A relay** forwards the method, query, body and `Content-Type` as sent, and
+  copies the header back with the other `X-Zs-*`. Every node, relays included,
+  lists it in `Access-Control-Expose-Headers`; a browser that cannot read it
+  takes every signed error for a forged one.
+- **The payer** checks a relayed error against the request it sent, the
+  chain-resolved ids and key, and its own deployment id, never against anything
+  in the response. It does so when the node's `proto_version` is 9.15 or newer
+  (`wire.SignsErrors`), and on a details probe always. A direct response is
+  taken as it stands: the node's TLS certificate vouches for it, and its own
+  load balancer cannot sign.
+
+The payer then judges the response by this code, in place of the body's
+(`transient.RelayedCode`):
+
+| Signature | Code in the body | Judged as |
+|---|---|---|
+| verifies | any but the two rows below | the code, and the rest of the answer, `Retry-After` included |
+| verifies | a `relay_*` code | a refusal by the target. It says nothing about the relay. |
+| verifies | `reserve_replayed`, `ticket_used` | `relay_upstream_unreachable`: a payer sends each sealed request once, so the relay sent it twice and kept the first answer |
+| missing or wrong | a `relay_*` code | that code: the relay speaks for itself |
+| missing or wrong | any other, or none, on a transient-shaped status | no code, so the status and the hop marker decide |
+| missing or wrong | any other, or none, on any other status | `relay_upstream_unreachable` |
+
+The last two rows send the payer to another relay, where a made-up refusal would
+have ended the turn. An unsigned `Retry-After` is ignored. The same claim stands
+in for a relayed reserve `200` that does not open under the payer's
+`proxy_recipient`, and for a relayed reserve answer that breaks off.
+
+**After the escrow opens** nothing is resent, and the payer takes a relayed
+answer for the node's only when something shows that it is:
+
+- a whole body that opens under `K_response`, or a stream in which something
+  does: a content frame, the settle group or the receipt;
+- a plaintext error the node signed, other than its refusal of a request it has
+  already taken.
+
+Anything else ends the turn as `unverified_response` (table above): an unsigned
+error, whatever its code or `Content-Type`, the relay's own included; a success
+with no `X-Zs-Response-Key`; and a key or a body that does not open. A stream
+whose key opened has already started, so it ends as a broken one instead (§ 5.3,
+step 3), when a content frame does not open or when it ends, `[DONE]` included,
+before anything did. The key header proves nothing on its own, since a relay
+sees the node's pass by and can put its own body under it. A key that does open
+but does not match `commit_k` is the node's fault, not the relay's: only the
+node learned the recipient it is wrapped to.
+
+The relay is credited at the same point, once something has opened or verified.
+An answer in which nothing did counts as its `relay_upstream_unreachable` claim.
+
+**What it does not cover.**
+
+- A relay can still drop, delay or cut short an answer. It can change a sealed
+  answer's status and headers, and a signed error's headers other than
+  `Retry-After`. It can also hold a request back, or send it a second time,
+  until the node is draining, has restarted or has rotated its key, and pass on
+  the refusal it signs then. That tells the payer no more than dropping the
+  answer would: the turn failed.
+- An honest relay can be charged for its target's fault, because the payer
+  cannot tell the two apart. A node's own CDN or load balancer cannot sign, and
+  neither can a node that has crashed or a limit per IP that the relay ran into.
+  A target can also answer with something that does not open, or die before its
+  first frame. When the payer has seen that target up, the relay is charged as
+  for any `relay_upstream_unreachable` claim: the payer prefers other relays
+  after three in a row, and one answer it can verify clears them.
+- `/v1/models` and `/v1/zs/attestation` errors are unsigned. The first carries
+  nothing that makes a request unique, and a payer that gets no evidence treats
+  the node as unattested whatever the reason.
+- A settle ack's `202` is unsigned, and the payer need not check the signature on
+  its errors. A faked `202` hides that the ack never arrived and no more: an
+  honest node then settles on its own claim, and a dishonest one could answer
+  `202` itself (§ 3a "Settle ack").
+
+Reference: `ticket.NodeError` ↔ `signNodeError` / `verifyNodeErrorFor`, pinned by
+`node_error` in `testdata/vectors.json`; `transient.RelayedCode` ↔ `relayedCode`,
+pinned by `relayed_code_cases` in `testdata/transient_vectors.json`.
+
 ## 11. Versioning
 
-Version negotiation occurs at discovery, as defined in § 3c “Protocol version negotiation”; the current `proto_version` is `"9.12"`. The envelope has no inline version field. Peers with the same major remain compatible, while capabilities introduced by a minor version are used only when their specific version gate passes. An absent or unparseable version never implies capability support.
+Version negotiation occurs at discovery, as defined in § 3c “Protocol version negotiation”; the current `proto_version` is `"9.15"`. The envelope has no inline version field. Peers with the same major remain compatible, while capabilities introduced by a minor version are used only when their specific version gate passes. An absent or unparseable version never implies capability support.
 
-Minor versions are additive and need not introduce a gate. For example, 9.3 added long-context pricing fields, 9.4 added built-in-tool `action` fields (§ 5.3.1), 9.5 added the `dstack-tdx` attestation mode with its `event_log` / `posture` evidence fields (§ 3e), 9.6 added the `app_compose` preimage beside them, 9.7 added the optional `collateral` set beside that, 9.8 added the optional `upstream_attestation` block, and 9.11 changed when a node refuses an over-budget prompt at the context ceiling (§ 3a; gate `wire.DefersFitToUpstream`), all of which older peers can ignore. 9.12 moved the open and settle submissions to the node (`open_group`, § 4; `/v1/zs/settle-ack`, § 3a); a payer uses either only against a node advertising 9.12 (`wire.SubmitsOpen`, `wire.TakesSettleAck`) and otherwise submits both itself. 9.9, 9.10 and 9.14 are the exceptions: 9.8 and 9.9 verifiers refuse each other's dstack-tdx nodes, as do 9.9 and 9.10 (§ 3e, verifier step 6), and 9.14 refuses the unbound signing layouts a pre-9.13 peer sends (§ 3a "Deployment binding"). Within a compatible major, implementations are otherwise expected to track the same revision of this spec.
+Minor versions are additive and need not introduce a gate. For example, 9.3 added long-context pricing fields, 9.4 added built-in-tool `action` fields (§ 5.3.1), 9.5 added the `dstack-tdx` attestation mode with its `event_log` / `posture` evidence fields (§ 3e), 9.6 added the `app_compose` preimage beside them, 9.7 added the optional `collateral` set beside that, 9.8 added the optional `upstream_attestation` block, and 9.11 changed when a node refuses an over-budget prompt at the context ceiling (§ 3a; gate `wire.DefersFitToUpstream`), all of which older peers can ignore. 9.12 moved the open and settle submissions to the node (`open_group`, § 4; `/v1/zs/settle-ack`, § 3a); a payer uses either only against a node advertising 9.12 (`wire.SubmitsOpen`, `wire.TakesSettleAck`) and otherwise submits both itself. 9.9, 9.10, 9.14 and 9.15 are the exceptions: 9.8 and 9.9 verifiers refuse each other's dstack-tdx nodes, as do 9.9 and 9.10, and 9.14 and 9.15 (§ 3e, verifier step 6); 9.14 refuses the unbound signing layouts a pre-9.13 peer sends (§ 3a "Deployment binding"); and a 9.15 payer refuses a node that does not sign its details (§ 3c "Signed details"). Within a compatible major, implementations are otherwise expected to track the same revision of this spec.
 
 **Before stability.** The wire shape is not frozen. Incompatible changes may be made in place while the protocol remains in active development.
 
@@ -4047,7 +4238,7 @@ Both are hybrid KEM-DEM schemes transporting OpenAI-shaped traffic between a cli
 
 The protection is therefore unconditional rather than best-effort: there is no long-term recipient to fall back to and nothing to downgrade toward.
 
-**Streaming is first-class.** Lumo's blog does not detail streaming. ZeroSignal specifies an SSE frame format, an `event: zs` tag that lets plaintext metadata frames pass through unchanged, and per-frame AAD with a monotonic counter (§ 6). Reorder, drop or duplication of any encrypted frame mid-stream shows up as an AEAD failure on the next frame, which triggers the error-frame-plus-`[DONE]` termination in § 10.
+**Streaming is first-class.** Lumo's blog does not detail streaming. ZeroSignal specifies an SSE frame format, an `event: zs` tag that tells a sealed frame from the plaintext sentinel and keepalives, and per-frame AAD with a monotonic counter (§ 6). Reorder, drop or duplication of any encrypted frame mid-stream shows up as an AEAD failure on the next frame, which triggers the error-frame-plus-`[DONE]` termination in § 10.
 
 **Transport privacy is inside the protocol, and the split is across parties.** Every privacy-mode request reaches its target through a relay run by a different operator, chosen per request with owner-key diversity, so no single party holds both the client's IP and the prompt (§ 3f). Peer systems that interpose a proxy run it themselves, so the property rests on the vendor not correlating its own two views.
 
@@ -4094,6 +4285,6 @@ None of this is normative: the wire spec does not prescribe client storage, and 
 ### 13.8 What none of these designs solve
 
 - **True E2EE against the inference host**: the model host must see plaintext to run inference, and every design here accepts this. Confidential mode (§ 3e) narrows the trusted party from the operator to the CPU/GPU vendor; it does not remove the exposure. Apple PCC leans hardest on the same idea.
-- **Replay protection inside the encryption layer**: no design here rejects replays at the AEAD layer. ZeroSignal closes the gap one layer up: admission is single-use-ticket-gated (§ 3a), so a replayed envelope dies at `ticket_invalid` before the body is touched. Lumo's blog does not describe an equivalent.
+- **Replay protection inside the encryption layer**: no design here rejects replays at the AEAD layer. ZeroSignal closes the gap one layer up: admission is single-use-ticket-gated (§ 3a), so a replayed envelope dies at `ticket_used` before the body is touched. Lumo's blog does not describe an equivalent.
 - **Caller authentication without an identifier**: Lumo authenticates the account over TLS, Duck.ai and Venice authenticate at their own proxy, and Brave uses unlinkable tokens. ZeroSignal carries no bearer auth at all. Admission is the on-chain `Payment + escrow.open` group plus the ticket/admission-tag gate (§ 3a), which authenticates *payment* rather than identity but is not unlinkable (§ 13.6).
 - **Traffic analysis**: per hop, the request path (`/v1/chat/completions` vs `/v1/responses`), timing and ciphertext size stay visible, and the content-type plus the `X-Zs-Response-Key` header mark traffic as ZeroSignal. The relay removes the target's view of the caller's IP but not a global observer's view of both flows. Because `open()` is a public transaction, a relay can also attempt a timing correlation against the chain to recover the payer (§ 3f "Anonymity & trust model"). Mixnet-grade defenses (cover traffic, batching, multi-hop) are out of scope for single-hop.

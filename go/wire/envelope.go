@@ -108,6 +108,14 @@ const (
 	// is presence, not content; the value is a reserved generation marker so a
 	// later revision can say more without needing a second header.
 	RelayHopHeaderValue = "1"
+
+	// ErrorSigHeader carries the node's signature over a plaintext error it
+	// answers, bound to the request (ticket.NodeError, SPEC.md §10 "Signed
+	// errors"). A relay forwards it like every other X-Zs-* header. A browser
+	// reads it only when the node it asked lists it in
+	// Access-Control-Expose-Headers; unlisted, every relayed error reads as
+	// unsigned.
+	ErrorSigHeader = "X-Zs-Error-Sig"
 )
 
 // RequestEnvelope is the JSON body the proxy sends to the node. It carries

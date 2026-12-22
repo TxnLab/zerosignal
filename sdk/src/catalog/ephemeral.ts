@@ -18,8 +18,6 @@ import {
     verifyEphemeralFor,
 } from '@txnlab/zs-proto/ticket'
 
-import type { NodeRef } from '../types.js'
-
 /** The advertisement's fields as /v1/zs/details carries them; any may be absent. */
 export interface EphemeralWireFields {
     ephemeral_age_pubkey?: string | undefined
@@ -58,7 +56,7 @@ export type EphemeralVerdict =
           recipient: string
           expiry: number
           issuedAt: number
-          /** Older than the freshness target: the relay that served it gets the blame. */
+          /** Older than the freshness target: the node is late rotating. */
           stale: boolean
       }
     | { outcome: 'rejected' | 'unparseable'; error: Error }
@@ -151,28 +149,6 @@ export function ageX25519RecipientError(s: string): Error | null {
     if (decoded.prefix !== 'age') return new Error(`malformed recipient: invalid type ${JSON.stringify(decoded.prefix)}`)
     if (point.length !== 32) return new Error('malformed recipient: invalid X25519 public key')
     return null
-}
-
-/** The relay-reputation records a verified block feeds. */
-export interface EphemeralStalenessSink {
-    recordRelayStaleEphemeral(relay: NodeRef): void
-    recordRelayFreshEphemeral(relay: NodeRef): void
-}
-
-/**
- * recordEphemeralStaleness attributes a verified block's age to the relay that
- * carried it: a stale block counts against the relay, a fresh one clears its
- * streak. A direct probe (relay null) and any unverified block record nothing,
- * since an honest node's key ages toward its expiry on its own.
- */
-export function recordEphemeralStaleness(
-    sink: EphemeralStalenessSink,
-    relay: NodeRef | null,
-    verdict: EphemeralVerdict,
-): void {
-    if (relay === null || verdict.outcome !== 'verified') return
-    if (verdict.stale) sink.recordRelayStaleEphemeral(relay)
-    else sink.recordRelayFreshEphemeral(relay)
 }
 
 // A missing field reads as Go's zero value; a present one must have its type.

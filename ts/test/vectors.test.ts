@@ -58,7 +58,23 @@ import {
     reserveSigDigest,
     type ReserveRequest,
 } from '../src/ticket/reserve.js'
-import { encodeAlgorandAddress } from '../src/ticket/signing.js'
+import {
+    DetailsUnsignedError,
+    type SignedDetails,
+    detailsCanonicalBytes,
+    detailsSigDigest,
+    signDetails,
+    verifyDetailsFor,
+} from '../src/ticket/details.js'
+import {
+    type NodeError,
+    NodeErrorUnsignedError,
+    nodeErrorCanonicalBytes,
+    nodeErrorSigDigest,
+    signNodeError,
+    verifyNodeErrorFor,
+} from '../src/ticket/nodeerror.js'
+import { encodeAlgorandAddress, inMemoryEd25519Signer } from '../src/ticket/signing.js'
 
 interface VectorsFile {
     version: number
@@ -113,6 +129,35 @@ interface VectorsFile {
         value: EphemeralAdvertisement
         canonical_bytes_hex: string
         sig_digest_hex: string
+    }
+    signed_details: {
+        operator_id: number
+        node_id: number
+        deployment: string
+        raw_query: string
+        seed_hex: string
+        pubkey_hex: string
+        value: SignedDetails
+        canonical_bytes_hex: string
+        sig_digest_hex: string
+    }
+    node_error: {
+        operator_id: number
+        node_id: number
+        deployment: string
+        seed_hex: string
+        pubkey_hex: string
+        method: string
+        path: string
+        raw_query: string
+        content_type: string
+        request_body: string
+        status: number
+        retry_after: string
+        body: string
+        canonical_bytes_hex: string
+        sig_digest_hex: string
+        sig: string
     }
     deployment_malformed: string[]
 }
@@ -298,6 +343,100 @@ describe('cross-impl golden vectors (proto/testdata/vectors.json)', () => {
         const v = vectors.reserve_request_v2
         expect(bytesToHex(reserveCanonicalBytes(v.operator_id, v.node_id, v.value))).toBe(v.canonical_bytes_hex)
         expect(bytesToHex(reserveSigDigest(v.operator_id, v.node_id, v.value))).toBe(v.sig_digest_hex)
+    })
+
+    it('signed details canonicalBytes, sig digest and signature', async () => {
+        const v = vectors.signed_details
+        const dep = decodeDeploymentId(v.deployment)
+        const args = [dep, v.operator_id, v.node_id, v.raw_query, v.value.details] as const
+        expect(bytesToHex(detailsCanonicalBytes(...args))).toBe(v.canonical_bytes_hex)
+        expect(bytesToHex(detailsSigDigest(...args))).toBe(v.sig_digest_hex)
+        const signer = inMemoryEd25519Signer(new Map([['node', hexToBytes(v.seed_hex)]]))
+        expect(await signDetails(signer, 'node', ...args)).toEqual(v.value)
+    })
+
+    // Moves one input at a time away from the answer Go signed.
+    it('verifies signed details against the verifier-held values only', () => {
+        const v = vectors.signed_details
+        const dep = decodeDeploymentId(v.deployment)
+        const pub = hexToBytes(v.pubkey_hex)
+        const check = (over: { s?: SignedDetails; pub?: Uint8Array; op?: number; node?: number; dep?: Uint8Array | undefined; q?: string }) => () => {
+            const a = { s: v.value, pub, op: v.operator_id, node: v.node_id, dep, q: v.raw_query, ...over }
+            verifyDetailsFor(a.s, a.pub, a.op, a.node, a.dep, a.q)
+        }
+        expect(check({})).not.toThrow()
+        // Go's base64 skips line breaks, so it takes this one.
+        expect(check({ s: { ...v.value, sig: v.value.sig.replace(/^.{8}/, '$&\r\n') } })).not.toThrow()
+        expect(check({ s: { ...v.value, details: `${v.value.details} ` } })).toThrow(/verification failed/)
+        expect(check({ s: { ...v.value, sig: '!' } })).toThrow(/verification failed/)
+        expect(check({ s: { ...v.value, sig: 'AAAA' } })).toThrow(/verification failed/)
+        expect(check({ s: { ...v.value, sig: '' } })).toThrow(DetailsUnsignedError)
+        expect(check({ op: v.operator_id + 1 })).toThrow(/verification failed/)
+        expect(check({ node: v.node_id + 1 })).toThrow(/verification failed/)
+        expect(check({ q: v.raw_query.replace('digest', 'coordinates') })).toThrow(/verification failed/)
+        expect(check({ dep: new Uint8Array(32).fill(1) })).toThrow(/verification failed/)
+        expect(check({ dep: undefined })).toThrow(/different deployment/)
+        expect(check({ dep: new Uint8Array(32) })).toThrow(/different deployment/)
+        expect(check({ pub: pub.slice(1) })).toThrow(/public key length/)
+    })
+
+    const nodeError = (): NodeError => {
+        const v = vectors.node_error
+        const utf8 = new TextEncoder()
+        return {
+            method: v.method,
+            path: v.path,
+            rawQuery: v.raw_query,
+            contentType: v.content_type,
+            requestBody: utf8.encode(v.request_body),
+            status: v.status,
+            retryAfter: v.retry_after,
+            body: utf8.encode(v.body),
+        }
+    }
+
+    it('node error canonicalBytes, sig digest and signature', async () => {
+        const v = vectors.node_error
+        const at = [decodeDeploymentId(v.deployment), v.operator_id, v.node_id] as const
+        expect(bytesToHex(nodeErrorCanonicalBytes(nodeError(), ...at))).toBe(v.canonical_bytes_hex)
+        expect(bytesToHex(nodeErrorSigDigest(nodeError(), ...at))).toBe(v.sig_digest_hex)
+        const signer = inMemoryEd25519Signer(new Map([['node', hexToBytes(v.seed_hex)]]))
+        expect(await signNodeError(nodeError(), signer, 'node', ...at)).toBe(v.sig)
+    })
+
+    // Moves one input at a time away from the error Go signed.
+    it('verifies a node error against the verifier-held values only', () => {
+        const v = vectors.node_error
+        const dep = decodeDeploymentId(v.deployment)
+        const pub = hexToBytes(v.pubkey_hex)
+        type Over = Partial<NodeError> & { sig?: string | null; pub?: Uint8Array; op?: number; node?: number; dep?: Uint8Array | undefined }
+        const check = (over: Over) => () => {
+            const a = { ...nodeError(), sig: v.sig, pub, op: v.operator_id, node: v.node_id, dep, ...over }
+            verifyNodeErrorFor(a, a.sig, a.pub, a.op, a.node, a.dep)
+        }
+        expect(check({})).not.toThrow()
+        const forged: Over[] = [
+            { method: 'GET' },
+            { path: '/v1/responses' },
+            { rawQuery: '' },
+            { contentType: 'text/plain' },
+            { requestBody: new Uint8Array() },
+            { status: 429 },
+            { retryAfter: '' },
+            { body: new Uint8Array() },
+            { path: `${v.path}n`, rawQuery: v.raw_query.slice(1) },
+            { sig: '!' },
+            { sig: 'AAAA' },
+            { op: v.operator_id + 1 },
+            { node: v.node_id + 1 },
+            { dep: new Uint8Array(32).fill(1) },
+        ]
+        for (const over of forged) expect(check(over), JSON.stringify(over)).toThrow(/verification failed/)
+        expect(check({ sig: '' })).toThrow(NodeErrorUnsignedError)
+        expect(check({ sig: null })).toThrow(NodeErrorUnsignedError)
+        expect(check({ dep: undefined })).toThrow(/different deployment/)
+        expect(check({ dep: new Uint8Array(32) })).toThrow(/different deployment/)
+        expect(check({ pub: pub.slice(1) })).toThrow(/public key length/)
     })
 
     it('ephemeral advertisement v2 canonicalBytes and sig digest', () => {

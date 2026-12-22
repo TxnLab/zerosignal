@@ -22,25 +22,22 @@ import (
 // The vectors pin checkDetailsDeployment; this pins that probeOne consults it,
 // and that a refused node is left as a failed probe leaves it.
 func TestProbeOne_RefusesAnotherDeployment(t *testing.T) {
-	depOf := func(fill byte) ticket.DeploymentID {
-		d, err := ticket.AlgorandDeploymentID(bytes.Repeat([]byte{fill}, 32), 1001)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return d
+	other, err := ticket.AlgorandDeploymentID(bytes.Repeat([]byte{2}, 32), 1001)
+	if err != nil {
+		t.Fatal(err)
 	}
-	mine := depOf(1)
+	mine := harnessDeployment
 	for _, tc := range []struct {
 		name       string
 		advertised string
 		admitted   bool
 	}{
-		{"another deployment", depOf(2).String(), false},
-		{"none from a 9.13 node", "", false},
+		{"another deployment", other.String(), false},
+		{"none", "", false},
 		{"this deployment", mine.String(), true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			node := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			node := httptest.NewServer(signsDetails(1, 1, detailsKey, func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				_ = json.NewEncoder(w).Encode(map[string]any{
 					"models":        []map[string]any{{"id": "fresh", "context_window": 8192}},
@@ -60,7 +57,7 @@ func TestProbeOne_RefusesAnotherDeployment(t *testing.T) {
 			op := Operator{
 				ID: 1, NodeID: 1, OwnerAddr: "A", BaseURL: node.URL,
 				ProtoVersion: wire.ProtoVersion, Reachable: true,
-				Models: []string{"carried"}, ReachableAsOf: earlier,
+				Models: []string{"carried"}, ReachableAsOf: earlier, TicketSigningKey: detailsPub,
 			}
 			source.recordReachable(RefOf(op), true)
 			selAll := []selection.Operator{op.Selection()}

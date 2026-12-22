@@ -29,6 +29,7 @@ import type { SpendGuard } from '../src/config.js'
 import { NodeReply, type ZsError } from '../src/errors.js'
 import { APPROVAL_ASSERT, ApprovalError } from '../src/escrow/revert.js'
 import { resolveNetwork } from '../src/network.js'
+import { UnopenedReplyError } from '../src/node-error.js'
 import { type OpenHandle, ProtestReason, type Reserved, type SettleOutcome, memoryJournal } from '../src/parts.js'
 import {
     type ReceiptCheckDeps,
@@ -958,20 +959,26 @@ describe('bufferedResponder', () => {
         expect(s.after).toEqual([[TICKET_ID, null]])
     })
 
+    // Thrown rather than emitted: the forwarder blames the node only when the
+    // node itself answered.
     it('refuses a success the node didn’t seal, and a key with an unsealed body', async () => {
         let s = await setup()
-        await bufferedResponder(s.deps, s.call)(s.em, new Response(null, { status: 200 }), new TextEncoder().encode('{"ok":1}'))
-        expect(s.em.failed).toMatchObject({
+        const refusal = (resp: Response, body: Uint8Array) => bufferedResponder(s.deps, s.call)(s.em, resp, body).catch((e: unknown) => e)
+        let err = await refusal(new Response(null, { status: 200 }), new TextEncoder().encode('{"ok":1}'))
+        expect(err).toBeInstanceOf(UnopenedReplyError)
+        expect((err as UnopenedReplyError).direct).toMatchObject({
             code: 'operator_unsealed_response',
             kind: 'operator_fault',
             message: 'operator returned a response without sealing it',
         })
         expect(s.after).toEqual([])
+        expect(s.em.failed).toBeUndefined()
 
         s = await setup()
         const resp = new Response(null, { status: 200, headers: { [RESPONSE_KEY_HEADER]: s.sealer.wrappedKeyHeader(), 'Content-Type': 'application/json' } })
-        await bufferedResponder(s.deps, s.call)(s.em, resp, new Uint8Array())
-        expect(s.em.failed).toMatchObject({
+        err = await refusal(resp, new Uint8Array())
+        expect(err).toBeInstanceOf(UnopenedReplyError)
+        expect((err as UnopenedReplyError).direct).toMatchObject({
             code: 'operator_inconsistent_response',
             kind: 'operator_fault',
             message: 'operator returned a response key but did not seal the body',
@@ -1073,8 +1080,11 @@ describe('bufferedResponder', () => {
     ] as const)('reads a key-less %i by its status', async (status, code) => {
         const s = await setup()
         const text = '{"error":{"message":"bad ticket","type":"invalid_request_error","code":"ticket_invalid"}}'
-        await bufferedResponder(s.deps, s.call)(s.em, new Response(null, { status }), new TextEncoder().encode(text))
-        expect(s.em.failed?.code).toBe(code)
+        const thrown = await bufferedResponder(s.deps, s.call)(s.em, new Response(null, { status }), new TextEncoder().encode(text)).then(
+            () => undefined,
+            (e: UnopenedReplyError) => e.direct.code,
+        )
+        expect(s.em.failed?.code ?? thrown).toBe(code)
     })
 
     it('bounds the content type it echoes, and keeps no hint the node didn’t give', async () => {

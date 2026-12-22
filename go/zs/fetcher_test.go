@@ -6,7 +6,9 @@
 package zs
 
 import (
+	"bytes"
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -36,7 +38,7 @@ import (
 // BuiltinTools, MaxToolIters, Models, and ModelCapacities on the
 // operator in place, and sets Reachable + LastRefreshAt.
 func TestChainOperatorSource_EnrichPopulatesToolDetails(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(signsDetails(7, 0, detailsKey, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/zs/details" {
 			t.Fatalf("path = %q", r.URL.Path)
 		}
@@ -65,7 +67,7 @@ func TestChainOperatorSource_EnrichPopulatesToolDetails(t *testing.T) {
 		Log:            discardLogger(),
 	}
 
-	ops := []Operator{{ID: 7, BaseURL: srv.URL}}
+	ops := []Operator{{ID: 7, BaseURL: srv.URL, TicketSigningKey: detailsPub}}
 	source.enrich(context.Background(), ops, nil)
 
 	got := ops[0]
@@ -123,6 +125,7 @@ func TestChainOperatorSource_EnrichBoundsConcurrency(t *testing.T) {
 
 	const limit = 8
 	source := &ChainOperatorSource{
+		Deployment:         harnessDeployment,
 		Details:            NewDetailsClient(srv.Client(), 2*time.Second),
 		DetailsTimeout:     2 * time.Second,
 		DetailsConcurrency: limit,
@@ -131,7 +134,7 @@ func TestChainOperatorSource_EnrichBoundsConcurrency(t *testing.T) {
 
 	ops := make([]Operator, 100)
 	for i := range ops {
-		ops[i] = Operator{ID: uint64(i + 1), BaseURL: srv.URL}
+		ops[i] = Operator{ID: uint64(i + 1), BaseURL: srv.URL, TicketSigningKey: detailsPub}
 	}
 	source.enrich(context.Background(), ops, nil)
 
@@ -154,6 +157,7 @@ func TestChainOperatorSource_EnrichProbeFailureMarksUnreachable(t *testing.T) {
 	defer srv.Close()
 
 	source := &ChainOperatorSource{
+		Deployment:     harnessDeployment,
 		Details:        NewDetailsClient(srv.Client(), 500*time.Millisecond),
 		DetailsTimeout: 500 * time.Millisecond,
 		Log:            discardLogger(),
@@ -169,6 +173,8 @@ func TestChainOperatorSource_EnrichProbeFailureMarksUnreachable(t *testing.T) {
 		Models:       []string{"existing"},
 		BuiltinTools: []BuiltinToolDef{{Type: "zs_web_search"}},
 		MaxToolIters: 3,
+
+		TicketSigningKey: detailsPub,
 	}}
 	source.enrich(context.Background(), ops, nil)
 
@@ -215,6 +221,7 @@ func TestEnrich_RelayHopDownDoesNotPenalizeTarget(t *testing.T) {
 	relayR.Close()
 
 	source := &ChainOperatorSource{
+		Deployment:     harnessDeployment,
 		Details:        NewDetailsClient(nil, 500*time.Millisecond),
 		DetailsTimeout: 500 * time.Millisecond,
 		Privacy:        true,
@@ -225,8 +232,8 @@ func TestEnrich_RelayHopDownDoesNotPenalizeTarget(t *testing.T) {
 	source.recordReachable(NodeRef{Op: 2}, true)
 
 	ops := []Operator{
-		{ID: 1, OwnerAddr: "A", BaseURL: relayT.URL, Reachable: true},
-		{ID: 2, OwnerAddr: "B", BaseURL: deadRelayURL, Reachable: true},
+		{ID: 1, OwnerAddr: "A", BaseURL: relayT.URL, Reachable: true, TicketSigningKey: detailsPub},
+		{ID: 2, OwnerAddr: "B", BaseURL: deadRelayURL, Reachable: true, TicketSigningKey: detailsPub},
 	}
 	source.enrich(context.Background(), ops, nil)
 
@@ -280,6 +287,7 @@ func TestProbeOne_CodelessRelayFrontDoorDoesNotBenchTarget(t *testing.T) {
 	defer badRelay.Close()
 
 	source := &ChainOperatorSource{
+		Deployment:     harnessDeployment,
 		Details:        NewDetailsClient(nil, 500*time.Millisecond),
 		DetailsTimeout: 500 * time.Millisecond,
 		Privacy:        true,
@@ -290,7 +298,7 @@ func TestProbeOne_CodelessRelayFrontDoorDoesNotBenchTarget(t *testing.T) {
 	// through the broken one — no rotation can rescue this and mask the bug.
 	op := Operator{
 		ID: 1, NodeID: 1, OwnerAddr: "A", BaseURL: target.URL,
-		ProtoVersion: wire.ProtoVersion, Reachable: true,
+		ProtoVersion: wire.ProtoVersion, Reachable: true, TicketSigningKey: detailsPub,
 	}
 	relay := Operator{
 		ID: 2, NodeID: 1, OwnerAddr: "B", BaseURL: badRelay.URL,
@@ -334,7 +342,7 @@ func TestProbeOne_CodelessRelayFrontDoorDoesNotBenchTarget(t *testing.T) {
 // capable, and its first code-less 5xx would be charged to it for omitting a
 // header nobody had established it could set.
 func TestBuildSelAll_SeedsBootstrapNotCurrentVersion(t *testing.T) {
-	source := &ChainOperatorSource{Privacy: true, Log: discardLogger()}
+	source := &ChainOperatorSource{Privacy: true, Deployment: harnessDeployment, Log: discardLogger()}
 	// ProtoVersion empty = never probed.
 	ops := []Operator{{ID: 1, NodeID: 1, OwnerAddr: "A", BaseURL: "https://a.example"}}
 
@@ -358,7 +366,7 @@ func TestBuildSelAll_SeedsBootstrapNotCurrentVersion(t *testing.T) {
 // relay hop is skipped (and recorded down), and the probe re-rotates to another
 // eligible relay and succeeds rather than failing the whole probe.
 func TestProbeDetailsWithRetry_RotatesPastDeadRelay(t *testing.T) {
-	upRelay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	upRelay := httptest.NewServer(signsDetails(1, 0, detailsKey, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"models":[{"id":"gpt-4o-mini","context_window":8192}]}`))
 	}))
@@ -368,10 +376,10 @@ func TestProbeDetailsWithRetry_RotatesPastDeadRelay(t *testing.T) {
 	deadURL := dead.URL
 	dead.Close()
 
-	source := &ChainOperatorSource{Privacy: true, Log: discardLogger()}
+	source := &ChainOperatorSource{Privacy: true, Deployment: harnessDeployment, Log: discardLogger()}
 	client := NewDetailsClient(nil, time.Second)
 
-	target := Operator{ID: 1, OwnerAddr: "A", BaseURL: "https://target.example:9000"}
+	target := Operator{ID: 1, OwnerAddr: "A", BaseURL: "https://target.example:9000", TicketSigningKey: detailsPub}
 	selAll := []selection.Operator{
 		{ID: 1, OwnerAddr: "A", BaseURL: target.BaseURL, ProtoVersion: wire.ProtoVersion, Reachable: true},
 		{ID: 2, OwnerAddr: "B", BaseURL: deadURL, ProtoVersion: wire.ProtoVersion, Reachable: true},
@@ -407,7 +415,7 @@ func upstreamUnreachableRelay(t *testing.T) *httptest.Server {
 // relayProbeFixture is a target only ever probed through the given relays, each
 // eligible and of a distinct owner.
 func relayProbeFixture(relayURLs ...string) (Operator, []selection.Operator) {
-	target := Operator{ID: 1, OwnerAddr: "A", BaseURL: "https://target.example:9000"}
+	target := Operator{ID: 1, OwnerAddr: "A", BaseURL: "https://target.example:9000", TicketSigningKey: detailsPub}
 	selAll := []selection.Operator{
 		{ID: 1, OwnerAddr: "A", BaseURL: target.BaseURL, ProtoVersion: wire.ProtoVersion, Reachable: true},
 	}
@@ -425,14 +433,14 @@ func relayProbeFixture(relayURLs ...string) (Operator, []selection.Operator) {
 // seen up, counts against the relay that made it; the relay is not marked
 // unreachable, since it answered.
 func TestProbeDetailsWithRetry_RotatesPastUpstreamUnreachable(t *testing.T) {
-	upRelay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	upRelay := httptest.NewServer(signsDetails(1, 0, detailsKey, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"models":[{"id":"m"}]}`))
 	}))
 	defer upRelay.Close()
 	claims := upstreamUnreachableRelay(t)
 
-	source := &ChainOperatorSource{Privacy: true, Log: discardLogger()}
+	source := &ChainOperatorSource{Privacy: true, Deployment: harnessDeployment, Log: discardLogger()}
 	target, selAll := relayProbeFixture(claims.URL, upRelay.URL)
 	source.recordReachable(RefOf(target), true)
 	claimer := NodeRef{Op: 2}
@@ -472,7 +480,7 @@ func TestProbeDetailsWithRetry_EveryWorkingRelaySaysDown(t *testing.T) {
 		// The pick is weighted-random; enough runs try the dead relay both
 		// first and last, so the claim must win whichever came last.
 		for range 20 {
-			source := &ChainOperatorSource{Privacy: true, Log: discardLogger()}
+			source := &ChainOperatorSource{Privacy: true, Deployment: harnessDeployment, Log: discardLogger()}
 			target, selAll := relayProbeFixture(relays...)
 			_, hop, err := source.probeDetailsWithRetry(context.Background(), NewDetailsClient(nil, time.Second), selAll, target, discardLogger())
 			var upErr *RelayUpstreamUnreachableError
@@ -484,7 +492,7 @@ func TestProbeDetailsWithRetry_EveryWorkingRelaySaysDown(t *testing.T) {
 			}
 		}
 
-		source := &ChainOperatorSource{Privacy: true, Log: discardLogger()}
+		source := &ChainOperatorSource{Privacy: true, Deployment: harnessDeployment, Log: discardLogger()}
 		target, selAll := relayProbeFixture(relays...)
 		op := target
 		source.probeOne(context.Background(), NewDetailsClient(nil, time.Second), nil, selAll, &op, time.Now(), discardLogger())
@@ -501,7 +509,7 @@ func TestProbeDetailsWithRetry_LoneClaimAboutADownTargetIsCredited(t *testing.T)
 	deadURL := dead.URL
 	dead.Close()
 
-	source := &ChainOperatorSource{Privacy: true, Log: discardLogger()}
+	source := &ChainOperatorSource{Privacy: true, Deployment: harnessDeployment, Log: discardLogger()}
 	target, selAll := relayProbeFixture(upstreamUnreachableRelay(t).URL, deadURL)
 	source.recordReachable(RefOf(target), false)
 	claimer := NodeRef{Op: 2}
@@ -519,7 +527,7 @@ func TestProbeDetailsWithRetry_LoneClaimAboutADownTargetIsCredited(t *testing.T)
 // Relays that agree the target is down back each other up, even when our last
 // view had it up: it has just gone down, and none of them lied.
 func TestProbeDetailsWithRetry_AgreeingClaimsAreNotCharged(t *testing.T) {
-	source := &ChainOperatorSource{Privacy: true, Log: discardLogger()}
+	source := &ChainOperatorSource{Privacy: true, Deployment: harnessDeployment, Log: discardLogger()}
 	target, selAll := relayProbeFixture(upstreamUnreachableRelay(t).URL, upstreamUnreachableRelay(t).URL)
 	source.recordReachable(RefOf(target), true)
 
@@ -537,12 +545,12 @@ func TestProbeDetailsWithRetry_AgreeingClaimsAreNotCharged(t *testing.T) {
 // A claim another relay disproves in the same probe is charged, whatever our
 // last view of the target said.
 func TestProbeDetailsWithRetry_ClaimDisprovedInTheProbeIsCharged(t *testing.T) {
-	upRelay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	upRelay := httptest.NewServer(signsDetails(1, 0, detailsKey, func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"models":[{"id":"m"}]}`))
 	}))
 	defer upRelay.Close()
 
-	source := &ChainOperatorSource{Privacy: true, Log: discardLogger()}
+	source := &ChainOperatorSource{Privacy: true, Deployment: harnessDeployment, Log: discardLogger()}
 	target, selAll := relayProbeFixture(upstreamUnreachableRelay(t).URL, upRelay.URL)
 	claimer := NodeRef{Op: 2}
 
@@ -583,7 +591,7 @@ func TestProbeOne_CancelAfterAClaimLeavesTheTarget(t *testing.T) {
 	defer cancel()
 	client := NewDetailsClient(&http.Client{Transport: claimThenCancel{cancel}}, time.Second)
 
-	source := &ChainOperatorSource{Privacy: true, Log: discardLogger()}
+	source := &ChainOperatorSource{Privacy: true, Deployment: harnessDeployment, Log: discardLogger()}
 	target, selAll := relayProbeFixture("http://relay-b.example", "http://relay-c.example")
 	target.Reachable = true
 	source.recordReachable(RefOf(target), true)
@@ -610,7 +618,7 @@ func TestProbeDetailsWithRetry_CancelAfterTheOnlyClaimReturnsTheCancel(t *testin
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	client := NewDetailsClient(&http.Client{Transport: claimThenCancel{cancel}}, time.Second)
-	source := &ChainOperatorSource{Privacy: true, Log: discardLogger()}
+	source := &ChainOperatorSource{Privacy: true, Deployment: harnessDeployment, Log: discardLogger()}
 	target, selAll := relayProbeFixture("http://relay-b.example")
 
 	_, hop, err := source.probeDetailsWithRetry(ctx, client, selAll, target, discardLogger())
@@ -628,8 +636,8 @@ func TestProbeOne_CancelledDirectProbeLeavesTheTarget(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	source := &ChainOperatorSource{Log: discardLogger()}
-	op := Operator{ID: 1, OwnerAddr: "A", BaseURL: srv.URL, Reachable: true}
+	source := &ChainOperatorSource{Deployment: harnessDeployment, Log: discardLogger()}
+	op := Operator{ID: 1, OwnerAddr: "A", BaseURL: srv.URL, Reachable: true, TicketSigningKey: detailsPub}
 	source.recordReachable(RefOf(op), true)
 	source.probeOne(ctx, NewDetailsClient(nil, time.Second), nil, nil, &op, time.Now(), discardLogger())
 	if !op.Reachable || op.Probed || !source.recallReachable(RefOf(op)) {
@@ -650,7 +658,7 @@ func TestProbeDetailsWithRetry_AClaimingRelayIsAskedOnce(t *testing.T) {
 	}))
 	defer claim.Close()
 
-	source := &ChainOperatorSource{Privacy: true, Log: discardLogger()}
+	source := &ChainOperatorSource{Privacy: true, Deployment: harnessDeployment, Log: discardLogger()}
 	target, selAll := relayProbeFixture(claim.URL)
 	source.recordReachable(RefOf(target), true)
 
@@ -666,59 +674,132 @@ func TestProbeDetailsWithRetry_AClaimingRelayIsAskedOnce(t *testing.T) {
 	}
 }
 
-// The target's own error status, forwarded by another relay, disproves a claim
-// that it was unreachable, whatever our last view of it.
+// An error status the target signed, brought by another relay, disproves a claim
+// that it was unreachable, whatever our last view of it, and shows that the
+// relay that brought it forwards. It ends the probe: it is the target's answer.
 func TestProbeDetailsWithRetry_TargetStatusDisprovesAClaim(t *testing.T) {
-	forwards404 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	forwards404 := httptest.NewServer(signsDetails(1, 0, detailsKey, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set(wire.RelayHopHeader, wire.RelayHopHeaderValue)
 		w.WriteHeader(http.StatusNotFound)
 	}))
 	defer forwards404.Close()
 
-	source := &ChainOperatorSource{Privacy: true, Log: discardLogger()}
+	source := &ChainOperatorSource{Privacy: true, Deployment: harnessDeployment, Log: discardLogger()}
 	target, selAll := relayProbeFixture(upstreamUnreachableRelay(t).URL, forwards404.URL)
-	claimer := NodeRef{Op: 2}
+	claimer, honest := NodeRef{Op: 2}, NodeRef{Op: 3}
+	source.RecordRelayOutcome(honest, false)
 	for i := 0; i < 50 && source.relayFailStreak[claimer].Count == 0; i++ {
 		source.recordReachable(RefOf(target), false)
-		_, _, err := source.probeDetailsWithRetry(context.Background(), NewDetailsClient(nil, time.Second), selAll, target, discardLogger())
-		if upErr := (*RelayUpstreamUnreachableError)(nil); errors.As(err, &upErr) {
-			t.Fatalf("a relay reached the target, yet the probe returned the claim: %v", err)
+		_, hop, err := source.probeDetailsWithRetry(context.Background(), NewDetailsClient(nil, time.Second), selAll, target, discardLogger())
+		var statusErr *DetailsHTTPError
+		if !errors.As(err, &statusErr) || statusErr.Status != http.StatusNotFound || hop == nil || hop.RelayID != 3 {
+			t.Fatalf("err %v hop %+v, want the target's 404 through relay 3", err, hop)
 		}
 	}
 	if source.relayFailStreak[claimer].Count == 0 {
 		t.Fatal("a claim the target's own status disproved was not charged")
 	}
+	if got := source.relayFailStreak[honest].Count; got != 0 {
+		t.Errorf("the relay that brought a signed status kept a streak of %d", got)
+	}
+	if _, ok := source.RelayLatencyForTarget(honest, RefOf(target)); !ok {
+		t.Error("the relay that brought a signed status got no round-trip sample")
+	}
 }
 
-// A 2xx whose body breaks off (not by our deadline) is still a 2xx the relay
-// forwarded: the relay is credited and the target's body is at fault.
-func TestProbeDetailsWithRetry_BrokenBodyCreditsTheRelay(t *testing.T) {
-	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+// A relay can write any status it likes, so one the target did not sign is
+// rotated past, and charged once another relay brings a signed answer. The
+// target stays in discovery.
+func TestProbeDetailsWithRetry_RotatesPastAnUnsignedStatus(t *testing.T) {
+	forges404 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(wire.RelayHopHeader, wire.RelayHopHeaderValue)
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer forges404.Close()
+	honest := httptest.NewServer(signsDetails(1, 0, detailsKey, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"models":[{"id":"m"}]}`))
+	}))
+	defer honest.Close()
+
+	source := &ChainOperatorSource{Privacy: true, Deployment: harnessDeployment, Log: discardLogger()}
+	target, selAll := relayProbeFixture(forges404.URL, honest.URL)
+	forger := NodeRef{Op: 2}
+	for i := 0; i < 50 && source.relayFailStreak[forger].Count == 0; i++ {
+		resp, hop, err := source.probeDetailsWithRetry(context.Background(), NewDetailsClient(nil, time.Second), selAll, target, discardLogger())
+		if err != nil || hop == nil || hop.RelayID != 3 || len(resp.Models) != 1 {
+			t.Fatalf("err %v hop %+v, want the signed details through relay 3", err, hop)
+		}
+	}
+	if source.relayFailStreak[forger].Count == 0 {
+		t.Fatal("a relay that forged the target's status kept a clean streak")
+	}
+	if _, ok := source.RelayLatencyForTarget(forger, RefOf(target)); ok {
+		t.Error("a relay that forged the target's status got a round-trip sample")
+	}
+}
+
+// A 2xx whose body breaks off (not by our deadline) was never verified, so it is
+// no answer from the target: the relay may have cut it. The probe goes on to a
+// relay that brings a signed one, and the first relay is charged, not credited.
+func TestProbeDetailsWithRetry_RotatesPastABrokenBody(t *testing.T) {
+	cuts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Length", "1000")
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"models":[`))
+		_, _ = w.Write([]byte(`{"details":"`))
 		w.(http.Flusher).Flush()
 		conn, _, err := w.(http.Hijacker).Hijack()
 		if err == nil {
 			_ = conn.Close()
 		}
 	}))
-	defer relay.Close()
+	defer cuts.Close()
+	honest := httptest.NewServer(signsDetails(1, 0, detailsKey, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"models":[{"id":"m"}]}`))
+	}))
+	defer honest.Close()
 
-	source := &ChainOperatorSource{Privacy: true, Log: discardLogger()}
-	target, selAll := relayProbeFixture(relay.URL)
-	ref := NodeRef{Op: 2}
-	source.RecordRelayOutcome(ref, false)
+	source := &ChainOperatorSource{Privacy: true, Deployment: harnessDeployment, Log: discardLogger()}
+	target, selAll := relayProbeFixture(cuts.URL, honest.URL)
+	cutting := NodeRef{Op: 2}
+	for i := 0; i < 50 && source.relayFailStreak[cutting].Count == 0; i++ {
+		resp, hop, err := source.probeDetailsWithRetry(context.Background(), NewDetailsClient(nil, time.Second), selAll, target, discardLogger())
+		if err != nil || hop == nil || hop.RelayID != 3 || len(resp.Models) != 1 {
+			t.Fatalf("err %v hop %+v, want the signed details through relay 3", err, hop)
+		}
+	}
+	if source.relayFailStreak[cutting].Count == 0 {
+		t.Fatal("a relay that cut the answer short kept a clean streak")
+	}
+	if _, ok := source.RelayLatencyForTarget(cutting, RefOf(target)); ok {
+		t.Error("a relay that cut the answer short got a round-trip sample")
+	}
+}
 
+// A node older than 9.15 signs nothing, its errors included, so relays that
+// carry its bare details and its bare 429 faithfully agree with each other and
+// neither is charged. The probe ends on the missing signature.
+func TestProbeDetailsWithRetry_ANodeThatSignsNothingChargesNoRelay(t *testing.T) {
+	bare := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"models":[{"id":"m"}]}`))
+	}))
+	defer bare.Close()
+	throttled := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set(wire.RelayHopHeader, wire.RelayHopHeaderValue)
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer throttled.Close()
+
+	source := &ChainOperatorSource{Privacy: true, Deployment: harnessDeployment, Log: discardLogger()}
+	target, selAll := relayProbeFixture(bare.URL, throttled.URL)
+	source.recordReachable(RefOf(target), true)
 	_, _, err := source.probeDetailsWithRetry(context.Background(), NewDetailsClient(nil, time.Second), selAll, target, discardLogger())
-	if bodyErr := (*DetailsBodyError)(nil); !errors.As(err, &bodyErr) {
-		t.Fatalf("err = %v, want a body error", err)
+	if sigErr := (*DetailsSignatureError)(nil); !errors.As(err, &sigErr) {
+		t.Fatalf("err = %v, want a DetailsSignatureError", err)
 	}
-	if _, streak := source.relayFailStreak[ref]; streak {
-		t.Error("the relay that forwarded the 2xx kept its failure streak")
-	}
-	if _, ok := source.RelayLatencyForTarget(ref, RefOf(target)); !ok {
-		t.Error("the relay that forwarded the 2xx got no round-trip sample")
+	for _, relay := range []NodeRef{{Op: 2}, {Op: 3}} {
+		if got := source.relayFailStreak[relay].Count; got != 0 {
+			t.Errorf("honest relay %d's streak = %d, want 0", relay.Op, got)
+		}
 	}
 }
 
@@ -743,7 +824,7 @@ func TestDetails_ARelayCodeOutranksALateCancel(t *testing.T) {
 	defer cancel()
 	hop := &RelayHop{BaseURL: "http://relay.example", TargetID: 3, RelayID: 9}
 	_, err := NewDetailsClient(&http.Client{Transport: cancelThenBusy{cancel}}, time.Second).
-		Fetch(ctx, "https://target.example:9000", hop)
+		Fetch(ctx, testDetailsTarget("https://target.example:9000"), hop)
 	var hopErr *RelayHopError
 	if !errors.As(err, &hopErr) || hopErr.CallerAborted {
 		t.Fatalf("err = %v, want a chargeable RelayHopError", err)
@@ -770,7 +851,7 @@ func TestProbeDetailsWithRetry_OwnDeadlineChargesNoRelay(t *testing.T) {
 	relays := []string{slow(0), slow(1)}
 	defer close(release)
 
-	source := &ChainOperatorSource{Privacy: true, Log: discardLogger()}
+	source := &ChainOperatorSource{Privacy: true, Deployment: harnessDeployment, Log: discardLogger()}
 	target, selAll := relayProbeFixture(relays...)
 	for _, r := range []NodeRef{{Op: 2}, {Op: 3}} {
 		source.recordReachable(r, true)
@@ -794,15 +875,78 @@ func TestProbeDetailsWithRetry_OwnDeadlineChargesNoRelay(t *testing.T) {
 	}
 }
 
-// A 2xx the target sent through a relay credits the relay even when the body
-// won't decode: the relay forwarded it.
+// An answer the target did not sign is not taken from the relay that brought it:
+// the probe goes on to a relay that brings a signed one, and that one's answer
+// shows the first was altered, so the first relay is charged. It is not marked
+// unreachable, since it answered.
+func TestProbeDetailsWithRetry_RotatesPastAnAlteredAnswer(t *testing.T) {
+	body := func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`{"models":[{"id":"m"}]}`)) }
+	honest := httptest.NewServer(signsDetails(1, 0, detailsKey, body))
+	defer honest.Close()
+	alters := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rec := httptest.NewRecorder()
+		signsDetails(1, 0, detailsKey, body)(rec, r)
+		_, _ = w.Write(bytes.Replace(rec.Body.Bytes(), []byte(`\"m\"`), []byte(`\"x\"`), 1))
+	}))
+	defer alters.Close()
+
+	source := &ChainOperatorSource{Privacy: true, Deployment: harnessDeployment, Log: discardLogger()}
+	target, selAll := relayProbeFixture(alters.URL, honest.URL)
+	altering := NodeRef{Op: 2}
+	source.recordReachable(altering, true)
+	for i := 0; i < 50 && source.relayFailStreak[altering].Count == 0; i++ {
+		resp, hop, err := source.probeDetailsWithRetry(context.Background(), NewDetailsClient(nil, time.Second), selAll, target, discardLogger())
+		if err != nil {
+			t.Fatalf("probe failed with a relay that brings the signed answer: %v", err)
+		}
+		if hop == nil || hop.RelayID != 3 || len(resp.Models) != 1 || resp.Models[0].ID != "m" {
+			t.Fatalf("hop %+v, models %+v: want the signed details through relay 3", hop, resp.Models)
+		}
+	}
+	if source.relayFailStreak[altering].Count == 0 {
+		t.Fatal("a relay that altered the answer kept a clean streak")
+	}
+	if !source.recallReachable(altering) {
+		t.Error("a relay that answered was recorded unreachable")
+	}
+}
+
+// When every relay brings an unsigned answer the target is what does not sign
+// (a node older than 9.15), so the target is down and no relay is charged.
+func TestProbeOne_ATargetThatDoesNotSignIsDown(t *testing.T) {
+	unsigned := func() string {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(`{"models":[{"id":"m"}]}`))
+		}))
+		t.Cleanup(srv.Close)
+		return srv.URL
+	}
+	source := &ChainOperatorSource{Privacy: true, Deployment: harnessDeployment, Log: discardLogger()}
+	target, selAll := relayProbeFixture(unsigned(), unsigned())
+	source.recordReachable(RefOf(target), true)
+
+	op := target
+	op.Reachable = true
+	source.probeOne(context.Background(), NewDetailsClient(nil, time.Second), nil, selAll, &op, time.Now(), discardLogger())
+	if op.Reachable || !op.Probed || len(op.Models) != 0 {
+		t.Errorf("Reachable %v Probed %v models %v, want the target recorded down", op.Reachable, op.Probed, op.Models)
+	}
+	for _, r := range []NodeRef{{Op: 2}, {Op: 3}} {
+		if _, streak := source.relayFailStreak[r]; streak {
+			t.Errorf("relay %v was charged for a target that does not sign", r)
+		}
+	}
+}
+
+// A 2xx the target signed credits the relay even when the document won't
+// decode: the relay forwarded it.
 func TestProbeDetailsWithRetry_BadBodyCreditsTheRelay(t *testing.T) {
-	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	relay := httptest.NewServer(signsDetails(1, 0, detailsKey, func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`not json`))
 	}))
 	defer relay.Close()
 
-	source := &ChainOperatorSource{Privacy: true, Log: discardLogger()}
+	source := &ChainOperatorSource{Privacy: true, Deployment: harnessDeployment, Log: discardLogger()}
 	target, selAll := relayProbeFixture(relay.URL)
 	ref := NodeRef{Op: 2}
 	source.RecordRelayOutcome(ref, false)
@@ -846,7 +990,7 @@ func newTEEEnrichFixture(t *testing.T, operatorID uint64, advertiseTEE *bool) (O
 	if advertiseTEE != nil {
 		advertise = *advertiseTEE
 	}
-	srv := teeStubServer(t, operatorID, adv, advertise, nil)
+	srv := teeStubServer(t, operatorID, priv, adv, advertise, nil)
 	return Operator{
 		ID:               operatorID,
 		NodeID:           testEnrichNodeID,
@@ -868,10 +1012,10 @@ func boolPtr(b bool) *bool { return &b }
 // attestation. Without a verifiable ephemeral there is nothing to bind to and
 // the verifier fails closed — so the bundle's NodePubkey must equal
 // adv.AgePubkey for the happy path.
-func teeStubServer(t *testing.T, operatorID uint64, adv ticket.EphemeralAdvertisement, advertiseTEE bool, mutateBundle func(*inject.TEEEvidenceBundle)) *httptest.Server {
+func teeStubServer(t *testing.T, operatorID uint64, priv ed25519.PrivateKey, adv ticket.EphemeralAdvertisement, advertiseTEE bool, mutateBundle func(*inject.TEEEvidenceBundle)) *httptest.Server {
 	t.Helper()
 	nodePubkey := adv.AgePubkey
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(signsDetails(operatorID, testEnrichNodeID, priv, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1/zs/details":
 			details := inject.OperatorDetails{
@@ -1015,7 +1159,7 @@ func TestEnrich_TEEFetchFailureCapturedInStatus(t *testing.T) {
 	}
 	adv := signEphemeralAdv(t, signingAddr, priv, 7, testEnrichNodeID, ageID.Recipient().String(), time.Now().Add(5*time.Minute).Unix())
 	op := Operator{ID: 7, NodeID: testEnrichNodeID, SigningAddr: signingAddr, TicketSigningKey: pub}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(signsDetails(7, testEnrichNodeID, priv, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1/zs/details":
 			details := inject.OperatorDetails{

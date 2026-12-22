@@ -84,6 +84,10 @@ var (
 		s.UpstreamAppraised = true
 		s.UpstreamCarveOuts = []string{"root_backdoor_env:DSTACK_ROOT_PUBLIC_KEY"}
 	})
+	sealedTEE = withTEE(attestedTEE, func(s *TEEStatus) {
+		s.UpstreamAppraised = true
+		s.SealedToModelEnclaves = true
+	})
 )
 
 func withTEE(base *TEEStatus, edit func(*TEEStatus)) *TEEStatus {
@@ -99,7 +103,9 @@ func TestTEEStatus_EnclaveOnly(t *testing.T) {
 		want   bool
 	}{
 		{"attested with a bound in_enclave posture", inEnclaveTEE, true},
-		// The upstream block is unsigned and may name only a front enclave.
+		{"attested and sealed to model enclaves", sealedTEE, true},
+		{"sealed on a failed verdict", withTEE(sealedTEE, func(s *TEEStatus) { s.Verified = false }), false},
+		// An appraised upstream may be only a front enclave.
 		{"attested with an appraised upstream and no carve-outs", appraisedTEE, false},
 		{"attested with an appraised upstream that admits a carve-out", carvedOutTEE, false},
 		{"attested forwarding to a zero-retention upstream", attestedTEE, false},
@@ -119,15 +125,16 @@ func TestTEEStatus_EnclaveOnly(t *testing.T) {
 	}
 }
 
-// An attested node forwarding to any upstream, appraised or not, passes the
-// attested level and fails the enclave one, which takes the in_enclave nodes
-// and nothing else.
+// The enclave level takes the in_enclave nodes and those sealed to model
+// enclaves. A node forwarding any other way, to an appraised upstream or not,
+// passes only the attested level.
 func TestPickCandidates_EnclaveSkipsAnAttestedForwarder(t *testing.T) {
 	srv := minimalTEEServer(t, []Operator{
 		teeOp(1, "gpt-4o-mini", attestedTEE),
 		teeOp(2, "gpt-4o-mini", appraisedTEE),
 		teeOp(3, "gpt-4o-mini", carvedOutTEE),
 		teeOp(4, "gpt-4o-mini", inEnclaveTEE),
+		teeOp(5, "gpt-4o-mini", sealedTEE),
 	})
 	pick := func(req teeRequirement) []uint64 {
 		res, err := srv.pickCandidates(context.Background(), endpointChatCompletions, "gpt-4o-mini", []byte(`{"model":"gpt-4o-mini"}`),
@@ -145,11 +152,11 @@ func TestPickCandidates_EnclaveSkipsAnAttestedForwarder(t *testing.T) {
 		slices.Sort(ids)
 		return ids
 	}
-	if got := pick(teeEnclave); !slices.Equal(got, []uint64{4}) {
-		t.Errorf("enclave level kept %v, want [4]", got)
+	if got := pick(teeEnclave); !slices.Equal(got, []uint64{4, 5}) {
+		t.Errorf("enclave level kept %v, want [4 5]", got)
 	}
-	if got := pick(teeAttested); !slices.Equal(got, []uint64{1, 2, 3, 4}) {
-		t.Errorf("attested level kept %v, want all four", got)
+	if got := pick(teeAttested); !slices.Equal(got, []uint64{1, 2, 3, 4, 5}) {
+		t.Errorf("attested level kept %v, want all five", got)
 	}
 }
 

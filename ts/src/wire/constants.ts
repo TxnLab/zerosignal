@@ -75,3 +75,10 @@ export const RELAY_HOP_HEADER = 'X-Zs-Relay-Hop'
 // The only value RELAY_HOP_HEADER carries. The signal is presence, not
 // content; the value is a reserved generation marker.
 export const RELAY_HOP_HEADER_VALUE = '1'
+
+// ERROR_SIG_HEADER carries the node's signature over a plaintext error it
+// answers, bound to the request (NodeError, SPEC.md §10 "Signed errors"). A
+// relay forwards it like every other X-Zs-* header. A browser reads it only
+// when the node it asked lists it in Access-Control-Expose-Headers; unlisted,
+// every relayed error reads as unsigned.
+export const ERROR_SIG_HEADER = 'X-Zs-Error-Sig'

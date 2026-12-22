@@ -75,6 +75,7 @@ func retryVectorInputs() []retryVectorCase {
 	}{
 		{"ticket_invalid", 402}, {"payment_verification_failed", 402},
 		{"ticket_required", 402}, {"admission_tag_invalid", 402}, {"bad_envelope", 400},
+		{"ticket_used", 402},
 		{"request_too_large", 413}, {"node_draining", 503},
 		{"", 408}, {"", 429}, {"", 500}, {"", 502}, {"", 504}, {"", 507}, {"", 404},
 		// The caller's cancel outranks whatever the node answered.

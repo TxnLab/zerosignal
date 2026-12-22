@@ -1451,6 +1451,9 @@ func TestDispatch_Stream_CommitKMismatchFails(t *testing.T) {
 	}
 }
 
+// A relay can write a frame of its own between the node's. The caller's client
+// can't tell it from the model's words, so only the sealed ones reach it, and
+// it takes no index from them.
 func TestDispatch_Stream_Mixed(t *testing.T) {
 	node := newFakeNode(t, &nodeConfig{
 		mode:         modeStreamMixedEvents,
@@ -1465,8 +1468,11 @@ func TestDispatch_Stream_Mixed(t *testing.T) {
 	if !strings.Contains(body, `{"delta":"A"}`) {
 		t.Errorf("missing sealed frame A: %s", body)
 	}
-	if !strings.Contains(body, "event: ping") {
-		t.Errorf("missing passthrough ping: %s", body)
+	if !strings.Contains(body, `{"delta":"B"}`) {
+		t.Errorf("missing sealed frame B: %s", body)
+	}
+	if strings.Contains(body, "ping") || strings.Contains(body, "keep") {
+		t.Errorf("the unsealed frame reached the caller: %s", body)
 	}
 }
 

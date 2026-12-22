@@ -1147,7 +1147,7 @@ function emptyPickError(
             'no_tee_capacity',
             pick.teeBlockedReason ||
                 (requireTee === 'enclave'
-                    ? 'no operator with current TEE attestation that answers in its own enclave can serve this request'
+                    ? 'no operator that keeps the prompt inside attested enclaves can serve this request'
                     : 'no operator with current TEE attestation can serve this request'),
         )
     }

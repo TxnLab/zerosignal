@@ -157,7 +157,13 @@ export function httpReserveClient(o: HttpReserveClientOptions): ReserveClient {
                 sent = fields
             }
             const call: ReserveCall = {
-                target: { operatorId: ref.op, nodeId: ref.node, baseUrl: op.baseUrl, sealRecipient },
+                target: {
+                    operatorId: ref.op,
+                    nodeId: ref.node,
+                    baseUrl: op.baseUrl,
+                    sealRecipient,
+                    errorSigner: { signingKey: op.ticketSigningKey, protoVersion: op.protoVersion, deployment },
+                },
                 request: sent,
                 hop,
                 fetch: o.fetch,

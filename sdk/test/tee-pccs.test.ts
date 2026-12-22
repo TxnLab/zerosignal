@@ -24,6 +24,7 @@ import {
     auxBinding,
     hApp,
     hPosture,
+    hUpstream,
     parseEventLog,
     reportData,
     runtimeMeasurements,
@@ -794,7 +795,7 @@ const models = (): ModelEntry[] => [
 function boundQuote(): Uint8Array {
     const q = Uint8Array.from(quote)
     q.set(reportData(NODE_PUBKEY, OPERATOR_ID), REPORT_DATA_OFF)
-    q.set(auxBinding(NODE_ID, hApp(models()), hPosture(undefined), null), REPORT_DATA_OFF + 32)
+    q.set(auxBinding(NODE_ID, hApp(models()), hPosture(undefined), hUpstream(undefined), null), REPORT_DATA_OFF + 32)
     return q
 }
 

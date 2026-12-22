@@ -38,6 +38,7 @@ import {
     auxFailureTag,
     hApp,
     hAppPending,
+    hUpstream,
     hPosture,
     parseEvidenceBundle,
     parseEventLog,
@@ -59,6 +60,7 @@ import {
     verifyBootChain,
     trustedDstackBootChains,
 } from '../src/attest/index.js'
+import { type UpstreamAttestation, decodeEvidenceBundle } from '../src/inject/tee.js'
 import type { DstackEvent, ModelEntry, WeightsStateValue } from '../src/attest/index.js'
 
 /** Returns a copy of `b` with one bit of byte `i` flipped. */
@@ -135,6 +137,7 @@ interface Vectors {
     h_app_json: HAppJSONVector[]
     aux_verify: AuxVerifyVector[]
     h_posture: HPostureVector[]
+    h_upstream: { name: string; why: string; upstream_json: string; expected_hex: string }[]
     hostile: HostileCase[]
 }
 
@@ -163,6 +166,8 @@ interface AuxVerifyVector {
     entries_json: string
     /** '' means posture is absent from the bundle. */
     posture_json: string
+    /** '' means upstream_attestation is absent from the bundle. */
+    upstream_json: string
     /** '' means the bundle carries no nonce. */
     echoed_nonce: string
     /** '' means the verifier sent no challenge. */
@@ -186,6 +191,7 @@ interface AuxBindingVector {
     node_id: string
     h_app_hex: string
     h_posture_hex: string
+    h_upstream_hex: string
     nonce_hex: string
     expected_hex: string
 }
@@ -198,6 +204,13 @@ const vectors: Vectors = JSON.parse(fs.readFileSync(path.join(testdataDir, 'atte
 // The H_posture of a bundle with no posture field, for tests whose subject is
 // some other input to the aux binding.
 const NO_POSTURE = hPosture(undefined)
+const NO_UPSTREAM = hUpstream(undefined)
+
+// A vector's upstream_attestation, decoded as a verifier decodes a bundle.
+function decodeUpstreamJSON(s: string): UpstreamAttestation | undefined {
+    const body = s === '' ? '{}' : `{"upstream_attestation":${s}}`
+    return decodeEvidenceBundle(new TextEncoder().encode(body)).upstream_attestation
+}
 
 const rawLog = fs.readFileSync(path.join(testdataDir, vectors.event_log_path), 'utf8')
 const quote = attestHexToBytes(fs.readFileSync(path.join(testdataDir, vectors.quote_path), 'utf8').trim())
@@ -281,7 +294,7 @@ describe('attest vectors', () => {
         // signature, so this is for the byte-level split only and must
         // never reach signature or collateral verification. Mirrors the
         // Go test of the same shape.
-        const aux = auxBinding(42n, hAppPending(), NO_POSTURE, null)
+        const aux = auxBinding(42n, hAppPending(), NO_POSTURE, NO_UPSTREAM, null)
         const synthetic = withAuxHalf(quote, aux)
 
         const halves = splitReportData(synthetic)
@@ -518,7 +531,8 @@ describe('aux_verify vectors', () => {
             const halves = { keyBinding: new Uint8Array(32), auxBinding: attestHexToBytes(c.aux_hex) }
             let thrown: unknown
             try {
-                verifyAux(halves, BigInt(c.node_id), entries, posture, c.echoed_nonce || undefined, challenge)
+                const upstream = decodeUpstreamJSON(c.upstream_json)
+                verifyAux(halves, BigInt(c.node_id), entries, posture, upstream, c.echoed_nonce || undefined, challenge)
             } catch (err) {
                 thrown = err
             }
@@ -540,7 +554,7 @@ describe('aux_verify vectors', () => {
         const halves = { keyBinding: new Uint8Array(32), auxBinding: new Uint8Array(32) }
         for (const len of [31, 33]) {
             const challenge = attestHexToBytes('ab'.repeat(len))
-            expect(() => verifyAux(halves, 7n, [], undefined, echo, challenge)).toThrow(
+            expect(() => verifyAux(halves, 7n, [], undefined, undefined, echo, challenge)).toThrow(
                 expect.objectContaining({ code: 'nonce_mismatch' }),
             )
         }
@@ -550,11 +564,11 @@ describe('aux_verify vectors', () => {
     // whose first 32 bytes match must not pass on the prefix.
     it('refuses an aux half that is not 32 bytes', () => {
         const entries: ModelEntry[] = [{ model_id: 'm', source: '', weights_digest: '', weights_state: 3 }]
-        const good = auxBinding(7n, hApp(entries), NO_POSTURE, null)
+        const good = auxBinding(7n, hApp(entries), NO_POSTURE, NO_UPSTREAM, null)
         const long = new Uint8Array(33)
         long.set(good)
         const halves = { keyBinding: new Uint8Array(32), auxBinding: long }
-        expect(() => verifyAux(halves, 7n, entries, undefined, undefined, null)).toThrow(
+        expect(() => verifyAux(halves, 7n, entries, undefined, undefined, undefined, null)).toThrow(
             expect.objectContaining({ code: 'aux_binding_mismatch' }),
         )
     })
@@ -575,7 +589,7 @@ describe('aux_verify vectors', () => {
 
     // BigInt(1.5) throws a bare RangeError; the verifier needs the coded one.
     it('refuses a fractional node id with unsafe_node_id', () => {
-        expect(() => auxBinding(1.5, hAppPending(), NO_POSTURE, null)).toThrow(
+        expect(() => auxBinding(1.5, hAppPending(), NO_POSTURE, NO_UPSTREAM, null)).toThrow(
             expect.objectContaining({ code: 'unsafe_node_id' }),
         )
     })
@@ -584,9 +598,9 @@ describe('aux_verify vectors', () => {
     // last byte.
     it('refuses an aux half that differs only in its last byte', () => {
         const entries: ModelEntry[] = [{ model_id: 'm', source: '', weights_digest: '', weights_state: 3 }]
-        const good = auxBinding(7n, hApp(entries), NO_POSTURE, null)
+        const good = auxBinding(7n, hApp(entries), NO_POSTURE, NO_UPSTREAM, null)
         const halves = { keyBinding: new Uint8Array(32), auxBinding: flipBit(good, 31) }
-        expect(() => verifyAux(halves, 7n, entries, undefined, undefined, null)).toThrow(
+        expect(() => verifyAux(halves, 7n, entries, undefined, undefined, undefined, null)).toThrow(
             expect.objectContaining({ code: 'aux_binding_mismatch' }),
         )
     })
@@ -615,19 +629,19 @@ describe('aux_verify vectors', () => {
         const entries: ModelEntry[] = [{ model_id: 'm', source: '', weights_digest: '', weights_state: 3 }]
         const challenge = new Uint8Array(32).fill(0x11)
         const hex = attestBytesToHex(challenge)
-        const halves = { keyBinding: new Uint8Array(32), auxBinding: auxBinding(7n, hApp(entries), NO_POSTURE, challenge) }
+        const halves = { keyBinding: new Uint8Array(32), auxBinding: auxBinding(7n, hApp(entries), NO_POSTURE, NO_UPSTREAM, challenge) }
         for (const echoed of [[hex], 5, { hex }]) {
-            expect(() => verifyAux(halves, 7n, entries, undefined, echoed,null)).toThrow(
+            expect(() => verifyAux(halves, 7n, entries, undefined, undefined, echoed, null)).toThrow(
                 expect.objectContaining({ code: 'malformed_nonce' }),
             )
-            expect(() => verifyAux(halves, 7n, entries, undefined, echoed,challenge)).toThrow(
+            expect(() => verifyAux(halves, 7n, entries, undefined, undefined, echoed, challenge)).toThrow(
                 expect.objectContaining({ code: 'nonce_mismatch' }),
             )
         }
-        const unchallenged = { keyBinding: new Uint8Array(32), auxBinding: auxBinding(7n, hApp(entries), NO_POSTURE, null) }
+        const unchallenged = { keyBinding: new Uint8Array(32), auxBinding: auxBinding(7n, hApp(entries), NO_POSTURE, NO_UPSTREAM, null) }
         // null and '' are both absent, as Go's resolveNonce reads "".
-        expect(() => verifyAux(unchallenged, 7n, entries, undefined, null, null)).not.toThrow()
-        expect(() => verifyAux(unchallenged, 7n, entries, undefined,'', null)).not.toThrow()
+        expect(() => verifyAux(unchallenged, 7n, entries, undefined, undefined, null, null)).not.toThrow()
+        expect(() => verifyAux(unchallenged, 7n, entries, undefined, undefined, '', null)).not.toThrow()
     })
 
     it('parses a bundle body strictly', () => {
@@ -673,13 +687,31 @@ describe('h_posture vectors', () => {
     // Go's decoder refuses a wrongly typed posture with the whole bundle, so
     // no vector can carry one; these hold the TypeScript refusal in place.
     it('refuses a posture that is not an object, or whose fields have the wrong type', () => {
-        for (const bad of ['in_enclave', 5, [], { plaintext_terminates: 1 }, { upstream_base_url: {} }, { zero_retention: 'true' }]) {
+        for (const bad of ['in_enclave', 5, [], { plaintext_terminates: 1 }, { upstream_base_url: {} }, { zero_retention: 'true' }, { image_upstream_base_url: 1 }]) {
             expect(() => hPosture(bad), JSON.stringify(bad)).toThrow(
                 expect.objectContaining({ code: 'malformed_posture' }),
             )
         }
         expect(auxFailureTag(new AttestError('malformed_posture', 'x'))).toBe('posture_preimage_invalid')
     })
+
+    // As Go's decoder leaves a null field at its zero value.
+    it('reads a null field as an absent one', () => {
+        const nulls = { upstream_base_url: null, zero_retention: null, upstream_attested: null, image_upstream_base_url: null }
+        expect(hPosture({ plaintext_terminates: 'in_enclave', ...nulls })).toEqual(hPosture({ plaintext_terminates: 'in_enclave' }))
+    })
+})
+
+describe('h_upstream vectors', () => {
+    it('has cases', () => {
+        expect(vectors.h_upstream.length).toBeGreaterThan(10)
+    })
+
+    for (const c of vectors.h_upstream) {
+        it(`hashes the block identically to Go: ${c.name}`, () => {
+            expect(attestBytesToHex(hUpstream(decodeUpstreamJSON(c.upstream_json)))).toBe(c.expected_hex)
+        })
+    }
 })
 
 describe('aux_binding vectors', () => {
@@ -694,7 +726,8 @@ describe('aux_binding vectors', () => {
         it(`computes the aux binding identically to Go: ${c.name}`, () => {
             const nonce = c.nonce_hex === '' ? null : attestHexToBytes(c.nonce_hex)
             const hp = attestHexToBytes(c.h_posture_hex)
-            const got = auxBinding(BigInt(c.node_id), attestHexToBytes(c.h_app_hex), hp, nonce)
+            const hu = attestHexToBytes(c.h_upstream_hex)
+            const got = auxBinding(BigInt(c.node_id), attestHexToBytes(c.h_app_hex), hp, hu, nonce)
             expect(attestBytesToHex(got)).toBe(c.expected_hex)
 
             // The signature takes bigint | number, and every line above this
@@ -703,7 +736,7 @@ describe('aux_binding vectors', () => {
             // with the suite still green. A browser caller holding a small
             // node_id from JSON takes exactly that path.
             if (BigInt(c.node_id) <= BigInt(Number.MAX_SAFE_INTEGER)) {
-                const asNumber = auxBinding(Number(c.node_id), attestHexToBytes(c.h_app_hex), hp, nonce)
+                const asNumber = auxBinding(Number(c.node_id), attestHexToBytes(c.h_app_hex), hp, hu, nonce)
                 expect(attestBytesToHex(asNumber)).toBe(c.expected_hex)
             }
         })
@@ -718,9 +751,9 @@ describe('aux_binding vectors', () => {
         const nonce = new Uint8Array(32)
         nonce[0] = 1
         const nonceHex = attestBytesToHex(nonce)
-        const halves = { keyBinding: new Uint8Array(32), auxBinding: auxBinding(7n, hApp(entries), NO_POSTURE, nonce) }
+        const halves = { keyBinding: new Uint8Array(32), auxBinding: auxBinding(7n, hApp(entries), NO_POSTURE, NO_UPSTREAM, nonce) }
 
-        expect(() => verifyAux(halves, 7n, entries, undefined, nonceHex, nonce)).not.toThrow()
+        expect(() => verifyAux(halves, 7n, entries, undefined, undefined, nonceHex, nonce)).not.toThrow()
 
         const other: ModelEntry[] = [
             { model_id: 'm', source: 'hf/m', weights_digest: 'sha256:ff99', weights_state: 1 },
@@ -738,7 +771,7 @@ describe('aux_binding vectors', () => {
         for (const [name, id, e, echoed, code] of cases) {
             let thrown: unknown
             try {
-                verifyAux(halves, id, e, undefined, echoed, nonce)
+                verifyAux(halves, id, e, undefined, undefined, echoed, nonce)
             } catch (err) {
                 thrown = err
             }
@@ -749,15 +782,15 @@ describe('aux_binding vectors', () => {
 
     it('treats an absent nonce and an all-zero nonce as one preimage', () => {
         const h = hAppPending()
-        expect(attestBytesToHex(auxBinding(7n, h, NO_POSTURE, null))).toBe(
-            attestBytesToHex(auxBinding(7n, h, NO_POSTURE, new Uint8Array(32))),
+        expect(attestBytesToHex(auxBinding(7n, h, NO_POSTURE, NO_UPSTREAM, null))).toBe(
+            attestBytesToHex(auxBinding(7n, h, NO_POSTURE, NO_UPSTREAM, new Uint8Array(32))),
         )
     })
 
     it('refuses a node id that arrived as an imprecise number', () => {
-        expect(() => auxBinding(Number.MAX_SAFE_INTEGER + 2, hAppPending(), NO_POSTURE, null)).toThrow(AttestError)
+        expect(() => auxBinding(Number.MAX_SAFE_INTEGER + 2, hAppPending(), NO_POSTURE, NO_UPSTREAM, null)).toThrow(AttestError)
         try {
-            auxBinding(Number.MAX_SAFE_INTEGER + 2, hAppPending(), NO_POSTURE, null)
+            auxBinding(Number.MAX_SAFE_INTEGER + 2, hAppPending(), NO_POSTURE, NO_UPSTREAM, null)
         } catch (err) {
             expect((err as AttestError).code).toBe('unsafe_node_id')
         }
@@ -769,7 +802,7 @@ describe('aux_binding vectors', () => {
     it('refuses a wrong-width nonce or H_app rather than padding it', () => {
         for (const bad of [new Uint8Array(16), new Uint8Array(33), new Uint8Array(0)]) {
             try {
-                auxBinding(7n, hAppPending(), NO_POSTURE, bad)
+                auxBinding(7n, hAppPending(), NO_POSTURE, NO_UPSTREAM, bad)
                 throw new Error(`auxBinding accepted a ${bad.length}-byte nonce`)
             } catch (err) {
                 expect(err).toBeInstanceOf(AttestError)
@@ -782,7 +815,7 @@ describe('aux_binding vectors', () => {
         // a silent divergence rather than the refusal this is for.
         for (const bad of [new Uint8Array(31), new Uint8Array(33), new Uint8Array(64)]) {
             try {
-                auxBinding(7n, bad, NO_POSTURE, null)
+                auxBinding(7n, bad, NO_POSTURE, NO_UPSTREAM, null)
                 throw new Error(`auxBinding accepted a ${bad.length}-byte H_app`)
             } catch (err) {
                 expect(err).toBeInstanceOf(AttestError)
@@ -791,12 +824,15 @@ describe('aux_binding vectors', () => {
         }
         for (const bad of [new Uint8Array(31), new Uint8Array(33)]) {
             try {
-                auxBinding(7n, hAppPending(), bad, null)
+                auxBinding(7n, hAppPending(), bad, NO_UPSTREAM, null)
                 throw new Error(`auxBinding accepted a ${bad.length}-byte H_posture`)
             } catch (err) {
                 expect(err).toBeInstanceOf(AttestError)
                 expect((err as AttestError).code).toBe('invalid_aux_input')
             }
+            expect(() => auxBinding(7n, hAppPending(), NO_POSTURE, bad, null)).toThrow(
+                expect.objectContaining({ code: 'invalid_aux_input' }),
+            )
         }
     })
 
@@ -807,7 +843,7 @@ describe('aux_binding vectors', () => {
         try {
             // A parsed bundle can carry any JSON here; the type is a promise
             // verifyAux itself does not rely on.
-            verifyAux(halves, 7n, 'x' as unknown as ModelEntry[], [], null, null)
+            verifyAux(halves, 7n, 'x' as unknown as ModelEntry[], [], undefined, null, null)
             throw new Error('verifyAux accepted a bad catalog and posture')
         } catch (err) {
             expect(err).toBeInstanceOf(AttestError)
@@ -824,7 +860,7 @@ describe('aux_binding vectors', () => {
     it('refuses a negative node id rather than wrapping it to 2^64-1', () => {
         for (const bad of [-1, -1n, Number.MIN_SAFE_INTEGER]) {
             try {
-                auxBinding(bad, hAppPending(), NO_POSTURE, null)
+                auxBinding(bad, hAppPending(), NO_POSTURE, NO_UPSTREAM, null)
                 throw new Error(`auxBinding accepted node id ${bad}`)
             } catch (err) {
                 expect(err).toBeInstanceOf(AttestError)

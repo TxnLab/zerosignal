@@ -15,10 +15,11 @@ import {
 
 import {
     DEFAULT_DETAILS_TIMEOUT_MS,
-    DETAILS_PATH,
     DetailsBodyError,
     DetailsHTTPError,
     type DetailsProbeStores,
+    DetailsSignatureError,
+    type DetailsTarget,
     DetailsTransportError,
     MAX_DISCOVERY_RELAY_ATTEMPTS,
     RelayHopError,
@@ -29,9 +30,11 @@ import {
 } from '../src/details.js'
 import type { RelayHop } from '../src/routing/index.js'
 import type { NodeRef } from '../src/types.js'
+import { DETAILS_PUB, DETAILS_SEED, signedAnswer, signedError } from './details-fixtures.js'
 
 const BASE = 'https://node.example/'
-const TARGET: NodeRef = { op: 7, node: 1 }
+const DEPLOYMENT = new Uint8Array(32).fill(9)
+const TARGET: DetailsTarget = { op: 7, node: 1, signingKey: DETAILS_PUB, deployment: DEPLOYMENT }
 const DETAILS = { models: [{ id: 'm', input_rate_usd_per_1m: 1, output_rate_usd_per_1m: 2 }], oracle_healthy: true }
 
 function hop(relayId: number, relayProtoVersion = '9.1'): RelayHop {
@@ -61,8 +64,21 @@ interface Seen {
     init: RequestInit
 }
 
-// A fetch answering by the URL it is sent to, recording each request.
-function fetchBy(answer: (url: string, init: RequestInit) => Response | Promise<Response>) {
+type Answer = (url: string, init: RequestInit) => Response | Promise<Response>
+
+// A fetch answering by the URL it is sent to, recording each request. TARGET
+// signs what answer returns with a 2xx.
+function fetchBy(answer: Answer) {
+    return rawFetchBy(async (url, init) => signedAnswer(await answer(url, init), url, init, TARGET, DETAILS_SEED, DEPLOYMENT))
+}
+
+// answer, whose errors TARGET signs for the request.
+function targetErrors(answer: () => Response): Answer {
+    return (url, init) => signedError(answer(), url, init, TARGET, DETAILS_SEED, DEPLOYMENT)
+}
+
+// fetchBy for an answer that arrives as written, signature and all.
+function rawFetchBy(answer: Answer) {
     const seen: Seen[] = []
     const fetch = (async (url: string, init: RequestInit) => {
         seen.push({ url, init })
@@ -104,23 +120,23 @@ function breaksMidBody(status: number, partial: string): Response {
 }
 
 describe('detailsQuery', () => {
-    it('is empty for the lean probe and escapes a model id', () => {
-        expect(detailsQuery()).toBe('')
-        expect(detailsQuery(undefined, [])).toBe('')
-        expect(detailsQuery('Qwen/Qwen2.5-7B', ['coordinates', 'digest'])).toBe(
-            '?model=Qwen%2FQwen2.5-7B&expand=coordinates%2Cdigest',
+    it('is the nonce alone for the lean probe, and escapes a model id', () => {
+        expect(detailsQuery('ab')).toBe('nonce=ab')
+        expect(detailsQuery('ab', undefined, [])).toBe('nonce=ab')
+        expect(detailsQuery('ab', 'Qwen/Qwen2.5-7B', ['coordinates', 'digest'])).toBe(
+            'nonce=ab&model=Qwen%2FQwen2.5-7B&expand=coordinates%2Cdigest',
         )
-        expect(detailsQuery(undefined, ['digest'])).toBe('?expand=digest')
+        expect(detailsQuery('ab', undefined, ['digest'])).toBe('nonce=ab&expand=digest')
     })
 })
 
 describe('fetchDetails', () => {
     it('GETs the details route directly and parses the advertisement', async () => {
         const { fetch, seen } = fetchBy(() => json(200, DETAILS))
-        const got = await fetchDetails({ baseUrl: BASE, fetch })
+        const got = await fetchDetails({ baseUrl: BASE, target: TARGET, fetch })
         expect(got.models.map((m) => m.id)).toEqual(['m'])
         expect(seen).toHaveLength(1)
-        expect(seen[0]!.url).toBe(`https://node.example${DETAILS_PATH}`)
+        expect(seen[0]!.url).toMatch(/^https:\/\/node\.example\/v1\/zs\/details\?nonce=[0-9a-f]{64}$/)
         expect(seen[0]!.init.method).toBe('GET')
         expect(seen[0]!.init.headers).toMatchObject({ Accept: 'application/json' })
         // A cached copy would freeze the rotating ephemeral key.
@@ -133,6 +149,7 @@ describe('fetchDetails', () => {
         const { fetch, seen } = fetchBy(() => json(200, DETAILS))
         await fetchDetails({
             baseUrl: 'https://node.example/api/zs',
+            target: TARGET,
             hop: hop(3),
             model: 'a/b',
             expand: ['digest'],
@@ -144,19 +161,73 @@ describe('fetchDetails', () => {
             Accept: 'application/json',
             [RELAY_TARGET_HEADER]: '7',
             [RELAY_TARGET_NODE_HEADER]: '1',
-            [RELAY_PATH_HEADER]: `${DETAILS_PATH}?model=a%2Fb&expand=digest`,
+            [RELAY_PATH_HEADER]: expect.stringMatching(/^\/v1\/zs\/details\?nonce=[0-9a-f]{64}&model=a%2Fb&expand=digest$/),
         })
+    })
+
+    it('sends a fresh nonce on every probe', async () => {
+        const { fetch, seen } = fetchBy(() => json(200, DETAILS))
+        await fetchDetails({ baseUrl: BASE, target: TARGET, fetch })
+        await fetchDetails({ baseUrl: BASE, target: TARGET, fetch })
+        expect(seen[0]!.url).not.toBe(seen[1]!.url)
+    })
+
+    // Nothing sent: no answer could verify, and a relay would take the blame.
+    it('refuses a target it could not verify before sending', async () => {
+        const { fetch, seen } = fetchBy(() => json(200, DETAILS))
+        for (const [over, want] of [
+            [{ deployment: undefined }, /deployment is unknown/],
+            [{ deployment: new Uint8Array(32) }, /deployment is unknown/],
+            [{ signingKey: new Uint8Array(0) }, /signing key is 0 bytes/],
+        ] as const) {
+            await expect(fetchDetails({ baseUrl: BASE, target: { ...TARGET, ...over }, hop: hop(3), fetch })).rejects.toThrow(want)
+        }
+        expect(seen).toHaveLength(0)
+    })
+
+    describe('an answer the target did not sign for this request', () => {
+        const signed = async (url: string, init: RequestInit): Promise<{ details: string; sig: string }> =>
+            (await signedAnswer(json(200, DETAILS), url, init, TARGET, DETAILS_SEED, DEPLOYMENT)).json()
+        const rows: Array<[string, Answer]> = [
+            ['the plain document', () => json(200, DETAILS)],
+            ['no signature', async (u, i) => json(200, { details: (await signed(u, i)).details })],
+            ['an altered document', async (u, i) => {
+                const s = await signed(u, i)
+                return json(200, { ...s, details: s.details.replace('true', 'false') })
+            }],
+            ['a signature that is not base64', async (u, i) => json(200, { ...(await signed(u, i)), sig: '!' })],
+            ['a signature of the wrong type', async (u, i) => json(200, { ...(await signed(u, i)), sig: 1 })],
+            ['an answer to an earlier nonce', async () => json(200, await signed(`${BASE}v1/zs/details?nonce=00`, {}))],
+            ['another node under the same key', (u, i) =>
+                signedAnswer(json(200, DETAILS), u, i, { op: 7, node: 2 }, DETAILS_SEED, DEPLOYMENT)],
+            ['the same node on another deployment', (u, i) =>
+                signedAnswer(json(200, DETAILS), u, i, TARGET, DETAILS_SEED, new Uint8Array(32).fill(8))],
+            ['another key', (u, i) => signedAnswer(json(200, DETAILS), u, i, TARGET, new Uint8Array(32).fill(8), DEPLOYMENT)],
+            ['not JSON', () => new Response('<html>', { status: 200 })],
+            ['JSON null', () => new Response('null', { status: 200 })],
+            ['a JSON array', () => new Response('[]', { status: 200 })],
+        ]
+        for (const [name, answer] of rows) {
+            it(`refuses ${name}, directly and through a relay`, async () => {
+                for (const h of [null, hop(3)]) {
+                    const { fetch } = rawFetchBy(answer)
+                    const err = await fetchDetails({ baseUrl: BASE, target: TARGET, hop: h, fetch }).catch((e: unknown) => e)
+                    expect(err).toBeInstanceOf(DetailsSignatureError)
+                    expect((err as DetailsSignatureError).relay).toEqual(h && { op: 3, node: 0 })
+                }
+            })
+        }
     })
 
     it('puts a deep probe query on the direct URL', async () => {
         const { fetch, seen } = fetchBy(() => json(200, DETAILS))
-        await fetchDetails({ baseUrl: BASE, model: 'x', fetch })
-        expect(seen[0]!.url).toBe(`https://node.example${DETAILS_PATH}?model=x`)
+        await fetchDetails({ baseUrl: BASE, target: TARGET, model: 'x', fetch })
+        expect(seen[0]!.url).toMatch(/^https:\/\/node\.example\/v1\/zs\/details\?nonce=[0-9a-f]{64}&model=x$/)
     })
 
     it('refuses an empty base URL', async () => {
         const { fetch, seen } = fetchBy(() => json(200, DETAILS))
-        await expect(fetchDetails({ baseUrl: '/', fetch })).rejects.toThrow(/empty operator base_url/)
+        await expect(fetchDetails({ baseUrl: '/', target: TARGET, fetch })).rejects.toThrow(/empty operator base_url/)
         expect(seen).toHaveLength(0)
     })
 
@@ -165,9 +236,9 @@ describe('fetchDetails', () => {
         const timeout = vi.spyOn(AbortSignal, 'timeout')
         try {
             const { fetch } = fetchBy(() => json(200, DETAILS))
-            await fetchDetails({ baseUrl: BASE, fetch })
+            await fetchDetails({ baseUrl: BASE, target: TARGET, fetch })
             expect(timeout).toHaveBeenLastCalledWith(2_000)
-            await fetchDetails({ baseUrl: BASE, fetch, timeoutMs: 750 })
+            await fetchDetails({ baseUrl: BASE, target: TARGET, fetch, timeoutMs: 750 })
             expect(timeout).toHaveBeenLastCalledWith(750)
         } finally {
             timeout.mockRestore()
@@ -177,13 +248,13 @@ describe('fetchDetails', () => {
     describe('direct', () => {
         it('reads no response as a transport error', async () => {
             const { fetch } = fetchBy(() => Promise.reject(new TypeError('fetch failed')))
-            const err = await fetchDetails({ baseUrl: BASE, fetch }).catch((e: unknown) => e)
+            const err = await fetchDetails({ baseUrl: BASE, target: TARGET, fetch }).catch((e: unknown) => e)
             expect(err).toBeInstanceOf(DetailsTransportError)
             expect(err).toMatchObject({ timedOut: false })
         })
 
         it('marks its own timeout', async () => {
-            const err = await fetchDetails({ baseUrl: BASE, fetch: hangs, timeoutMs: 10 }).catch((e: unknown) => e)
+            const err = await fetchDetails({ baseUrl: BASE, target: TARGET, fetch: hangs, timeoutMs: 10 }).catch((e: unknown) => e)
             expect(err).toBeInstanceOf(DetailsTransportError)
             expect(err).toMatchObject({ timedOut: true })
         })
@@ -192,7 +263,7 @@ describe('fetchDetails', () => {
         // node's own body.
         it('reads any error status as the target answering', async () => {
             const { fetch } = fetchBy(() => relayError(503, RelayErrorCode.Busy))
-            const err = await fetchDetails({ baseUrl: BASE, fetch }).catch((e: unknown) => e)
+            const err = await fetchDetails({ baseUrl: BASE, target: TARGET, fetch }).catch((e: unknown) => e)
             expect(err).toBeInstanceOf(DetailsHTTPError)
             expect(err).toMatchObject({ status: 503 })
         })
@@ -203,7 +274,7 @@ describe('fetchDetails', () => {
             const ctl = new AbortController()
             const reason = new Error('caller left')
             setTimeout(() => ctl.abort(reason), 5)
-            const err = await fetchDetails({ baseUrl: BASE, hop: h, fetch: hangs, signal: ctl.signal }).catch(
+            const err = await fetchDetails({ baseUrl: BASE, target: TARGET, hop: h, fetch: hangs, signal: ctl.signal }).catch(
                 (e: unknown) => e,
             )
             expect(err).toBe(reason)
@@ -215,6 +286,7 @@ describe('fetchDetails', () => {
         it('by our deadline reads as a timeout', async () => {
             const err = await fetchDetails({
                 baseUrl: BASE,
+                target: TARGET,
                 hop: hop(3),
                 fetch: stallsMidBody(502, '{"error":'),
                 timeoutMs: 20,
@@ -227,12 +299,14 @@ describe('fetchDetails', () => {
         it('by a broken stream reads as no code', async () => {
             const preFloor = await fetchDetails({
                 baseUrl: BASE,
+                target: TARGET,
                 hop: hop(3, '9.0'),
                 fetch: async () => breaksMidBody(503, '{"error":'),
             }).catch((e: unknown) => e)
-            expect(preFloor).toBeInstanceOf(DetailsHTTPError)
+            expect(preFloor).toBeInstanceOf(DetailsSignatureError)
             const marking = await fetchDetails({
                 baseUrl: BASE,
+                target: TARGET,
                 hop: hop(3),
                 fetch: async () => breaksMidBody(503, '{"error":'),
             }).catch((e: unknown) => e)
@@ -245,6 +319,7 @@ describe('fetchDetails', () => {
             setTimeout(() => ctl.abort(reason), 5)
             const err = await fetchDetails({
                 baseUrl: BASE,
+                target: TARGET,
                 hop: hop(3),
                 fetch: stallsMidBody(502, '{"error":'),
                 signal: ctl.signal,
@@ -256,7 +331,7 @@ describe('fetchDetails', () => {
     describe('through a relay', () => {
         it('reads no response as the relay unreachable', async () => {
             const { fetch } = fetchBy(() => Promise.reject(new TypeError('fetch failed')))
-            const err = await fetchDetails({ baseUrl: BASE, hop: hop(3), fetch }).catch((e: unknown) => e)
+            const err = await fetchDetails({ baseUrl: BASE, target: TARGET, hop: hop(3), fetch }).catch((e: unknown) => e)
             expect(err).toBeInstanceOf(RelayHopError)
             expect(err).toMatchObject({ relay: { op: 3, node: 0 }, relayUrl: 'https://relay3.example' })
             expect(err).toMatchObject({ transport: true, timedOut: false })
@@ -265,14 +340,14 @@ describe('fetchDetails', () => {
         // The relay is silent while it waits on a slow target, so a timeout is
         // neither a dead endpoint nor the relay's fault.
         it('marks its own timeout and not as a dead endpoint', async () => {
-            const err = await fetchDetails({ baseUrl: BASE, hop: hop(3), fetch: hangs, timeoutMs: 10 }).catch(
+            const err = await fetchDetails({ baseUrl: BASE, target: TARGET, hop: hop(3), fetch: hangs, timeoutMs: 10 }).catch(
                 (e: unknown) => e,
             )
             expect(err).toBeInstanceOf(RelayHopError)
             expect(err).toMatchObject({ transport: false, timedOut: true })
         })
 
-        type Want = 'hop' | 'upstream' | 'target'
+        type Want = 'hop' | 'upstream' | 'unsigned'
         const rows: Array<[string, () => Response, string, Want]> = [
             ['relay_busy', () => relayError(503, RelayErrorCode.Busy), '9.1', 'hop'],
             ['relay_unknown_target', () => relayError(404, RelayErrorCode.UnknownTarget), '', 'hop'],
@@ -298,25 +373,25 @@ describe('fetchDetails', () => {
             // Status first: a front door's own coded answer is still the front door.
             ['unmarked coded 429 from a marking relay', () => relayError(429, 'rate_limited'), '9.1', 'hop'],
             [
-                'marked 502: the relay forwarded the target answer',
+                'marked 502: the relay says it forwarded',
                 () => new Response('', { status: 502, headers: { [RELAY_HOP_HEADER]: '1' } }),
                 '9.1',
-                'target',
+                'unsigned',
             ],
             // A timeout status is ambiguous: the relay may have been waiting on the target.
-            ['unmarked 504 from a marking relay', () => new Response('', { status: 504 }), '9.1', 'target'],
-            ['unmarked 524 from a marking relay', () => new Response('', { status: 524 }), '9.1', 'target'],
+            ['unmarked 504 from a marking relay', () => new Response('', { status: 504 }), '9.1', 'unsigned'],
+            ['unmarked 524 from a marking relay', () => new Response('', { status: 524 }), '9.1', 'unsigned'],
             // A relay that owes no marker proves nothing by its absence.
-            ['unmarked 502 from a pre-marker relay', () => new Response('', { status: 502 }), '9.0', 'target'],
-            ['unmarked 502 from an unprobed relay', () => new Response('', { status: 502 }), '', 'target'],
-            ['unmarked 404 from a marking relay', () => new Response('', { status: 404 }), '9.1', 'target'],
-            ["the target's own coded error", () => relayError(400, 'bad_request'), '9.1', 'target'],
+            ['unmarked 502 from a pre-marker relay', () => new Response('', { status: 502 }), '9.0', 'unsigned'],
+            ['unmarked 502 from an unprobed relay', () => new Response('', { status: 502 }), '', 'unsigned'],
+            ['unmarked 404 from a marking relay', () => new Response('', { status: 404 }), '9.1', 'unsigned'],
+            ['a coded error', () => relayError(400, 'bad_request'), '9.1', 'unsigned'],
         ]
         for (const [name, answer, version, want] of rows) {
             it(`reads ${name} as ${want}`, async () => {
                 const { fetch } = fetchBy(answer)
                 const status = answer().status
-                const err = await fetchDetails({ baseUrl: BASE, hop: hop(3, version), fetch }).catch(
+                const err = await fetchDetails({ baseUrl: BASE, target: TARGET, hop: hop(3, version), fetch }).catch(
                     (e: unknown) => e,
                 )
                 if (want === 'hop') {
@@ -326,14 +401,33 @@ describe('fetchDetails', () => {
                     expect(err).toBeInstanceOf(RelayUpstreamUnreachableError)
                     expect(err).toMatchObject({ relay: { op: 3, node: 0 }, status })
                 } else {
-                    expect(err).toBeInstanceOf(DetailsHTTPError)
-                    expect(err).toMatchObject({ status })
+                    expect(err).toBeInstanceOf(DetailsSignatureError)
+                    expect(err).toMatchObject({ relay: { op: 3, node: 0 } })
                 }
             })
+
+            // Signed for this request it is the target's own, whatever the
+            // code, the marker or the relay's version.
+            it(`reads ${name}, signed by the target, as its own error`, async () => {
+                const { fetch } = rawFetchBy(targetErrors(answer))
+                const err = await fetchDetails({ baseUrl: BASE, target: TARGET, hop: hop(3, version), fetch }).catch(
+                    (e: unknown) => e,
+                )
+                expect(err).toBeInstanceOf(DetailsHTTPError)
+                expect(err).toMatchObject({ status: answer().status })
+            })
         }
+
+        // Cut short, its signature would fail and the relay be charged for it.
+        it('reads a long signed error whole', async () => {
+            const page = () => new Response('x'.repeat(64 << 10), { status: 503 })
+            const { fetch } = rawFetchBy(targetErrors(page))
+            const got = fetchDetails({ baseUrl: BASE, target: TARGET, hop: hop(3, '9.1'), fetch })
+            await expect(got).rejects.toBeInstanceOf(DetailsHTTPError)
+        })
     })
 
-    describe('a 2xx body', () => {
+    describe('a signed document', () => {
         for (const [name, body] of [
             ['not JSON', 'not json'],
             ['a JSON array', '[]'],
@@ -342,18 +436,18 @@ describe('fetchDetails', () => {
         ] as const) {
             it(`reads ${name} as a body error`, async () => {
                 const { fetch } = fetchBy(() => new Response(body, { status: 200 }))
-                await expect(fetchDetails({ baseUrl: BASE, fetch })).rejects.toBeInstanceOf(DetailsBodyError)
+                await expect(fetchDetails({ baseUrl: BASE, target: TARGET, fetch })).rejects.toBeInstanceOf(DetailsBodyError)
             })
         }
 
-        // A deadline mid-body is a slow read, not a body the target got wrong:
-        // a body error would credit the relay and show the target up but broken.
+        // A deadline mid-body is a slow read, not an answer the target failed to
+        // sign, which would count against the relay or the target.
         it('reads a deadline mid-body as a timeout, directly and through a relay', async () => {
             const fetch = stallsMidBody(200, '{"models":[')
-            const direct = await fetchDetails({ baseUrl: BASE, fetch, timeoutMs: 20 }).catch((e: unknown) => e)
+            const direct = await fetchDetails({ baseUrl: BASE, target: TARGET, fetch, timeoutMs: 20 }).catch((e: unknown) => e)
             expect(direct).toBeInstanceOf(DetailsTransportError)
             expect((direct as DetailsTransportError).timedOut).toBe(true)
-            const relayed = await fetchDetails({ baseUrl: BASE, hop: hop(3), fetch, timeoutMs: 20 }).catch(
+            const relayed = await fetchDetails({ baseUrl: BASE, target: TARGET, hop: hop(3), fetch, timeoutMs: 20 }).catch(
                 (e: unknown) => e,
             )
             expect(relayed).toBeInstanceOf(RelayHopError)
@@ -366,6 +460,7 @@ describe('fetchDetails', () => {
             setTimeout(() => ctl.abort(reason), 5)
             const err = await fetchDetails({
                 baseUrl: BASE,
+                target: TARGET,
                 hop: hop(3),
                 fetch: stallsMidBody(200, '{"models":['),
                 signal: ctl.signal,
@@ -373,12 +468,15 @@ describe('fetchDetails', () => {
             expect(err).toBe(reason)
         })
 
-        it('reads at most 256 KiB, so a longer body fails to decode', async () => {
-            const pad = 'x'.repeat(256 << 10)
-            const { fetch } = fetchBy(() => new Response(JSON.stringify({ ...DETAILS, pad }), { status: 200 }))
-            await expect(fetchDetails({ baseUrl: BASE, fetch })).rejects.toBeInstanceOf(DetailsBodyError)
-            const fits = fetchBy(() => new Response(JSON.stringify({ ...DETAILS, pad: pad.slice(0, 1000) })))
-            await expect(fetchDetails({ baseUrl: BASE, fetch: fits.fetch })).resolves.toMatchObject({
+        it('reads at most 512 KiB, so a longer body fails its signature', async () => {
+            const { fetch } = fetchBy(() => json(200, { ...DETAILS, pad: 'x'.repeat(512 << 10) }))
+            await expect(fetchDetails({ baseUrl: BASE, target: TARGET, fetch })).rejects.toBeInstanceOf(DetailsSignatureError)
+            // Quotes double inside the signed string: a document that fits the
+            // plain 256 KiB must still fit once wrapped.
+            const pad = Array.from({ length: 60_000 }, () => 'a')
+            expect(JSON.stringify(pad).length).toBeLessThan(256 << 10)
+            const fits = fetchBy(() => json(200, { ...DETAILS, pad }))
+            await expect(fetchDetails({ baseUrl: BASE, target: TARGET, fetch: fits.fetch })).resolves.toMatchObject({
                 oracle_healthy: true,
             })
         })
@@ -521,17 +619,79 @@ describe('probeDetails', () => {
         expect(calls.filter((c) => c.includes('3/0'))).toEqual(['outcome:3/0:false'])
     })
 
+    // An unsigned answer is a claim about the target too: whether the relay
+    // altered it or the target sent it shows only in what other relays bring.
+    describe('past an answer the target did not sign', () => {
+        const unsigned = () => json(200, DETAILS)
+        const through = (answers: Record<number, Answer>) =>
+            rawFetchBy((url, init) => {
+                const id = Number(/^https:\/\/relay(\d+)\./.exec(url)![1])
+                return answers[id]?.(url, init) ?? signedAnswer(json(200, DETAILS), url, init, TARGET, DETAILS_SEED, DEPLOYMENT)
+            })
+
+        it('takes a signed one from another relay, and charges the first', async () => {
+            const { stores, calls } = fakeStores()
+            const { fetch } = through({ 3: unsigned })
+            const { next } = nextFrom([4])
+            const got = await probeDetails({ baseUrl: BASE, target: TARGET, hop: hop(3), nextHop: next, stores, fetch })
+            expect(got.hop?.relayId).toBe(4)
+            expect(calls.filter((c) => c.includes('3/0'))).toEqual(['outcome:3/0:false'])
+        })
+
+        // A relay can write any status it likes.
+        it('does the same past an error status', async () => {
+            const { stores, calls } = fakeStores()
+            const { fetch } = through({ 3: () => new Response('', { status: 404, headers: { [RELAY_HOP_HEADER]: '1' } }) })
+            const { next } = nextFrom([4])
+            const got = await probeDetails({ baseUrl: BASE, target: TARGET, hop: hop(3), nextHop: next, stores, fetch })
+            expect(got.hop?.relayId).toBe(4)
+            expect(calls.filter((c) => c.includes('3/0'))).toEqual(['outcome:3/0:false'])
+        })
+
+        it('gives up on the target when every relay brings one, crediting them', async () => {
+            const { stores, calls } = fakeStores()
+            const { fetch } = through({ 3: unsigned, 4: unsigned })
+            const { next } = nextFrom([4])
+            const err = (await probeDetails({ baseUrl: BASE, target: TARGET, hop: hop(3), nextHop: next, stores, fetch }).catch(
+                (e: unknown) => e,
+            )) as DetailsSignatureError
+            expect(err).toBeInstanceOf(DetailsSignatureError)
+            expect(err.attempts?.map((a) => a.reason)).toEqual(['unsigned', 'unsigned'])
+            expect(calls).toEqual(['outcome:3/0:true', 'outcome:4/0:true'])
+        })
+
+        // A node older than 9.15 signs nothing, its errors included, so relays
+        // that carry its details and its 404 faithfully agree with each other.
+        it('charges no relay for a node that signs nothing', async () => {
+            const { stores, calls } = fakeStores()
+            const { fetch } = through({ 3: unsigned, 4: () => new Response('', { status: 404 }) })
+            const { next } = nextFrom([4])
+            await expect(
+                probeDetails({ baseUrl: BASE, target: TARGET, hop: hop(3), nextHop: next, stores, fetch }),
+            ).rejects.toBeInstanceOf(DetailsSignatureError)
+            expect(calls).toEqual(['outcome:3/0:true', 'outcome:4/0:true'])
+        })
+
+        it('counts a body that breaks off as one, since nothing in it was verified', async () => {
+            const { stores, calls } = fakeStores()
+            const { fetch } = through({ 3: () => breaksMidBody(200, '{"details":"') })
+            const { next } = nextFrom([4])
+            const got = await probeDetails({ baseUrl: BASE, target: TARGET, hop: hop(3), nextHop: next, stores, fetch })
+            expect(got.hop?.relayId).toBe(4)
+            expect(calls.filter((c) => c.includes('3/0'))).toEqual(['outcome:3/0:false'])
+        })
+    })
+
     it("charges a claim the target's own error status disproves", async () => {
         const { stores, calls } = fakeStores()
-        const { fetch } = relays({
-            3: () => relayError(502, RelayErrorCode.UpstreamUnreachable),
-            4: () => new Response('', { status: 404 }),
-        })
+        const claim: Answer = () => relayError(502, RelayErrorCode.UpstreamUnreachable)
+        const answers: Record<string, Answer> = { 3: claim, 4: targetErrors(() => new Response('', { status: 404 })) }
+        const { fetch } = rawFetchBy((url, init) => answers[/^https:\/\/relay(\d+)\./.exec(url)![1]!]!(url, init))
         const { next } = nextFrom([4])
         await expect(
-            probeDetails({ baseUrl: BASE, target: TARGET, hop: hop(3), nextHop: next, stores, fetch }),
+            probeDetails({ baseUrl: BASE, target: TARGET, hop: hop(3), nextHop: next, stores, fetch, clock: steppingClock() }),
         ).rejects.toBeInstanceOf(DetailsHTTPError)
-        expect(calls).toEqual(['outcome:3/0:false'])
+        expect(calls).toEqual(['reachable:4/0', 'outcome:4/0:true', 'relayedRtt:4/0:7/1:40', 'outcome:3/0:false'])
     })
 
     it('judges a lone claim no other relay could check by our last view of the target', async () => {
@@ -681,15 +841,15 @@ describe('probeDetails', () => {
         expect(calls).toEqual(['reachable:3/0', 'outcome:3/0:true', 'relayedRtt:3/0:7/1:40'])
     })
 
-    it("neither credits nor rotates on the target's own error status", async () => {
+    it("credits the relay for the target's own error status, then fails without rotating", async () => {
         const { stores, calls } = fakeStores()
-        const { fetch, seen } = relays({ 3: () => new Response('', { status: 404 }) })
+        const { fetch, seen } = rawFetchBy(targetErrors(() => new Response('', { status: 404 })))
         const { next } = nextFrom([4])
         await expect(
-            probeDetails({ baseUrl: BASE, target: TARGET, hop: hop(3), nextHop: next, stores, fetch }),
+            probeDetails({ baseUrl: BASE, target: TARGET, hop: hop(3), nextHop: next, stores, fetch, clock: steppingClock() }),
         ).rejects.toBeInstanceOf(DetailsHTTPError)
         expect(seen).toHaveLength(1)
-        expect(calls).toEqual([])
+        expect(calls).toEqual(['reachable:3/0', 'outcome:3/0:true', 'relayedRtt:3/0:7/1:40'])
     })
 
     // Go scores a claim at its give-up even when cancelled; so must the SDK.
@@ -715,16 +875,6 @@ describe('probeDetails', () => {
         expect(calls).toEqual(['upstream:3/0:7/1'])
     })
 
-    // A body that breaks off (not by our deadline) is still a 2xx the relay forwarded.
-    it('credits the relay for a 2xx whose body breaks off', async () => {
-        const { stores, calls } = fakeStores()
-        const { fetch } = relays({ 3: () => breaksMidBody(200, '{"models":[') })
-        await expect(
-            probeDetails({ baseUrl: BASE, target: TARGET, hop: hop(3), stores, fetch, clock: steppingClock() }),
-        ).rejects.toBeInstanceOf(DetailsBodyError)
-        expect(calls).toContain('outcome:3/0:true')
-    })
-
     it("stops on the caller's abort, charging no relay", async () => {
         const { stores, calls } = fakeStores()
         const ctl = new AbortController()
@@ -748,7 +898,7 @@ describe('probeDetails', () => {
         const { stores } = fakeStores()
         const { fetch, seen } = relays({})
         await expect(
-            probeDetails({ baseUrl: BASE, target: { op: 7, node: 2 }, hop: hop(3), stores, fetch }),
+            probeDetails({ baseUrl: BASE, target: { ...TARGET, node: 2 }, hop: hop(3), stores, fetch }),
         ).rejects.toThrow(/names node \(7, 1\), not the probed \(7, 2\)/)
         expect(seen).toHaveLength(0)
     })

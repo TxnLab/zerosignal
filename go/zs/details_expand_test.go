@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"testing"
 
 	"github.com/TxnLab/zerosignal/go/inject"
@@ -22,15 +23,15 @@ func TestDetailsQuery(t *testing.T) {
 		expand []string
 		want   string
 	}{
-		{"empty", "", nil, ""},
-		{"model only", "alpha", nil, "?model=alpha"},
-		{"expand only", "", []string{"coordinates", "digest"}, "?expand=coordinates%2Cdigest"},
-		{"both", "alpha", []string{"coordinates"}, "?expand=coordinates&model=alpha"},
-		{"model with slash escaped", "Qwen/Qwen2.5-7B", []string{"digest"}, "?expand=digest&model=Qwen%2FQwen2.5-7B"},
+		{"lean", "", nil, "nonce=ab"},
+		{"model only", "alpha", nil, "model=alpha&nonce=ab"},
+		{"expand only", "", []string{"coordinates", "digest"}, "expand=coordinates%2Cdigest&nonce=ab"},
+		{"both", "alpha", []string{"coordinates"}, "expand=coordinates&model=alpha&nonce=ab"},
+		{"model with slash escaped", "Qwen/Qwen2.5-7B", []string{"digest"}, "expand=digest&model=Qwen%2FQwen2.5-7B&nonce=ab"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := detailsQuery(tc.model, tc.expand); got != tc.want {
+			if got := detailsQuery("ab", tc.model, tc.expand); got != tc.want {
 				t.Errorf("detailsQuery(%q, %v) = %q, want %q", tc.model, tc.expand, got, tc.want)
 			}
 		})
@@ -42,7 +43,7 @@ func TestDetailsQuery(t *testing.T) {
 // (deep) response — the deep-path proxy drill-in primitive.
 func TestFetchModel_ForwardsQueryAndDecodes(t *testing.T) {
 	var gotPath, gotModel, gotExpand string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(signsDetails(3, 0, detailsKey, func(w http.ResponseWriter, r *http.Request) {
 		gotPath = r.URL.Path
 		gotModel = r.URL.Query().Get("model")
 		gotExpand = r.URL.Query().Get("expand")
@@ -60,7 +61,7 @@ func TestFetchModel_ForwardsQueryAndDecodes(t *testing.T) {
 	defer srv.Close()
 
 	c := NewDetailsClient(srv.Client(), 0)
-	got, err := c.FetchModel(context.Background(), srv.URL, "Qwen/Qwen2.5-7B", []string{"coordinates", "digest"}, nil)
+	got, err := c.FetchModel(context.Background(), testDetailsTarget(srv.URL), "Qwen/Qwen2.5-7B", []string{"coordinates", "digest"}, nil)
 	if err != nil {
 		t.Fatalf("FetchModel: %v", err)
 	}
@@ -85,26 +86,28 @@ func TestFetchModel_ForwardsQueryAndDecodes(t *testing.T) {
 	}
 }
 
-// TestFetch_LeanProbeUnchanged confirms the bare Fetch still hits the
-// unqueried endpoint (no regression from the refactor).
-func TestFetch_LeanProbeUnchanged(t *testing.T) {
-	var gotRawQuery string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotRawQuery = r.URL.RawQuery
-		w.Header().Set("Content-Type", "application/json")
+// The lean Fetch sends a nonce and nothing else, and a fresh one each time: a
+// repeated nonce would let an old answer pass for a new one.
+func TestFetch_LeanProbeSendsAFreshNonce(t *testing.T) {
+	var queries []string
+	srv := httptest.NewServer(signsDetails(3, 0, detailsKey, func(w http.ResponseWriter, r *http.Request) {
+		queries = append(queries, r.URL.RawQuery)
 		_ = json.NewEncoder(w).Encode(inject.OperatorDetails{OperatorID: 1})
 	}))
 	defer srv.Close()
 
 	c := NewDetailsClient(srv.Client(), 0)
-	got, err := c.Fetch(context.Background(), srv.URL, nil)
-	if err != nil {
-		t.Fatalf("Fetch: %v", err)
+	for range 2 {
+		got, err := c.Fetch(context.Background(), testDetailsTarget(srv.URL), nil)
+		if err != nil {
+			t.Fatalf("Fetch: %v", err)
+		}
+		if got.OperatorID != 1 {
+			t.Errorf("operator_id = %d", got.OperatorID)
+		}
 	}
-	if gotRawQuery != "" {
-		t.Errorf("lean probe sent query %q, want none", gotRawQuery)
-	}
-	if got.OperatorID != 1 {
-		t.Errorf("operator_id = %d", got.OperatorID)
+	lean := regexp.MustCompile(`^nonce=[0-9a-f]{64}$`)
+	if !lean.MatchString(queries[0]) || !lean.MatchString(queries[1]) || queries[0] == queries[1] {
+		t.Errorf("queries = %q, want two different 64-hex nonces and nothing else", queries)
 	}
 }

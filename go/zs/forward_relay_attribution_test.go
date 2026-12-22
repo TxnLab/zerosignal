@@ -59,7 +59,7 @@ func TestForwardRawNonStream_CallerHangUpChargesNoRelay(t *testing.T) {
 		cancel()
 	}()
 
-	s.forwardRawNonStream(ctx, &recEmitter{}, upstream.URL, "", []byte("{}"), "application/json", nil, hop,
+	s.forwardRawNonStream(ctx, &recEmitter{}, upstream.URL, "", []byte("{}"), "application/json", nil, hop, sentRequest{},
 		func(emitter, *http.Response, []byte) error { return nil })
 
 	if len(rep.outcomes) != 0 {
@@ -83,7 +83,7 @@ func TestForwardRawNonStream_UnreachableRelayIsCharged(t *testing.T) {
 	s := forwardAttributionServer(rep)
 	hop := &RelayHop{RelayID: 5, TargetID: 9, BaseURL: deadURL}
 
-	s.forwardRawNonStream(context.Background(), &recEmitter{}, deadURL, "", []byte("{}"), "application/json", nil, hop,
+	s.forwardRawNonStream(context.Background(), &recEmitter{}, deadURL, "", []byte("{}"), "application/json", nil, hop, sentRequest{},
 		func(emitter, *http.Response, []byte) error { return nil })
 
 	got, ok := rep.last(hop.RelayRef())
@@ -108,7 +108,7 @@ func TestForwardRawStream_UnreachableRelayIsCharged(t *testing.T) {
 	hop := &RelayHop{RelayID: 5, TargetID: 9, BaseURL: deadURL}
 	var genComplete atomic.Bool
 
-	s.forwardRawStream(context.Background(), &recEmitter{}, deadURL, "", []byte("{}"), "application/json", nil, hop,
+	s.forwardRawStream(context.Background(), &recEmitter{}, deadURL, "", []byte("{}"), "application/json", nil, hop, sentRequest{},
 		passFrames,
 		func(emitter, *http.Response, []byte) error { return nil },
 		&genComplete, nil)
@@ -148,7 +148,7 @@ func TestForwardRawStream_CallerHangUpBeforeHeadersEndsItAndChargesNoRelay(t *te
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		s.forwardRawStream(ctx, em, upstream.URL, "", []byte("{}"), "application/json", nil, hop,
+		s.forwardRawStream(ctx, em, upstream.URL, "", []byte("{}"), "application/json", nil, hop, sentRequest{},
 			passFrames, func(emitter, *http.Response, []byte) error { return nil }, &genComplete, nil)
 	}()
 	select {
@@ -186,7 +186,7 @@ func TestForwardRawStream_CallerHangUpMidBufferedReplyStillReadsIt(t *testing.T)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		s.forwardRawStream(ctx, em, upstream.URL, "", []byte("{}"), "application/json", nil, nil,
+		s.forwardRawStream(ctx, em, upstream.URL, "", []byte("{}"), "application/json", nil, nil, sentRequest{},
 			passFrames, func(_ emitter, _ *http.Response, b []byte) error { got = b; return nil }, &genComplete, nil)
 	}()
 	time.Sleep(25 * time.Millisecond)
@@ -250,10 +250,10 @@ func TestForwardRawNonStream_LogsWhatThePayerEndedAtDebug(t *testing.T) {
 			respond := func(emitter, *http.Response, []byte) error { return nil }
 			if tc.streaming {
 				var genComplete atomic.Bool
-				s.forwardRawStream(tc.ctx, &recEmitter{}, tc.url, "", []byte("{}"), "application/json", nil, nil,
+				s.forwardRawStream(tc.ctx, &recEmitter{}, tc.url, "", []byte("{}"), "application/json", nil, nil, sentRequest{},
 					passFrames, respond, &genComplete, nil)
 			} else {
-				s.forwardRawNonStream(tc.ctx, &recEmitter{}, tc.url, "", []byte("{}"), "application/json", nil, nil, respond)
+				s.forwardRawNonStream(tc.ctx, &recEmitter{}, tc.url, "", []byte("{}"), "application/json", nil, nil, sentRequest{}, respond)
 			}
 			if !slices.Equal(levels, []slog.Level{tc.level}) {
 				t.Errorf("%q logged at %v, want %v", tc.msg, levels, tc.level)

@@ -358,7 +358,10 @@ Network fees are reported in the rail's own coin: `X-Zs-Fees-Amount` in base uni
 keys are still sent, but only when the fees are in ALGO. A
 failure the SDK reports itself is an OpenAI-shaped error body with `X-Should-Retry`, and
 `Retry-After` when there is a wait to report. An error the node sends keeps the node's status
-and body; the SDK sets those two headers and strips the node's `X-Zs-*` ones.
+and body; the SDK sets those two headers and strips the node's `X-Zs-*` ones. Through a relay
+that holds only for an error the node signed. One it did not sign, or an answer that does not
+open, may be the relay's, so the turn ends with the SDK's own `unverified_response` instead. A
+stream that has started ends as an interrupted one, with an error frame and `[DONE]`.
 
 `openAIFetch(zs, options)` builds the same fetch with options `zs.fetch` leaves out, such as
 the `fundingUrl` a `wallet_unfunded` error points at. It reads the network and logger off the
@@ -453,8 +456,7 @@ It also holds what a payer does with its nodes' discovery probes, each matching 
 registry under shared vectors: `selectProbeSet` bounds which nodes a cycle probes, steered by
 the recently requested models in `ModelDemand` and then by the nodes nothing is known about yet
 (no `lastRefreshAt`, no `reachableAsOf`); `checkEphemeralAdvertisement` verifies a
-node's signed ephemeral seal key and says why one is unusable (`recordEphemeralStaleness`
-charges a relay that served a stale key).
+node's signed ephemeral seal key and says why one is unusable.
 
 An app that renders a `DiscoveryRegistry` snapshot reads each node's row verdict with
 `reachabilityOf(op, now, maxCarryAge)`, the rule the registry advertises on (`advertisable`,
@@ -517,24 +519,27 @@ of `detail` is for display. A caller's abort is rethrown rather than recorded.
 
 An attested node may still forward plaintext to an upstream outside any enclave, such as a
 zero-retention API. The stricter level, `isTeeEnclaveOnly`, which `requireEnclave` and
-`Config.requireEnclaveModels` filter on, also requires that the node's bound posture says
-`in_enclave` (`plaintextInEnclave`): the node answers the prompt in its own CVM, whose CPU TEE
-evidence the payer checked, and no upstream receives it to answer it. That is a claim about the
-inference route only. An `in_enclave` node may serve the caller-initiated egress tools
-(`zs_web_search`, `zs_web_read`, `zs_image_search`, a remote `mcp` entry, a provider `web_search`),
-and a request that lists one still sends what that tool sends; routing does not strip them (SPEC
-§ 3c, § 3e). GPU confidential-computing mode is not verified at either level: a `dstack-tdx`
-bundle carries no `gpu_eat`, and no reference verifier checks one. Go's `TEEStatus.EnclaveOnly` is
-the twin, pinned by `operator_vectors.json`.
+`Config.requireEnclaveModels` filter on, also requires that only attested enclaves read the prompt
+to answer it. A node meets it in one of two ways, both read from evidence its quote signs:
 
-A node that forwards to an upstream enclave it appraised does not meet the enclave level, with or
-without carve-outs. Under `aci/1` and `tinfoil/v3` the node appraises only the upstream's front
-enclave, and the protocol and the carve-outs ride an unsigned block, so the payer cannot tell a
-route where every plaintext holder was checked from one where it was not. A posture version that
-binds the protocol and the carve-outs would change that. SPEC § 3e "Routing: opt-in by request"
+- `plaintextInEnclave`: it answers in its own CVM, whose CPU TEE evidence the payer checked. The GPU
+  of such a node is not verified: a `dstack-tdx` bundle carries no `gpu_eat`, and no reference
+  verifier checks one.
+- `sealedToModelEnclaves`: it seals every prompt to a model enclave it appraised itself
+  (`tinfoil-gateway/v1`), with no carve-outs and no hosted image API beside it. The payer relies on
+  that appraisal because it checked that the node runs a published release.
+
+A node behind an `aci/1` or `tinfoil/v3` upstream stays at the attested level: it appraises only the
+upstream's front enclave, not the one that runs the model. SPEC § 3e "Routing: opt-in by request"
 has the details.
 
-The two upstream fields are for a host's display of the node's `retention`, never for routing.
+The level is a claim about the inference route only. A node at it may serve the caller-initiated
+egress tools (`zs_web_search`, `zs_web_read`, `zs_image_search`, a remote `mcp` entry, a provider
+`web_search`), and a request that lists one still sends what that tool sends; routing does not
+strip them (SPEC § 3c, § 3e). Go's `TEEStatus.EnclaveOnly` is the twin, pinned by
+`operator_vectors.json`.
+
+The other two upstream fields are for a host's display of the node's `retention`, never for routing.
 `upstreamAppraised` is set when the node's verified posture says it appraises its upstream and its
 bundle names a protocol this build recognizes. `upstreamCarveOuts` lists the rules that appraisal
 waived. SPEC § 3c lets a host show `upstream_attested` only when the node is attested,

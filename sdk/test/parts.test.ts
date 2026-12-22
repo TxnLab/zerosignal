@@ -152,7 +152,13 @@ describe('httpReserveClient', () => {
         await expect(c.reserve(op, request, null, signal)).resolves.toEqual({ ...reserved, sealRecipient: 'age1live' })
         expect(reserveCalls).toHaveLength(1)
         const call = reserveCalls[0]!
-        expect(call.target).toEqual({ operatorId: 7, nodeId: 2, baseUrl: op.baseUrl, sealRecipient: 'age1live' })
+        expect(call.target).toEqual({
+            operatorId: 7,
+            nodeId: 2,
+            baseUrl: op.baseUrl,
+            sealRecipient: 'age1live',
+            errorSigner: { signingKey: op.ticketSigningKey, protoVersion: op.protoVersion, deployment },
+        })
         expect(call.request).toEqual(named)
         expect(call.hop).toBeNull()
         expect(call.fetch).toBe(fetch)

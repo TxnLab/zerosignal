@@ -46,11 +46,11 @@ type Request struct {
 	// RequireTEE routes this request only to attested nodes, on top of
 	// Config.RequireTEEModels.
 	RequireTEE bool
-	// RequireEnclave routes this request only to attested nodes that answer
-	// it in their own enclave, with no upstream on the inference route
-	// (Operator.IsTEEEnclaveOnly), on top of Config.RequireEnclaveModels. It
-	// outranks RequireTEE. An egress tool the body lists still sends what it
-	// sends (SPEC § 3e).
+	// RequireEnclave routes this request only to attested nodes on whose
+	// inference route only attested enclaves read the prompt: the node's own,
+	// or model enclaves it seals to (Operator.IsTEEEnclaveOnly). It applies on
+	// top of Config.RequireEnclaveModels and outranks RequireTEE. An egress
+	// tool the body lists still sends what it sends (SPEC § 3e).
 	RequireEnclave bool
 	// Relay is selection.RelayAuto, RelayOff or RelayRequired; "" defers to
 	// Config.Privacy. A `provider.relay` in Body outranks it. RelayOff takes

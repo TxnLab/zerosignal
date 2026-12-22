@@ -356,7 +356,11 @@ func TestQuoteFields(t *testing.T) {
 	if err != nil {
 		t.Fatalf("HPosture(nil): %v", err)
 	}
-	aux := AuxBinding(42, HAppPending(), noPosture, nil)
+	noUpstream, err := HUpstream(nil)
+	if err != nil {
+		t.Fatalf("HUpstream(nil): %v", err)
+	}
+	aux := AuxBinding(42, HAppPending(), noPosture, noUpstream, nil)
 	synthetic := withAuxHalf(quote, aux[:])
 
 	halves, err := SplitReportData(synthetic)

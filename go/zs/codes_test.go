@@ -56,6 +56,7 @@ func TestErrorKinds(t *testing.T) {
 		"build_request":                   KindOperatorFault,
 		"upstream_unreachable":            KindInterrupted,
 		"read_upstream":                   KindInterrupted,
+		"unverified_response":             KindInterrupted,
 		"response_handler":                KindOperatorFault,
 		"stream_setup":                    KindOperatorFault,
 		"operator_unsealed_response":      KindOperatorFault,

@@ -120,7 +120,7 @@ group sealed request
 
   Node -> Node: handlers.go admission gate (encrypted)\n  missing ticket_id -> 402 ticket_required
 
-  Node -> Node: s.tickets.Peek(ticket_id)\n  non-destructive lookup of K_response\n  missing / consumed -> 402 ticket_invalid
+  Node -> Node: s.tickets.Peek(ticket_id)\n  non-destructive lookup of K_response\n  missing -> 402 ticket_invalid, consumed -> 402 ticket_used
 
   Node -> Node: refuseEnvelope: verifyAdmissionTag(rc, K)   (admission.go)\n  expected = ComputeAdmissionTag(K, ticket_id, algorand_tx_id, body)\n  hmac.Equal(rc.admissionTag, expected)\n  missing / mismatched -> 402 admission_tag_invalid\n  *runs BEFORE Consume so a forged tag does not burn the ticket*
 

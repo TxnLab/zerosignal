@@ -35,10 +35,11 @@ export interface Request {
     /** Routes only to attested nodes, on top of Config.requireTeeModels. */
     requireTee?: boolean
     /**
-     * Routes only to attested nodes that answer in their own enclave, with
-     * no upstream on the inference route (isTeeEnclaveOnly), on top of
-     * Config.requireEnclaveModels. It outranks requireTee. An egress tool the
-     * body lists still sends what it sends (SPEC § 3e).
+     * Routes only to attested nodes on whose inference route only attested
+     * enclaves read the prompt: the node's own, or model enclaves it seals to
+     * (isTeeEnclaveOnly). It applies on top of Config.requireEnclaveModels and
+     * outranks requireTee. An egress tool the body lists still sends what it
+     * sends (SPEC § 3e).
      */
     requireEnclave?: boolean
     /**

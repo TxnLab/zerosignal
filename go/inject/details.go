@@ -44,13 +44,13 @@ type OperatorDetails struct {
 	OwnerAddr   string `json:"owner_addr,omitempty"`
 	SigningAddr string `json:"signing_addr,omitempty"`
 	// Deployment is the base64 escrow deployment id this node issues tickets
-	// for (ticket.DeploymentID). Unsigned: it lets a payer drop a node serving
-	// another network or escrow before reserving, while the signed checks (the
-	// bound ephemeral, ticket and receipt) are what a lying node cannot pass.
+	// for (ticket.DeploymentID). It lets a payer drop a node serving another
+	// network or escrow before reserving, while the bound signatures (the
+	// ephemeral, ticket and receipt) are what a lying node cannot pass.
 	Deployment string `json:"deployment,omitempty"`
 	// FreeCreditIssuers are the standard-base64 Ed25519 keys of the
 	// free-credit issuers this node trusts, so a payer attaches a credit only
-	// where it can count. Unsigned: a node that lies here only turns away
+	// where it can count. A node that lies here only turns away
 	// credits, and its own check at reserve is what holds. Absent when it
 	// trusts none.
 	FreeCreditIssuers []string `json:"free_credit_issuers,omitempty"`
@@ -134,7 +134,7 @@ type OperatorDetails struct {
 	//
 	// Informational: clients MUST NOT parse it to drive routing or settlement.
 	// Reading two tails side by side is the intended use; nothing may be gated
-	// on the result. It is also unsigned and uncorroborated — a node's claim
+	// on the result. It is also uncorroborated — a node's claim
 	// about itself. Produced by node/internal/build.DetailsVersion.
 	Version string `json:"version,omitempty"`
 

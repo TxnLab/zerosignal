@@ -377,7 +377,7 @@ func (s *Client) dispatch(ctx context.Context, em emitter, t turn) {
 			switch {
 			case msg != "":
 			case requireTEE == teeEnclave:
-				msg = "no operator with current TEE attestation that answers in its own enclave can serve this request"
+				msg = "no operator that keeps the prompt inside attested enclaves can serve this request"
 			default:
 				msg = "no operator with current TEE attestation can serve this request"
 			}
@@ -2968,6 +2968,7 @@ func (s *Client) runSealed(
 		fwdHeaders.Set(wire.RelayMethodHeader, rr.Method)
 	}
 
+	sent := sentTo(op, s.deploymentID, endpoint, wire.EncryptedContentType, envelopeJSON)
 	if wantsStream {
 		// genComplete flips true when the frame factory decrypts a
 		// generation-terminal frame (chat finish_reason stop/length, or a
@@ -2978,10 +2979,10 @@ func (s *Client) runSealed(
 		var genComplete atomic.Bool
 		idle := newIdleWatchdog(s.cfg.StreamIdle)
 		factory := s.buildFrameFactory(ctx, ephemeral, txID, ticket, op, sh, timer, endpoint, model, usdRate, openFees, hop, &genComplete, idle)
-		s.forwardRawStream(ctx, em, fwdBaseURL, fwdEndpoint, envelopeJSON, wire.EncryptedContentType, fwdHeaders, hop, factory, nonStreamRespond, &genComplete, idle)
+		s.forwardRawStream(ctx, em, fwdBaseURL, fwdEndpoint, envelopeJSON, wire.EncryptedContentType, fwdHeaders, hop, sent, factory, nonStreamRespond, &genComplete, idle)
 		return
 	}
-	s.forwardRawNonStream(ctx, em, fwdBaseURL, fwdEndpoint, envelopeJSON, wire.EncryptedContentType, fwdHeaders, hop, nonStreamRespond)
+	s.forwardRawNonStream(ctx, em, fwdBaseURL, fwdEndpoint, envelopeJSON, wire.EncryptedContentType, fwdHeaders, hop, sent, nonStreamRespond)
 }
 
 // resolveUsePrivacy applies a per-request relay preference on top of the proxy
@@ -3147,7 +3148,7 @@ func relayEvidence(ctx context.Context, hop *RelayHop, header http.Header) trans
 // route evidence) so the proxy and the client/ app charge the same hop for the
 // same outcome. Both seams go through it — a response that arrived, and a
 // transport failure that produced none (statusCode
-// transient.TransportFailureStatus, nil header and body). The two used to
+// transient.TransportFailureStatus, nil header and no code). The two used to
 // diverge: the transport seams hand-rolled "transport error ⇒ relay fault"
 // against the reputation store directly, which reached neither Classify nor
 // NarrowRelayed and so could not see a caller abort:
@@ -3184,16 +3185,12 @@ func relayEvidence(ctx context.Context, hop *RelayHop, header http.Header) trans
 //     response) means the relay did its job — credit it.
 //
 // No-op for a direct route (nil hop) or when reputation is disabled. The
-// decision is relayHopAction's; this applies it.
-func (s *Client) attributeRelayHop(ctx context.Context, hop *RelayHop, statusCode int, header http.Header, body []byte) {
+// decision is relayHopAction's; this applies it. code is the one to judge the
+// response by, which for an error is sentRequest.judge's and not the body's: an
+// error the node did not sign may be the relay's own, and must not credit it.
+func (s *Client) attributeRelayHop(ctx context.Context, hop *RelayHop, statusCode int, header http.Header, code string) {
 	if hop == nil || s.relayRep == nil {
 		return
-	}
-	// A success body is the answer itself, which only an error status is
-	// worth parsing for a code.
-	code := ""
-	if statusCode == transient.TransportFailureStatus || statusCode >= 400 {
-		code = openAIErrorCode(body)
 	}
 	switch relayHopAction(statusCode, code, relayEvidence(ctx, hop, header)) {
 	case relayActionStrike:
@@ -3359,8 +3356,10 @@ func (s *Client) buildNonStreamResponder(
 					opAttr(op),
 					relayAttr(hop),
 					slog.Int("upstream_status", upstreamResp.StatusCode))
-				em.fail(newError("operator_unsealed_response", "operator returned a response without sealing it"))
-				return nil
+				return &unopenedReply{
+					direct: newError("operator_unsealed_response", "operator returned a response without sealing it"),
+					err:    errors.New("no response key on a success"),
+				}
 			}
 			// Transport-level error from the node (status >= 400,
 			// plaintext OpenAI-shaped JSON). Pass through so the client
@@ -3439,15 +3438,20 @@ func (s *Client) buildNonStreamResponder(
 				opAttr(op),
 				relayAttr(hop),
 				slog.String("content_type", ct))
-			em.fail(newError("operator_inconsistent_response", "operator returned a response key but did not seal the body"))
-			return nil
+			return &unopenedReply{
+				direct: newError("operator_inconsistent_response", "operator returned a response key but did not seal the body"),
+				err:    errors.New("a response key on a body that is not sealed"),
+			}
+		}
+		unopened := func(err error) error {
+			return &unopenedReply{direct: newError("response_handler", "operator response could not be processed"), err: err}
 		}
 
 		t0 := time.Now()
 		responseKey, err := wire.UnwrapResponseKey(wrappedKey, ephemeral)
 		timer.RecordDecrypt(time.Since(t0))
 		if err != nil {
-			return fmt.Errorf("unwrap response key: %w", err)
+			return unopened(fmt.Errorf("unwrap response key: %w", err))
 		}
 		// The opener keeps its own copy in the AEAD.
 		defer clear(responseKey[:])
@@ -3468,7 +3472,7 @@ func (s *Client) buildNonStreamResponder(
 		plaintext, err := opener.OpenBody(respBody)
 		timer.RecordDecrypt(time.Since(t1))
 		if err != nil {
-			return fmt.Errorf("decrypt body: %w", err)
+			return unopened(fmt.Errorf("decrypt body: %w", err))
 		}
 
 		// Surface an operator/upstream error body (default-on WARN). Sealed
@@ -4717,6 +4721,9 @@ func (s *Client) buildFrameFactory(
 	genComplete *atomic.Bool,
 	idle *idleWatchdog,
 ) frameTransformFactory {
+	unopened := func(err error) error {
+		return &unopenedReply{direct: newError("stream_setup", "stream could not be initialized"), err: err}
+	}
 	return func(upstreamResp *http.Response) (frameTransform, error) {
 		wrappedKey := upstreamResp.Header.Get(wire.ResponseKeyHeader)
 		if wrappedKey == "" {
@@ -4726,14 +4733,14 @@ func (s *Client) buildFrameFactory(
 			s.log.Warn("operator opened SSE stream without sealed key — protocol violation",
 				opAttr(op),
 				relayAttr(hop))
-			return nil, fmt.Errorf("operator did not seal the SSE stream")
+			return nil, unopened(errors.New("operator did not seal the SSE stream"))
 		}
 
 		t0 := time.Now()
 		responseKey, err := wire.UnwrapResponseKey(wrappedKey, ephemeral)
 		timer.RecordDecrypt(time.Since(t0))
 		if err != nil {
-			return nil, fmt.Errorf("unwrap response key: %w", err)
+			return nil, unopened(fmt.Errorf("unwrap response key: %w", err))
 		}
 		// The opener keeps its own copy in the AEAD.
 		defer clear(responseKey[:])
@@ -4787,6 +4794,8 @@ func (s *Client) buildFrameFactory(
 			// error) after its receipt, and failing a settled turn for them
 			// would invite a paid retry.
 			tailOpened bool
+			// A relay can write any number of frames to drop.
+			dropLogged bool
 		)
 		return func(f Frame) (outFrame, error) {
 			switch f.Event {
@@ -4882,7 +4891,7 @@ func (s *Client) buildFrameFactory(
 				stored := make([]byte, len(plaintext))
 				copy(stored, plaintext)
 				contentFrames = append(contentFrames, stored)
-				return outFrame{frame: Frame{Data: plaintext, Sealed: true}}, nil
+				return outFrame{frame: Frame{Data: plaintext, Sealed: true}, opened: true}, nil
 
 			case wire.StreamEventSettleGroup:
 				// Sealed SSE frame carrying the operator's pre-signed atomic
@@ -4899,7 +4908,7 @@ func (s *Client) buildFrameFactory(
 					tailOpened = true
 				}
 				settleGroup = checkSettleGroupHeader(s, sg, op, tkt, hop)
-				return outFrame{}, nil // swallowed; client doesn't see it
+				return outFrame{opened: sg != ""}, nil // swallowed; client doesn't see it
 
 			case wire.StreamEventReceipt:
 				tf := time.Now()
@@ -4925,7 +4934,7 @@ func (s *Client) buildFrameFactory(
 						relayAttr(hop),
 						slog.String("ticket_id", tkt.TicketID),
 						slog.Any("err", err))
-					return outFrame{}, nil
+					return outFrame{opened: true}, nil
 				}
 				if receiptSeen {
 					// Second (or later) receipt for this stream: settlement already
@@ -4935,7 +4944,7 @@ func (s *Client) buildFrameFactory(
 						opAttr(op),
 						relayAttr(hop),
 						slog.String("ticket_id", tkt.TicketID))
-					return outFrame{}, nil
+					return outFrame{opened: true}, nil
 				}
 				receiptSeen = true
 				check := s.runReceiptChecks(
@@ -4953,7 +4962,7 @@ func (s *Client) buildFrameFactory(
 				// Payer-facing fee breakdown from the proxy payer's cached
 				// protocolFeeBps (background-refreshed; non-blocking).
 				feeBps, haveFee := s.feeRateNow()
-				return outFrame{usage: &usageReport{
+				return outFrame{opened: true, usage: &usageReport{
 					receipt:    &receipt,
 					ticket:     tkt,
 					op:         op,
@@ -4967,10 +4976,39 @@ func (s *Client) buildFrameFactory(
 				}}, nil
 
 			default:
-				return outFrame{frame: f}, nil // unsealed event (e.g. [DONE]) passes through
+				clean := clearFrame(f)
+				if clean.isEmpty() && !dropLogged {
+					dropLogged = true
+					s.log.Warn("dropped a stream frame the node did not seal",
+						opAttr(op), relayAttr(hop),
+						slog.String("ticket_id", tkt.TicketID))
+				}
+				return outFrame{frame: clean}, nil
 			}
 		}, nil
 	}
+}
+
+// keepaliveComment stands in for the text of every comment in a sealed stream.
+const keepaliveComment = "zs-keepalive"
+
+// clearFrame is what may pass of a frame the node did not seal: the [DONE]
+// sentinel and a comment, which is all a node sends in the clear (SPEC § 5.3)
+// and neither of which a caller reads content from. A relay can write any other
+// frame, and an OpenAI client would take it as the model's words or a tool call.
+//
+// A comment passes to keep the caller's connection alive, and not its text,
+// which could hold a frame: the pump ends a line only at LF, while an SSE client
+// ends one at a lone CR too.
+func clearFrame(f Frame) Frame {
+	var clean Frame
+	if f.Comment != "" {
+		clean.Comment = keepaliveComment
+	}
+	if f.Event == "" && string(f.Data) == "[DONE]" {
+		clean.Data = f.Data
+	}
+	return clean
 }
 
 // streamAPIFor maps a proxy route to the event vocabulary its frames use, for

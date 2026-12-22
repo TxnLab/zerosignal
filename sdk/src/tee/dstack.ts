@@ -405,7 +405,7 @@ export class DstackVerifier {
         // ephemeral rotation bound the bundle's age.
         const models = bundle.app_models as readonly ModelEntry[] | null | undefined
         try {
-            verifyAux(halves, op.nodeId, models, bundle.posture, bundle.nonce, null)
+            verifyAux(halves, op.nodeId, models, bundle.posture, bundle.upstream_attestation, bundle.nonce, null)
         } catch (err) {
             const tag = auxFailureTag(err)
             this.log.warn('attestation: aux binding refused', {
@@ -418,7 +418,7 @@ export class DstackVerifier {
             return fail(tag)
         }
 
-        // SPEC step 7: the posture verifyAux just bound.
+        // SPEC step 7: the posture and upstream block verifyAux just bound.
         const postureTag = checkPosture(bundle.posture, upstreamAttested(bundle.upstream_attestation))
         if (postureTag !== '') {
             this.log.warn('attestation: posture refused', { ...opAttrs, tag: postureTag })
@@ -448,7 +448,9 @@ export function checkPosture(posture: unknown, attested: boolean): string {
     const url = typeof p['upstream_base_url'] === 'string' ? p['upstream_base_url'] : ''
     switch (terminates) {
         case PLAINTEXT_IN_ENCLAVE:
-            if (url !== '' || p['upstream_attested'] === true) return FailureTag.AdvertisementMismatch
+            if (url !== '' || p['upstream_attested'] === true || (p['image_upstream_base_url'] ?? '') !== '') {
+                return FailureTag.AdvertisementMismatch
+            }
             return ''
         case PLAINTEXT_NAMED_UPSTREAM:
             if (url === '') return FailureTag.AdvertisementMismatch

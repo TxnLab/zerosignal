@@ -69,6 +69,7 @@ export const errorShapes: ReadonlyMap<string, ErrorShape> = new Map([
     ['build_request', shape(502, 'proxy_error')],
     ['upstream_unreachable', shape(502, 'proxy_error')],
     ['read_upstream', shape(502, 'proxy_error')],
+    ['unverified_response', shape(502, 'proxy_error')],
     ['response_handler', shape(502, 'proxy_error')],
     ['stream_setup', shape(502, 'proxy_error')],
     ['operator_unsealed_response', shape(502, 'proxy_error')],

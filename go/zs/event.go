@@ -130,8 +130,8 @@ type ResponseStarted struct {
 // Frame is one Server-Sent Event of the node's response, as an
 // OpenAI-compatible endpoint would have written it, so an adapter can re-emit
 // the original bytes (Frame.SSE). Sealed frames were decrypted from the node's
-// sealed stream; the rest (the `[DONE]` sentinel, keepalive comments) pass
-// through as the node sent them. A non-streaming response is one sealed Frame
+// sealed stream; the rest are only the `[DONE]` sentinel and keepalive comments,
+// which a relay can write too. A non-streaming response is one sealed Frame
 // holding the whole body. The content events decoded from a sealed Frame
 // follow it, unless the Request set FramesOnly.
 type Frame struct {

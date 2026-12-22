@@ -158,10 +158,11 @@ export interface Config {
     /** These models route only to attested nodes. */
     requireTeeModels?: string[]
     /**
-     * These models route only to attested nodes that answer in their own
-     * enclave, with no upstream on the inference route (isTeeEnclaveOnly). A
-     * model in both lists routes on this, the stricter level. An egress tool a
-     * request lists still sends what it sends (SPEC § 3e).
+     * These models route only to attested nodes on whose inference route only
+     * attested enclaves read the prompt: the node's own, or model enclaves it
+     * seals to (isTeeEnclaveOnly). A model in both lists routes on this, the
+     * stricter level. An egress tool a request lists still sends what it sends
+     * (SPEC § 3e).
      */
     requireEnclaveModels?: string[]
     /**

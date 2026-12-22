@@ -152,8 +152,11 @@ describe('the real library on the real capture', () => {
 })
 
 // A production node's evidence bundle as served, unmodified: dstack-0.6.5 on
-// Phala's current KMS, with the collateral the node carried. Nothing is
-// patched, so it verifies only as the node it is.
+// Phala's current KMS, with the collateral the node carried. A protocol 9.14
+// node minted it, so its quote holds the zs-aux-v2 digest and the verifier
+// refuses it there, after the chain, the event log, the OS image, the boot
+// chain, the KMS and the compose release have all passed. Only a bundle from a
+// 9.15 node can show a pass, since nobody else can sign report_data.
 describe('the real library on a production bundle', () => {
     const served = JSON.parse(readFileSync(testdata('attest/dstack065_bundle.json'), 'utf8')) as TEEEvidenceBundle & {
         collateral: TEECollateral
@@ -163,31 +166,21 @@ describe('the real library on a production bundle', () => {
     // Inside the bundle's freshness window and its collateral's validity.
     const SERVED_AT = Date.parse(served.generated_at) + 5 * 60_000
 
-    it('passes defaultVerifier on fetched collateral, as a release match', async () => {
+    it('passes every step before the aux binding on fetched collateral', async () => {
         fetcher.getCollateral = async (_url, q) => fetched(q, served.collateral)
         const v = await defaultVerifier({ now: at(SERVED_AT) }).verify(ADVERTISED, served, servedNode)
-        expect(v.pass, v.failureTag).toBe(true)
+        expect(v.failureTag).toBe('aux_binding_mismatch')
         expect(v.detail?.tcbStatus).toBe('UpToDate')
-        expect(v.detail?.measurementChecks).toEqual({ osImage: true, composeRelease: true, composeHash: false })
     })
 
-    it('passes defaultVerifier on its carried collateral when the PCCS is unreachable', async () => {
+    it('passes them on its carried collateral when the PCCS is unreachable', async () => {
         // Intel's root CA CRL is reissued about yearly, so a carried set's is
         // usually months old. The carried gate once held it to the 14-day
         // floor, and so refused every honest carried set.
         fetcher.getCollateral = async () => Promise.reject(new TypeError('fetch failed'))
         const v = await defaultVerifier({ now: at(SERVED_AT) }).verify(ADVERTISED, served, servedNode)
-        expect(v.pass, v.failureTag).toBe(true)
+        expect(v.failureTag).toBe('aux_binding_mismatch')
         expect(v.detail?.tcbStatus).toBe('UpToDate')
-    })
-
-    it('binds the served quote to its own node and no other', async () => {
-        fetcher.getCollateral = async (_url, q) => fetched(q, served.collateral)
-        const sibling = await defaultVerifier({ now: at(SERVED_AT) }).verify(ADVERTISED, served, {
-            ...servedNode,
-            nodeId: servedNode.nodeId + 1n,
-        })
-        expect(sibling.failureTag).toBe('aux_binding_mismatch')
     })
 
     it('verifies the served quote against its carried collateral directly', async () => {

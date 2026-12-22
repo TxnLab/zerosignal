@@ -314,6 +314,7 @@ export class Client {
             settles,
             life,
             source: built?.source,
+            deployment,
             stopRegistry: built === undefined ? undefined : () => built.registry.stop(),
             freeCredits,
         })
@@ -494,6 +495,7 @@ function sealedDeps(p: Parts, feeRate: () => number | null, slot: SettleSlot): S
         remedies: cfg.remedies,
         network: cfg.network.network,
         rail: cfg.network.rail,
+        deployment: p.deployment,
         fetch: cfg.inferenceFetch,
         relayReputation: st.relayReputation,
         logger,

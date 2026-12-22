@@ -15,6 +15,7 @@ import type { Ticket } from '@txnlab/zs-proto/ticket'
 import { TRANSPORT_FAILURE_STATUS } from '@txnlab/zs-proto/transient'
 import {
     ENCRYPTED_CONTENT_TYPE,
+    ERROR_SIG_HEADER,
     NODE_SUBMITS_OPEN_MIN_VERSION,
     PROTO_VERSION,
     RAIL_NEUTRAL_NAMES_MIN_VERSION,
@@ -43,6 +44,7 @@ import type { ZsError } from '../src/errors.js'
 import { APPROVAL_ASSERT, ApprovalError, approvalErrorMessages } from '../src/escrow/revert.js'
 import { ESCROW_METHOD_SIGNATURES } from '../src/escrow/generated/abi.js'
 import { MbrDepositUnaffordableError } from '../src/mbr.js'
+import type { SentRequest } from '../src/node-error.js'
 import type { Operator } from '../src/operator.js'
 import type { OpenHandle, Reserved, WalletOpener } from '../src/parts.js'
 import type { Fetch } from '../src/ports.js'
@@ -67,6 +69,7 @@ import {
 } from '../src/sealed.js'
 import { RentDepositBelowTargetError, RentDepositUnaffordableError } from '../src/solana/rent.js'
 import { BelowTargetError, NoSettleAckRouteError, OpenTopUpError } from '../src/wallet.js'
+import { DETAILS_PUB, DETAILS_SEED, signedError } from './details-fixtures.js'
 import { testOperator } from './fixtures.js'
 
 const POOL_ASSERTS = [
@@ -271,6 +274,21 @@ class Recorder {
     }
 }
 
+const DEPLOYMENT = new Uint8Array(32).fill(9)
+
+// The request a signing node, (9, 1), was sent.
+const SENT: SentRequest = {
+    node: { op: 9, node: 1 },
+    signingKey: DETAILS_PUB,
+    protoVersion: PROTO_VERSION,
+    deployment: DEPLOYMENT,
+    method: 'POST',
+    path: '/v1/chat/completions',
+    rawQuery: '',
+    contentType: ENCRYPTED_CONTENT_TYPE,
+    body: new Uint8Array([1, 2]),
+}
+
 describe('relayEvidence and attributeRelayHop', () => {
     it('reads the hop marker, the relay’s version and our own abort', () => {
         const hop = hopOf()
@@ -298,39 +316,33 @@ describe('relayEvidence and attributeRelayHop', () => {
     it('strikes, credits or abstains by the verdict, and records nothing for a direct route', () => {
         const hop = hopOf()
         const relay = { op: 5, node: 0 }
-        const json = (o: unknown) => new TextEncoder().encode(JSON.stringify(o))
 
         let r = reputation()
-        attributeRelayHop(r.store, hop, undefined, 200, new Headers(), json({ ok: true }))
+        attributeRelayHop(r.store, hop, undefined, 200, new Headers(), '')
         expect(r.outcome.mock.calls).toEqual([[relay, true]])
 
         r = reputation()
-        attributeRelayHop(r.store, hop, undefined, 503, new Headers(), json({ error: { code: 'relay_busy' } }))
+        attributeRelayHop(r.store, hop, undefined, 503, new Headers(), 'relay_busy')
         expect(r.outcome.mock.calls).toEqual([[relay, false]])
 
         // The relay's claim about its target goes through the differential.
         r = reputation()
-        attributeRelayHop(r.store, hop, undefined, 502, new Headers(), json({ error: { code: 'relay_upstream_unreachable' } }))
+        attributeRelayHop(r.store, hop, undefined, 502, new Headers(), 'relay_upstream_unreachable')
         expect(r.upstream.mock.calls).toEqual([[relay, { op: 9, node: 1 }]])
-
-        // A success body is never parsed for a code.
-        r = reputation()
-        attributeRelayHop(r.store, hop, undefined, 200, new Headers(), json({ error: { code: 'relay_busy' } }))
-        expect(r.outcome.mock.calls).toEqual([[relay, true]])
 
         // An unmarked gateway timeout feeds only the timeout streak.
         r = reputation()
-        attributeRelayHop(r.store, hop, undefined, 504, new Headers(), new Uint8Array())
+        attributeRelayHop(r.store, hop, undefined, 504, new Headers(), '')
         expect(r.outcome).not.toHaveBeenCalled()
         expect(r.timeout).toHaveBeenCalledTimes(1)
 
         // The bottom of the error range: a relay's own 400 strikes it.
         r = reputation()
-        attributeRelayHop(r.store, hop, undefined, 400, new Headers(), json({ error: { code: 'relay_bad_target' } }))
+        attributeRelayHop(r.store, hop, undefined, 400, new Headers(), 'relay_bad_target')
         expect(r.outcome.mock.calls).toEqual([[relay, false]])
 
         r = reputation()
-        attributeRelayHop(r.store, hop, undefined, TRANSPORT_FAILURE_STATUS, null, null)
+        attributeRelayHop(r.store, hop, undefined, TRANSPORT_FAILURE_STATUS, null, '')
         expect(r.outcome.mock.calls).toEqual([[relay, false]])
 
         const ac = new AbortController()
@@ -341,36 +353,41 @@ describe('relayEvidence and attributeRelayHop', () => {
             [502, new Headers({ [RELAY_HOP_HEADER]: '1' })],
         ] as const) {
             r = reputation()
-            attributeRelayHop(r.store, hop, ac.signal, status, headers, status === TRANSPORT_FAILURE_STATUS ? null : new Uint8Array())
+            attributeRelayHop(r.store, hop, ac.signal, status, headers, '')
             expect(r.recorded(), String(status)).toEqual([])
         }
 
         r = reputation()
-        attributeRelayHop(r.store, null, undefined, TRANSPORT_FAILURE_STATUS, null, null)
-        attributeRelayHop(undefined, hop, undefined, TRANSPORT_FAILURE_STATUS, null, null)
+        attributeRelayHop(r.store, null, undefined, TRANSPORT_FAILURE_STATUS, null, '')
+        attributeRelayHop(undefined, hop, undefined, TRANSPORT_FAILURE_STATUS, null, '')
         expect(r.outcome).not.toHaveBeenCalled()
     })
 
     it('reads a marked code-less error as the target’s, an unmarked one as the relay’s', () => {
         const relay = { op: 5, node: 0 }
         let r = reputation()
-        attributeRelayHop(r.store, hopOf(), undefined, 502, new Headers({ [RELAY_HOP_HEADER]: '1' }), new Uint8Array())
+        attributeRelayHop(r.store, hopOf(), undefined, 502, new Headers({ [RELAY_HOP_HEADER]: '1' }), '')
         expect(r.forwarded.mock.calls).toEqual([[relay, { op: 9, node: 1 }]])
 
         r = reputation()
-        attributeRelayHop(r.store, hopOf(), undefined, 502, new Headers(), new Uint8Array())
+        attributeRelayHop(r.store, hopOf(), undefined, 502, new Headers(), '')
         expect(r.recorded()).toEqual(['outcome'])
         expect(r.outcome.mock.calls).toEqual([[relay, false]])
 
         // A relay too old to mark proves nothing either way.
         r = reputation()
-        attributeRelayHop(r.store, hopOf({ relayProtoVersion: '9.0' }), undefined, 502, new Headers(), new Uint8Array())
+        attributeRelayHop(r.store, hopOf({ relayProtoVersion: '9.0' }), undefined, 502, new Headers(), '')
         expect(r.recorded()).toEqual([])
     })
 })
 
 describe('forwardBuffered', () => {
-    const out: Outbound = { url: 'https://n.example.com/v1/chat/completions', body: new Uint8Array([1, 2]), headers: { A: 'b' } }
+    const out: Outbound = {
+        url: 'https://n.example.com/v1/chat/completions',
+        body: new Uint8Array([1, 2]),
+        headers: { A: 'b' },
+        sent: SENT,
+    }
     const logger = { debug() {}, info() {}, warn() {}, error() {} }
     const ok: BufferedResponder = async () => {}
 
@@ -448,6 +465,128 @@ describe('forwardBuffered', () => {
         expect(r.forwarded.mock.calls).toEqual([[{ op: 5, node: 0 }, { op: 9, node: 1 }]])
     })
 
+    // After the open the turn is paid, so an error a relay may have written ends
+    // it as unverified_response, never as the node's refusal, and never resends
+    // it. Only what the node signed reaches the responder: not the relay's own
+    // errors, nor a page or a shape the SDK can't read. Go's
+    // TestForward_ARelayedErrorNeedsTheNodesSignature holds the same rows.
+    describe('a relayed error', () => {
+        const coded = (status: number, code: string) => () =>
+            new Response(JSON.stringify({ error: { message: 'm', type: 'x', code } }), {
+                status,
+                headers: { [RELAY_HOP_HEADER]: '1' },
+            })
+        const refused = coded(400, 'ticket_required')
+        const relayedInit: RequestInit = {
+            method: 'POST',
+            headers: {
+                [RELAY_PATH_HEADER]: '/v1/chat/completions',
+                [RELAY_METHOD_HEADER]: 'POST',
+                'Content-Type': ENCRYPTED_CONTENT_TYPE,
+            },
+            body: SENT.body as BodyInit,
+        }
+        const signed = (answer: () => Response, node = SENT.node) => () =>
+            signedError(answer(), 'https://r.example/v1/zs/relay', relayedInit, node, DETAILS_SEED, DEPLOYMENT)
+        const sealed = () => new Response('sealed', { status: 502, headers: { [RESPONSE_KEY_HEADER]: 'k', [RELAY_HOP_HEADER]: '1' } })
+        const page = () => new Response('<html>502</html>', { status: 502, headers: { [RELAY_HOP_HEADER]: '1', 'Retry-After': '86400' } })
+        const withChoices = () =>
+            new Response('{"choices":[],"error":{"message":"m (mbr_pool)","code":"payment_verification_failed"}}', {
+                status: 402,
+                headers: { [RELAY_HOP_HEADER]: '1' },
+            })
+        const full = () => {
+            const r = coded(429, 'no_capacity')()
+            r.headers.set('Retry-After', '1')
+            return r
+        }
+        const twice = (name: string, answer: () => Promise<Response>) => async () => {
+            const r = await answer()
+            r.headers.append(name, '86400')
+            return r
+        }
+
+        type Row = [string, () => Response | Promise<Response>, passes: boolean, recorded: [string, unknown][], Partial<SentRequest>?]
+        const relay = { op: 5, node: 0 }
+        const credit: [string, unknown][] = [['outcome', [relay, true]]]
+        const strike: [string, unknown][] = [['outcome', [relay, false]]]
+        const claim: [string, unknown][] = [['upstream', [relay, { op: 9, node: 1 }]]]
+        const fault: [string, unknown][] = [['forwarded', [relay, { op: 9, node: 1 }]]]
+        it.each<Row>([
+            ['signed', signed(refused), true, credit],
+            ['forged', refused, false, claim],
+            ['forged, transient-shaped', coded(503, 'draining'), false, fault],
+            ['signed by a sibling', signed(refused, { op: 9, node: 0 }), false, claim],
+            ['signed relay code', signed(coded(503, 'relay_busy')), true, credit],
+            ["the relay's own", coded(503, 'relay_busy'), false, strike],
+            ["the relay's claim", coded(502, 'relay_upstream_unreachable'), false, claim],
+            ["a gateway's page", page, false, fault],
+            ['a forged code in a shape with choices', withChoices, false, claim],
+            ['signed, for a request sent twice', signed(coded(402, 'ticket_used')), false, claim],
+            ['signed, with a second Retry-After', twice('Retry-After', signed(full)), false, fault],
+            ['signed, with a second signature', twice(ERROR_SIG_HEADER, signed(refused)), false, claim],
+            ['sealed, once the responder opened it', sealed, true, credit],
+            ['a node too old to sign', refused, true, credit, { protoVersion: '9.14' }],
+            ['a payer with no deployment id', refused, true, credit, { deployment: undefined }],
+        ])('%s', async (_name, answer, passes, recorded, over) => {
+            const r = reputation()
+            const em = new Recorder()
+            const responder = vi.fn(ok)
+            const warned: unknown[] = []
+            await forwardBuffered(
+                {
+                    fetch: async () => answer(),
+                    relayReputation: r.store,
+                    logger: { ...logger, warn: (m: string, a?: unknown) => void warned.push([m, a]) },
+                },
+                em,
+                { ...out, sent: { ...SENT, ...over } },
+                { endpoint: ENDPOINT, hop: hopOf() },
+                responder,
+            )
+            expect(responder).toHaveBeenCalledTimes(passes ? 1 : 0)
+            const [key, ...more] = r.recorded() as ('outcome' | 'upstream' | 'forwarded')[]
+            expect(more).toEqual([])
+            expect(r[key!].mock.calls.map((c) => [key, c])).toEqual(recorded)
+            if (passes) {
+                expect(em.failed).toBeUndefined()
+                return
+            }
+            expect(em.failed).toMatchObject({ code: 'unverified_response', kind: 'interrupted' })
+            expect([em.failed!.retryAfter, em.failed!.cause]).toEqual([undefined, undefined])
+            expect(em.failed!.message).not.toMatch(/ticket_required|ticket_used|draining|relay_busy|html|mbr_pool/)
+            expect(warned).toEqual([
+                [
+                    "a relay brought an answer that may not be the node's",
+                    expect.objectContaining({ endpoint: ENDPOINT, operator_id: 9, node_id: 1, relay_operator_id: 5 }),
+                ],
+            ])
+        })
+
+        it('is taken as it stands from the node itself', async () => {
+            for (const answer of [refused, page]) {
+                const em = new Recorder()
+                const responder = vi.fn(ok)
+                await forwardBuffered({ fetch: async () => answer(), logger }, em, out, { endpoint: ENDPOINT, hop: null }, responder)
+                expect(responder).toHaveBeenCalledOnce()
+            }
+        })
+
+        it('logs the code it claimed, cut to size, and none of its text', async () => {
+            const warned: unknown[] = []
+            const answer = new Response(JSON.stringify({ error: { message: 'SECRET', code: 'x'.repeat(500) } }), { status: 400 })
+            await forwardBuffered(
+                { fetch: async () => answer, logger: { ...logger, warn: (_m: string, a?: unknown) => void warned.push(a) } },
+                new Recorder(),
+                out,
+                { endpoint: ENDPOINT, hop: hopOf() },
+                ok,
+            )
+            expect(warned).toEqual([expect.objectContaining({ claimed_code: 'x'.repeat(64) })])
+            expect(JSON.stringify(warned)).not.toContain('SECRET')
+        })
+    })
+
     it('fails build_request for a URL that won’t parse, sending nothing and charging no relay', async () => {
         const r = reputation()
         const fetch = vi.fn(async () => new Response('{}'))
@@ -458,22 +597,31 @@ describe('forwardBuffered', () => {
         expect(r.outcome).not.toHaveBeenCalled()
     })
 
-    it('attributes the relay from the response before the responder runs', async () => {
+    // The responder is what opens the answer, so a relay is credited for one
+    // only once it has.
+    it('credits the relay after the responder, and not when it threw', async () => {
         const r = reputation()
         const order: string[] = []
         r.outcome.mockImplementation(() => {
-            order.push('attributed')
+            order.push('credited')
         })
-        await forwardBuffered(
-            { fetch: async () => new Response('{}'), relayReputation: r.store, logger },
-            new Recorder(),
-            out,
-            { endpoint: ENDPOINT, hop: hopOf() },
-            async () => {
-                order.push('responded')
-            },
-        )
-        expect(order).toEqual(['attributed', 'responded'])
+        const run = (respond: BufferedResponder) =>
+            forwardBuffered(
+                { fetch: async () => new Response('{}'), relayReputation: r.store, logger },
+                new Recorder(),
+                out,
+                { endpoint: ENDPOINT, hop: hopOf() },
+                respond,
+            )
+        await run(async () => {
+            order.push('responded')
+        })
+        expect(order).toEqual(['responded', 'credited'])
+        await run(async () => {
+            throw new Error('commit_k mismatch')
+        })
+        expect(order).toEqual(['responded', 'credited'])
+        expect(r.recorded()).toEqual(['outcome'])
     })
 
     it('reads the body under the idle bound and the size cap', async () => {
@@ -659,6 +807,7 @@ describe('runSealed', () => {
             spendGuard,
             remedies,
             network: 'testnet',
+            deployment: DEPLOYMENT,
             fetch: async (url, init) => {
                 sent.push({ url: String(url), init: init! })
                 return o.reply ? o.reply() : new Response('{"done":true}')
@@ -721,6 +870,34 @@ describe('runSealed', () => {
         // The fake answers 200, which the poster refuses; only the route is in question.
         await s.handle.deliverAck!({ ticket_id: 'TKT1', settle_group: 'G' }).catch(() => {})
         expect(s.sent.map((r) => r.url)).toEqual([wantUrl])
+    })
+
+    // A whole turn through a relay checks the node's signature over the request
+    // that turn sent, under the Client's own deployment id.
+    it.each([
+        [1, undefined],
+        [2, 'unverified_response'],
+    ])('checks a relayed error signed by node %i against the request it sent', async (node, want) => {
+        const s = await setup({ protoVersion: PROTO_VERSION, hop: hopOf() })
+        s.run.op.ticketSigningKey = DETAILS_PUB
+        s.deps.fetch = async (url, init) =>
+            signedError(new Response('{"error":{"message":"m","code":"ticket_required"}}', { status: 400 }), String(url), init, { op: 9, node }, DETAILS_SEED, DEPLOYMENT)
+        await runSealed(s.deps, s.em, s.run)
+        expect(s.em.failed?.code).toBe(want)
+        expect(s.responses).toHaveLength(want === undefined ? 1 : 0)
+    })
+
+    it.each([ENDPOINT, '/v1/responses'] as const)('hands a streamed forward the request to check errors against: %s', async (endpoint) => {
+        const s = await setup({ protoVersion: PROTO_VERSION, hop: hopOf(), stream: true })
+        await runSealed(s.deps, s.em, { ...s.run, endpoint })
+        const [out] = s.streamed[0]!
+        expect(out.sent).toEqual({
+            ...SENT,
+            signingKey: s.run.op.ticketSigningKey,
+            path: endpoint,
+            contentType: out.headers['Content-Type'],
+            body: out.body,
+        })
     })
 
     // A free Solana turn opens nothing: the wallet is never asked, the

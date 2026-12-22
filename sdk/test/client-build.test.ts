@@ -159,8 +159,9 @@ describe('Client.create building the wallet', () => {
         await expect(Client.create(base)).rejects.toThrow('genesis down')
     })
 
-    // The reserve client it builds names the genesis-derived deployment.
-    it('hands the deployment to the reserve client it builds', async () => {
+    // The reserve client it builds names the genesis-derived deployment, and
+    // its turns check a relayed error under the same one.
+    it('hands the deployment to the reserve client it builds, and to its turns', async () => {
         const c = await Client.create(base)
         const op = testOperator({
             ephemeralRecipient: 'age1live',
@@ -171,9 +172,15 @@ describe('Client.create building the wallet', () => {
                 .get(c)!
                 .reserveClient.reserve(op, { model: 'm', input_count: 1, max_output_count: 1 } as never, null),
         ).rejects.toThrow('captured')
-        const want = encodeDeploymentId(algorandDeploymentId(GENESIS, resolveNetwork(testnet()).escrowAppId))
-        expect(h.reserveCalls[0]!.request.deployment).toBe(want)
+        const want = algorandDeploymentId(GENESIS, resolveNetwork(testnet()).escrowAppId)
+        expect(h.reserveCalls[0]!.request.deployment).toBe(encodeDeploymentId(want))
+        expect(partsOf.get(c)!.deployment).toEqual(want)
         c.close()
+
+        // A host's own reserve client changes nothing for the turns.
+        const own = await Client.create({ ...base, reserveClient: standInReserveClient })
+        expect(partsOf.get(own)!.deployment).toEqual(want)
+        own.close()
     })
 
     // A payer that can't read its deployment can neither reserve nor route,

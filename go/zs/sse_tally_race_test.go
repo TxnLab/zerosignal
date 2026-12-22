@@ -81,6 +81,7 @@ func TestForwardRawStream_TallyNoRaceOnMidStreamDisconnect(t *testing.T) {
 			upstream.URL, "",
 			[]byte("{}"), "application/json", nil,
 			nil, // direct route: no relay hop
+			sentRequest{},
 			passFrames,
 			func(emitter, *http.Response, []byte) error { return nil },
 			&genComplete, nil,

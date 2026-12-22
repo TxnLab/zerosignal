@@ -650,8 +650,8 @@ func TestHandleOperators_CarriesTheUpstreamAppraisal(t *testing.T) {
 	}
 }
 
-// enclave_only is the routing answer, so it is always present; the in_enclave
-// input beside it is shown only when set.
+// enclave_only is the routing answer, so it is always present; the two inputs
+// beside it are shown only when set.
 func TestHandleOperators_CarriesTheEnclaveLevel(t *testing.T) {
 	op := func(id uint64, inEnclave, appraised bool) zs.Operator {
 		return zs.Operator{
@@ -664,7 +664,9 @@ func TestHandleOperators_CarriesTheEnclaveLevel(t *testing.T) {
 	// In-enclave, but not attested: routing refuses it, so the listing must too.
 	unattested := op(4, true, false)
 	unattested.TEE.ComposeReleaseChecked = false
-	reg, err := zs.NewStaticRegistryProvider([]zs.Operator{op(1, true, false), op(2, false, true), op(3, false, false), unattested})
+	sealed := op(5, false, true)
+	sealed.TEE.SealedToModelEnclaves = true
+	reg, err := zs.NewStaticRegistryProvider([]zs.Operator{op(1, true, false), op(2, false, true), op(3, false, false), unattested, sealed})
 	if err != nil {
 		t.Fatalf("registry: %v", err)
 	}
@@ -681,8 +683,11 @@ func TestHandleOperators_CarriesTheEnclaveLevel(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	want := map[uint64][2]string{1: {"true", "true"}, 2: {"false", ""}, 3: {"false", ""}, 4: {"false", "true"}}
+	want := map[uint64][3]string{1: {"true", "true"}, 2: {"false"}, 3: {"false"}, 4: {"false", "true"}, 5: {"true", "", "true"}}
 	for _, o := range got.Operators {
+		if g := string(o.TEE["sealed_to_model_enclaves"]); g != want[o.OperatorID][2] {
+			t.Errorf("operator %d sealed_to_model_enclaves = %q, want %q", o.OperatorID, g, want[o.OperatorID][2])
+		}
 		w := want[o.OperatorID]
 		if g := string(o.TEE["enclave_only"]); g != w[0] {
 			t.Errorf("operator %d enclave_only = %q, want %q", o.OperatorID, g, w[0])

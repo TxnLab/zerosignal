@@ -16,6 +16,7 @@ import {
 } from '@txnlab/zs-proto/ticket'
 import {
     type EphemeralIdentity,
+    PROTO_VERSION,
     RELAY_HOP_HEADER,
     RELAY_PATH,
     RELAY_PATH_HEADER,
@@ -41,7 +42,9 @@ import {
     reserve,
     reserveRefusal,
 } from '../src/index.js'
+import type { ErrorSigner } from '../src/node-error.js'
 import type { RelayHop } from '../src/routing/index.js'
+import { DETAILS_PUB, DETAILS_SEED, signedError } from './details-fixtures.js'
 
 const NOW_MS = 1_700_000_000_500
 const NOW = 1_700_000_000
@@ -403,6 +406,13 @@ describe('reserve', () => {
             await expect(reserve(call(node, fetch))).rejects.toMatchObject({ name: 'ReserveHTTPError', status: 503, code: '' })
         })
 
+        // encoding/json refuses a leading byte order mark, so Go reads no code.
+        it('reads no code from a body led by a byte order mark', async () => {
+            const json = new TextEncoder().encode('{"error":{"code":"free_quota_exhausted","message":"x"}}')
+            const { node, fetch } = await fakeNode(() => new Response(new Uint8Array([0xef, 0xbb, 0xbf, ...json]), { status: 403 }))
+            await expect(reserve(call(node, fetch))).rejects.toMatchObject({ name: 'ReserveHTTPError', status: 403, code: '' })
+        })
+
         it('reads a refusal with no body as a ReserveHTTPError', async () => {
             const { node, fetch } = await fakeNode(() => new Response(null, { status: 204 }))
             await expect(reserve(call(node, fetch))).rejects.toMatchObject({ name: 'ReserveHTTPError', status: 204 })
@@ -491,6 +501,132 @@ describe('reserve', () => {
                 })) as unknown as typeof globalThis.fetch
             const err = await reserve(call(node, hang, { signal: ac.signal })).catch((e) => e)
             expect(err).toMatchObject({ name: 'ReserveHTTPError', status: 0, aborted: true })
+        })
+    })
+
+    // A relay that writes the node's refusals would otherwise end the turn,
+    // bench a free node, or stall the payer. Go's
+    // TestReserve_RelayedRefusalNeedsTheNodesSignature holds the same rows.
+    describe('a refusal a relay brings', () => {
+        const DEPLOYMENT = new Uint8Array(32).fill(9)
+        const signer: ErrorSigner = { signingKey: DETAILS_PUB, protoVersion: PROTO_VERSION, deployment: DEPLOYMENT }
+        type Reply = (url: string, init: RequestInit) => Response | Promise<Response>
+        const attempt = async (reply: Reply, over: Partial<ReserveCall> = {}, errorSigner: ErrorSigner | null = signer) => {
+            const node = await generateEphemeralIdentity()
+            const base = call(node, reply as typeof globalThis.fetch, { hop: HOP, ...over })
+            if (errorSigner) base.target = { ...base.target, errorSigner }
+            return reserve(base).then(
+                () => 'none',
+                (e: Error) => e,
+            )
+        }
+        const headers = { 'Retry-After': '7', [RELAY_HOP_HEADER]: '1' }
+        const signedBy = (node: number, answer: () => Response): Reply => (url, init) =>
+            signedError(answer(), url, init, { op: 3, node }, DETAILS_SEED, DEPLOYMENT)
+        const nameOf = (e: unknown) => (e instanceof ReserveHTTPError ? `http:${e.code}` : (e as Error).name)
+
+        const claim = 'http:relay_upstream_unreachable'
+        it.each<[string, number, string | null, signed: string, forged: string]>([
+            ['payer refusal', 403, 'free_quota_exhausted', 'PayerRefusalError', claim],
+            ['busy', 429, 'no_capacity', 'BusyError', 'http:'],
+            ['size', 400, 'context_length_exceeded', 'SizeError', claim],
+            ['stale seal', 400, 'bad_reserve_envelope', 'BadReserveEnvelopeError', claim],
+            ['draining', 503, 'draining', 'http:draining', 'http:'],
+            ['no code', 502, null, 'http:', 'http:'],
+            ['relay code', 503, 'relay_busy', 'http:relay_code_from_target', 'http:relay_busy'],
+            ['relay claim', 502, 'relay_upstream_unreachable', 'http:relay_code_from_target', claim],
+            ['replayed', 409, 'reserve_replayed', claim, claim],
+        ])('%s: read as the node’s only when it signed it', async (_name, status, code, signed, forged) => {
+            const answer = () => refuse(status, code, 'm', headers)
+            const got = await attempt(signedBy(9, answer))
+            expect(nameOf(got)).toBe(signed)
+            // A replayed reserve's refusal is signed, but answers the relay.
+            const waits = code === 'reserve_replayed' ? 0 : 7000
+            if (got instanceof ReserveHTTPError) expect(got).toMatchObject({ retryAfterMs: waits, relayHopMarked: true })
+            for (const reply of [answer, signedBy(8, answer)]) {
+                const err = await attempt(reply)
+                expect(nameOf(err)).toBe(forged)
+                // A relay's wait must not hold up the retry through another.
+                expect(err).toMatchObject({ retryAfterMs: 0, relayHopMarked: true, nodeMessage: '' })
+            }
+        })
+
+        it('is taken as it stands from a node too old to sign, asked directly, or with nothing to check it against', async () => {
+            const answer = () => refuse(403, 'free_quota_exhausted')
+            expect(nameOf(await attempt(answer, {}, { ...signer, protoVersion: '9.14' }))).toBe('PayerRefusalError')
+            for (const deployment of [undefined, new Uint8Array(32)]) {
+                expect(nameOf(await attempt(answer, {}, { ...signer, deployment }))).toBe('PayerRefusalError')
+            }
+            expect(nameOf(await attempt(answer, { hop: null }))).toBe('PayerRefusalError')
+            expect(nameOf(await attempt(answer, {}, null))).toBe('PayerRefusalError')
+        })
+
+        it('is good only for the request it answered, unaltered', async () => {
+            let kept: Response | undefined
+            const relay =
+                (alter: (r: Response) => Promise<Response> | Response): Reply =>
+                async (url, init) => {
+                    kept ??= await signedBy(9, () => refuse(403, 'free_quota_exhausted', 'm', headers))(url, init)
+                    return alter(kept.clone())
+                }
+            expect(nameOf(await attempt(relay((r) => r)))).toBe('PayerRefusalError')
+            expect(nameOf(await attempt(relay((r) => r)))).toBe(claim)
+            const changed: Record<string, (r: Response) => Promise<Response>> = {
+                status: async (r) => new Response(await r.text(), { status: 401, headers: r.headers }),
+                'Retry-After': async (r) => {
+                    const h = new Headers(r.headers)
+                    h.set('Retry-After', '86400')
+                    return new Response(await r.text(), { status: r.status, headers: h })
+                },
+                body: async (r) => new Response(`${await r.text()} `, { status: r.status, headers: r.headers }),
+            }
+            for (const [name, alter] of Object.entries(changed)) {
+                kept = undefined
+                expect(nameOf(await attempt(relay(alter))), name).toBe(claim)
+            }
+        })
+
+        // Only the node learned the recipient a 200 is sealed to.
+        it('reads a 200 not sealed to this reserve, or cut short, as the relay’s claim', async () => {
+            const cut = () =>
+                new Response(
+                    new ReadableStream({
+                        start(c) {
+                            c.enqueue(new TextEncoder().encode('age-'))
+                            c.error(new TypeError('connection reset'))
+                        },
+                    }),
+                )
+            // Neither a ticket nor an error, so no node signs it.
+            const odd = () => new Response(null, { status: 204, headers: { 'Retry-After': '7' } })
+            for (const answer of [() => new Response('{}'), cut, odd]) {
+                const err = await attempt(answer)
+                expect(nameOf(err)).toBe(claim)
+                // Unmarked, since only a relay's handler sets the marker.
+                expect(err).toMatchObject({ relayHopMarked: false, retryAfterMs: 0 })
+                if (answer !== odd) expect(await attempt(answer, { hop: null })).not.toBeInstanceOf(ReserveHTTPError)
+            }
+            expect(nameOf(await attempt(odd, { hop: null }))).toBe('http:')
+        })
+
+        // Only the node could have sealed it, so the relay isn't charged.
+        it('blames the node for a sealed ticket that fails its checks', async () => {
+            const { node, fetch } = await fakeNode((r) => ok(r, {}, { model: 'other' }))
+            await expect(reserve(call(node, fetch, { hop: HOP }))).rejects.toThrow(ReserveResponseError)
+        })
+
+        it('leaves a body our own abort cut off unclassified', async () => {
+            const ac = new AbortController()
+            const answer = () =>
+                new Response(
+                    new ReadableStream({
+                        start(c) {
+                            ac.abort()
+                            c.error(new TypeError('aborted'))
+                        },
+                    }),
+                )
+            expect(await attempt(answer, { signal: ac.signal })).not.toBeInstanceOf(ReserveHTTPError)
         })
     })
 

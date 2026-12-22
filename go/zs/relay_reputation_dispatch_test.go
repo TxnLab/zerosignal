@@ -225,7 +225,7 @@ func TestAttributeRelayHop(t *testing.T) {
 			}
 			hopFor := *hop
 			hopFor.RelayProtoVersion = tc.relayVer
-			s.attributeRelayHop(context.Background(), &hopFor, tc.status, h, []byte(tc.body))
+			s.attributeRelayHop(context.Background(), &hopFor, tc.status, h, openAIErrorCode([]byte(tc.body)))
 			got, ok := rep.last(hop.RelayRef())
 			if ok != tc.wantRecord {
 				t.Fatalf("recorded=%v, want %v", ok, tc.wantRecord)
@@ -249,8 +249,7 @@ func TestAttributeRelayHop_MarkedCodelessTakesDifferential(t *testing.T) {
 	rep := newFakeRelayRep()
 	s := relayRepServer(t, true, nil, rep)
 
-	s.attributeRelayHop(context.Background(), hop, http.StatusGatewayTimeout, markedHeader(),
-		[]byte(`<html><body>504 Gateway Time-out</body></html>`))
+	s.attributeRelayHop(context.Background(), hop, http.StatusGatewayTimeout, markedHeader(), "")
 
 	if _, recorded := rep.last(hop.RelayRef()); recorded {
 		t.Error("marked code-less 504 went through RecordRelayOutcome; want a differential path")
@@ -280,8 +279,7 @@ func TestAttributeRelayHop_UpstreamUnreachableDifferential(t *testing.T) {
 	rep := newFakeRelayRep()
 	s := relayRepServer(t, true, nil, rep)
 
-	s.attributeRelayHop(context.Background(), hop, http.StatusBadGateway, http.Header{},
-		[]byte(`{"error":{"code":"`+protorelay.CodeUpstreamUnreachable+`"}}`))
+	s.attributeRelayHop(context.Background(), hop, http.StatusBadGateway, http.Header{}, protorelay.CodeUpstreamUnreachable)
 
 	if _, recorded := rep.last(hop.RelayRef()); recorded {
 		t.Error("upstream_unreachable went through RecordRelayOutcome; want the differential path")
@@ -298,14 +296,14 @@ func TestAttributeRelayHop_NilHopNoop(t *testing.T) {
 	rep := newFakeRelayRep()
 	s := relayRepServer(t, true, nil, rep)
 	// Direct route (nil hop): never touches the reputation store.
-	s.attributeRelayHop(context.Background(), nil, http.StatusServiceUnavailable, http.Header{}, []byte(`{"error":{"code":"relay_busy"}}`))
+	s.attributeRelayHop(context.Background(), nil, http.StatusServiceUnavailable, http.Header{}, "relay_busy")
 	// Same for a transport failure with no response at all, cancelled or not —
 	// direct mode has no relay to charge and the target's own backoff owns it.
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
-	s.attributeRelayHop(cancelled, nil, transient.TransportFailureStatus, nil, nil)
-	s.attributeRelayHop(context.Background(), nil, transient.TransportFailureStatus, nil, nil)
-	s.attributeRelayHop(context.Background(), nil, http.StatusGatewayTimeout, http.Header{}, nil)
+	s.attributeRelayHop(cancelled, nil, transient.TransportFailureStatus, nil, "")
+	s.attributeRelayHop(context.Background(), nil, transient.TransportFailureStatus, nil, "")
+	s.attributeRelayHop(context.Background(), nil, http.StatusGatewayTimeout, http.Header{}, "")
 	s.recordRelayOutcome(nil, false)
 	if len(rep.outcomes) != 0 {
 		t.Errorf("nil hop recorded outcomes: %v", rep.outcomes)
@@ -382,7 +380,7 @@ func TestAttributeRelayHop_ForwardTimeoutStreak(t *testing.T) {
 			if h == nil {
 				h = http.Header{}
 			}
-			s.attributeRelayHop(ctx, hop, tc.status, h, []byte(tc.body))
+			s.attributeRelayHop(ctx, hop, tc.status, h, openAIErrorCode([]byte(tc.body)))
 
 			// `!= 0`, not `== 1`: on a want=false row the exact-1 form is green at
 			// zero AND at two-or-more, so it could not see the double-record this
@@ -429,7 +427,7 @@ func TestAttributeRelayHop_TransportFailureChargesRelay(t *testing.T) {
 	s := relayRepServer(t, true, nil, rep)
 	hop := &RelayHop{RelayID: 5, TargetID: 9, BaseURL: "http://relay.example"}
 
-	s.attributeRelayHop(context.Background(), hop, transient.TransportFailureStatus, nil, nil)
+	s.attributeRelayHop(context.Background(), hop, transient.TransportFailureStatus, nil, "")
 
 	got, ok := rep.last(hop.RelayRef())
 	if !ok {
@@ -457,7 +455,7 @@ func TestAttributeRelayHop_CallerAbortChargesNoRelay(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	s.attributeRelayHop(ctx, hop, transient.TransportFailureStatus, nil, nil)
+	s.attributeRelayHop(ctx, hop, transient.TransportFailureStatus, nil, "")
 
 	if len(rep.outcomes) != 0 {
 		t.Errorf("recorded %v for a caller-cancelled forward; we tore the socket down, "+
@@ -484,7 +482,7 @@ func TestAttributeRelayHop_CallerDeadlineChargesNoRelay(t *testing.T) {
 	defer cancel()
 	<-ctx.Done() // expired, not cancelled: ctx.Err() is context.DeadlineExceeded
 
-	s.attributeRelayHop(ctx, hop, transient.TransportFailureStatus, nil, nil)
+	s.attributeRelayHop(ctx, hop, transient.TransportFailureStatus, nil, "")
 
 	if len(rep.outcomes) != 0 {
 		t.Errorf("recorded %v for a forward our own deadline ended", rep.outcomes)
@@ -519,7 +517,7 @@ func TestAttributeRelayHop_CallerAbortSuppressesMarkerCharge(t *testing.T) {
 	cancel()
 	// Unmarked code-less 502 from a marking relay: charged as a front-door fault
 	// under a live context (TestAttributeRelayHop's 9.1 rows).
-	s.attributeRelayHop(ctx, hop, http.StatusBadGateway, http.Header{}, []byte(`<html>502</html>`))
+	s.attributeRelayHop(ctx, hop, http.StatusBadGateway, http.Header{}, "")
 
 	if len(rep.outcomes) != 0 {
 		t.Errorf("recorded %v for a response that arrived after the caller hung up", rep.outcomes)
@@ -527,18 +525,17 @@ func TestAttributeRelayHop_CallerAbortSuppressesMarkerCharge(t *testing.T) {
 }
 
 // The credit branch must never be reachable without a response. Classify
-// answers AttrNone for any recognized error code, so a body carrying one at
+// answers AttrNone for any recognized error code, so one passed at
 // TransportFailureStatus walks straight past the three attributed cases — and
 // without the structural guard lands on RecordRelayOutcome(true), crediting a
-// relay we never reached. The real seams pass a nil body, which is exactly why
+// relay we never reached. The real seams pass no code, which is exactly why
 // this needs pinning: nothing else would notice the guard being dropped.
 func TestAttributeRelayHop_TransportFailureNeverCredits(t *testing.T) {
 	rep := newFakeRelayRep()
 	s := relayRepServer(t, true, nil, rep)
 	hop := &RelayHop{RelayID: 5, TargetID: 9, BaseURL: "http://relay.example"}
 
-	s.attributeRelayHop(context.Background(), hop, transient.TransportFailureStatus, nil,
-		[]byte(`{"error":{"code":"context_length_exceeded"}}`))
+	s.attributeRelayHop(context.Background(), hop, transient.TransportFailureStatus, nil, "context_length_exceeded")
 
 	for ref, outcomes := range rep.outcomes {
 		for _, ok := range outcomes {

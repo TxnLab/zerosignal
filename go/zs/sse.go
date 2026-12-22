@@ -9,6 +9,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -130,6 +131,9 @@ func (t *streamTally) attrs(start time.Time) []any {
 type outFrame struct {
 	frame Frame
 	usage *usageReport
+	// opened is that the frame opened under the response key, whatever became
+	// of what it held.
+	opened bool
 }
 
 func (o outFrame) isEmpty() bool { return o.frame.isEmpty() && o.usage == nil }
@@ -145,12 +149,53 @@ type frameTransform func(Frame) (outFrame, error)
 // the first frame is processed.
 type frameTransformFactory func(upstreamResp *http.Response) (frameTransform, error)
 
+var errNothingOpened = errors.New("the stream ended before anything the node sealed")
+
+// judgeStream wraps a relayed stream's frame hook to record what the stream
+// says about the relay, as finishReply does for a whole answer. The first frame
+// that opens is the node's, so the relay did its job, and a drop after it isn't
+// cleanly the relay's. A content frame that doesn't open first, or an end
+// before anything did, is judged as an answer that doesn't open. The response
+// key proves nothing on its own: a relay can put frames of its own under it, or
+// none.
+//
+// The caller runs ended once the stream reaches a clean end. It is the error to
+// break the stream with when nothing opened, which [DONE] gets at once, since a
+// client reads no further and would take the turn for finished.
+func (s *Client) judgeStream(ctx context.Context, hop *RelayHop, next frameTransform) (judged frameTransform, ended func() error) {
+	done := false
+	ended = func() error {
+		if done {
+			return nil
+		}
+		done = true
+		s.claimUnreachable(ctx, hop)
+		return errNothingOpened
+	}
+	return func(f Frame) (outFrame, error) {
+		out, err := next(f)
+		switch {
+		case done:
+		case err != nil:
+			done = true
+			s.claimUnreachable(ctx, hop)
+		case out.opened:
+			done = true
+			s.recordRelayOutcome(hop, true)
+		case len(out.frame.Data) > 0:
+			return outFrame{}, ended()
+		}
+		return out, err
+	}, ended
+}
+
 // forwardRawStream is the low-level streaming forwarder used by the
 // dispatcher. It sends the pre-built body, branches on the operator
 // Content-Type, and either pumps SSE frames through frameFn or delegates
 // the buffered body to nonStreamFallback.
 //
 // baseURL is the per-operator URL from the registry; it must be non-empty.
+// sent is as forwardRawNonStream says.
 func (s *Client) forwardRawStream(
 	ctx context.Context,
 	em emitter,
@@ -159,6 +204,7 @@ func (s *Client) forwardRawStream(
 	outboundContentType string,
 	extraHeaders http.Header,
 	hop *RelayHop,
+	sent sentRequest,
 	frameFnFactory frameTransformFactory,
 	nonStreamFallback nonStreamResponder,
 	genComplete *atomic.Bool,
@@ -198,7 +244,7 @@ func (s *Client) forwardRawStream(
 		// upstreamCtx: it is the context this request actually rode, and
 		// CallerAborted must describe that one. A payer's leaving reaches it
 		// only through the cancel above.
-		s.attributeRelayHop(upstreamCtx, hop, transient.TransportFailureStatus, nil, nil)
+		s.attributeRelayHop(upstreamCtx, hop, transient.TransportFailureStatus, nil, "")
 		s.logForwardFailure(upstreamCtx, slog.LevelError, "upstream request failed", endpoint, hop, err)
 		em.fail(newError("upstream_unreachable", err.Error()))
 		return
@@ -206,33 +252,25 @@ func (s *Client) forwardRawStream(
 	defer upstreamResp.Body.Close()
 
 	ct := upstreamResp.Header.Get("Content-Type")
-	if !strings.HasPrefix(ct, "text/event-stream") {
+	if !strings.HasPrefix(ct, "text/event-stream") || plaintextError(upstreamResp) {
 		respBody, err := readReply(upstreamResp.Body, s.cfg.StreamIdle, s.replyCap(), cancelUpstream)
 		if err != nil {
 			s.logForwardFailure(upstreamCtx, slog.LevelWarn, "upstream reply read failed", endpoint, hop, err)
 			em.fail(readUpstreamError(err))
 			return
 		}
-		// Non-stream response on the streaming path: classify it as a relay
-		// hop outcome (a relay-generated hop error deprioritizes the relay).
-		s.attributeRelayHop(upstreamCtx, hop, upstreamResp.StatusCode, upstreamResp.Header, respBody)
-		if err := nonStreamFallback(em, upstreamResp, respBody); err != nil {
-			s.log.Error("non-stream fallback failed", slog.String("endpoint", endpoint), slog.Any("err", err))
-			em.fail(newError("response_handler", "upstream response could not be processed"))
-		}
+		s.finishReply(upstreamCtx, em, hop, sent, upstreamResp, respBody, nonStreamFallback)
 		return
 	}
 
-	// A genuine forwarded SSE stream means the relay did its job — credit it
-	// (clears any prior failure streak). A mid-stream drop after this point is
-	// not cleanly relay-attributable, so we don't penalize the relay for it.
-	s.recordRelayOutcome(hop, true)
-
 	frameFn, err := frameFnFactory(upstreamResp)
 	if err != nil {
-		s.log.Error("frame transform setup failed", slog.String("endpoint", endpoint), slog.Any("err", err))
-		em.fail(newError("stream_setup", "stream could not be initialized"))
+		s.failReply(upstreamCtx, em, hop, sent, upstreamResp.StatusCode, err, newError("stream_setup", "stream could not be initialized"))
 		return
+	}
+	ended := func() error { return nil }
+	if hop != nil {
+		frameFn, ended = s.judgeStream(upstreamCtx, hop, frameFn)
 	}
 
 	if em.open(upstreamResp.StatusCode, upstreamResp.Header) != nil {
@@ -322,6 +360,9 @@ func (s *Client) forwardRawStream(
 	// The pump itself stops on upstreamCtx (clean EOF, cancelUpstream from the
 	// watcher, or the idle bound).
 	pumpErr := pumpSSE(upstreamCtx, emit, upstreamBody, timedFn, &tally)
+	if pumpErr == nil {
+		pumpErr = ended()
+	}
 	// Every way the pump ends stops the watchdog first, so a timeout here is
 	// what ended it.
 	idleErr := idle.stop()

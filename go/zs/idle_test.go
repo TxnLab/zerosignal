@@ -497,10 +497,10 @@ func forwardBuffered(t *testing.T, s *Client, url string, streaming bool) (*Erro
 		defer close(done)
 		if streaming {
 			var genComplete atomic.Bool
-			s.forwardRawStream(context.Background(), em, url, "", []byte("{}"), "application/json", nil, nil,
+			s.forwardRawStream(context.Background(), em, url, "", []byte("{}"), "application/json", nil, nil, sentRequest{},
 				passFrames, respond, &genComplete, nil)
 		} else {
-			s.forwardRawNonStream(context.Background(), em, url, "", []byte("{}"), "application/json", nil, nil, respond)
+			s.forwardRawNonStream(context.Background(), em, url, "", []byte("{}"), "application/json", nil, nil, sentRequest{}, respond)
 		}
 	}()
 	select {
@@ -572,7 +572,7 @@ func forwardThrough(t *testing.T, ctx context.Context, node func(w http.Response
 	go func() {
 		defer close(done)
 		defer func() { panicked = recover() }()
-		s.forwardRawStream(ctx, em, upstream.URL, "", []byte("{}"), "application/json", nil, nil,
+		s.forwardRawStream(ctx, em, upstream.URL, "", []byte("{}"), "application/json", nil, nil, sentRequest{},
 			factory, func(emitter, *http.Response, []byte) error { return nil }, genComplete, idle)
 	}()
 	select {

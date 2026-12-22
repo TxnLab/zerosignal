@@ -232,6 +232,7 @@ export async function probeAttestation(p: AttestationProbe): Promise<TEEStatus |
         ...(verdict.upstreamCarveOuts !== undefined && { upstreamCarveOuts: verdict.upstreamCarveOuts }),
         ...(verdict.upstreamAppraised === true && { upstreamAppraised: true as const }),
         ...(verdict.plaintextInEnclave === true && { plaintextInEnclave: true as const }),
+        ...(verdict.sealedToModelEnclaves === true && { sealedToModelEnclaves: true as const }),
         ...(verdict.detail !== undefined && { detail: verdict.detail }),
     }
     if (verdict.pass && !isTeeAttested({ tee: status })) {

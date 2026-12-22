@@ -57,9 +57,16 @@ import { bootstrapProtoVersion } from '@txnlab/zs-proto/wire'
 
 import { fetchFailedStatus, probeAttestation } from '../attestation.js'
 import { checkDetailsDeployment } from '../catalog/deployment.js'
-import { checkEphemeralAdvertisement, recordEphemeralStaleness } from '../catalog/ephemeral.js'
+import { checkEphemeralAdvertisement } from '../catalog/ephemeral.js'
 import { defaults } from '../config.js'
-import { DEFAULT_DETAILS_TIMEOUT_MS, type DetailsProbeStores, RelayHopError, RelayUpstreamUnreachableError, probeDetails } from '../details.js'
+import {
+    DEFAULT_DETAILS_TIMEOUT_MS,
+    type DetailsProbeStores,
+    DetailsSignatureError,
+    RelayHopError,
+    RelayUpstreamUnreachableError,
+    probeDetails,
+} from '../details.js'
 import { type Operator, detailsFieldsOf, refOf, selectionOf } from '../operator.js'
 import { quietLogger } from '../log.js'
 import { type Clock, type Fetch, type Logger, discardLogger } from '../ports.js'
@@ -78,7 +85,8 @@ export const DEFAULT_DETAILS_CONCURRENCY = defaults.discovery.detailsConcurrency
  * - cancelled: the caller's signal ended it.
  * - hop_failed: every relay tried failed at the hop; the target is unknown.
  * - target_failed: the target answered with a failure, or every relay that
- *   worked said it was down, or (direct) it could not be reached.
+ *   worked said it was down or brought an answer it did not sign, or (direct)
+ *   it could not be reached.
  * - succeeded: the target's advertisement arrived.
  */
 export type ProbeOutcome = 'no_relay' | 'cancelled' | 'hop_failed' | 'target_failed' | 'succeeded'
@@ -368,7 +376,7 @@ export class NodeProber {
             try {
                 result = await probeDetails({
                     baseUrl: op.baseUrl,
-                    target,
+                    target: { ...target, signingKey: op.ticketSigningKey, deployment: this.#deployment },
                     hop,
                     ...(selAll !== null && {
                         nextHop: (excluded: ReadonlySet<string>) => {
@@ -404,8 +412,14 @@ export class NodeProber {
         if (result === undefined) {
             if (reachable !== undefined) this.#recordReachable(target, reachable)
             // A target-side error is thrown from the last relay sent to, which
-            // reached the target; a give-up names the relay that claimed it down.
-            const via = err instanceof RelayUpstreamUnreachableError ? err.relay : hop === null ? null : relayRef(hop)
+            // reached the target; a give-up names the relay that claimed it down
+            // or brought the unsigned answer.
+            const via =
+                err instanceof RelayUpstreamUnreachableError || err instanceof DetailsSignatureError
+                    ? err.relay
+                    : hop === null
+                      ? null
+                      : relayRef(hop)
             this.#logFailure(op, outcome, err, via)
             return
         }
@@ -465,10 +479,9 @@ export class NodeProber {
                 op.ephemeralRecipient = v.recipient
                 op.ephemeralExpiry = v.expiry
                 op.ephemeralIssuedAt = v.issuedAt
-                // A separate streak from the forward credit probeDetails just
-                // gave this relay, or that credit would clear the staleness
-                // every cycle.
-                recordEphemeralStaleness(this.#reputation, hop === null ? null : relayRef(hop), v)
+                // An old block (v.stale) is not held against the relay that
+                // carried it: the node signed it into its answer to this
+                // probe's nonce, so the node is what is late rotating.
                 break
             case 'unparseable':
                 this.#log.warn('operator advertised an unparseable ephemeral age recipient; no seal target (fail closed)', {

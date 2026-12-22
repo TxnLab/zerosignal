@@ -465,7 +465,7 @@ func (v *DstackVerifier) verify(ctx context.Context, bundle inject.TEEEvidenceBu
 	// carry one. No challenge is sent, so a bundle minted for another
 	// caller's ?nonce= verifies here too. It proves no freshness to us;
 	// stale_evidence and ephemeral rotation bound its age.
-	if err := halves.VerifyAux(op.NodeID, bundle.AppModels, bundle.Posture, bundle.Nonce, nil); err != nil {
+	if err := halves.VerifyAux(op.NodeID, bundle.AppModels, bundle.Posture, bundle.UpstreamAttestation, bundle.Nonce, nil); err != nil {
 		tag := attest.AuxFailureTag(err)
 		v.log().Warn("attestation: aux binding refused",
 			slog.Uint64("operator_id", op.OperatorID), slog.Uint64("node_id", op.NodeID),
@@ -474,10 +474,10 @@ func (v *DstackVerifier) verify(ctx context.Context, bundle inject.TEEEvidenceBu
 		return tag
 	}
 
-	// SPEC step 7: posture. Since 9.10 VerifyAux above has bound
-	// bundle.Posture into report_data, so this judges what the measured
-	// binary derived rather than a self-report — and it must judge that same
-	// value, never a copy read from anywhere else.
+	// SPEC step 7: posture. VerifyAux above has bound bundle.Posture and
+	// bundle.UpstreamAttestation into report_data, so this judges what the
+	// measured binary derived rather than a self-report — and it must judge
+	// those same values, never a copy read from anywhere else.
 	if tag := v.checkPosture(bundle.Posture, inject.UpstreamAttested(bundle.UpstreamAttestation), op); tag != "" {
 		return tag
 	}
@@ -503,9 +503,10 @@ func (v *DstackVerifier) checkPosture(p *inject.TEEPosture, upstreamAttested boo
 	}
 	switch p.PlaintextTerminates {
 	case inject.PlaintextInEnclave:
-		// Naming (or attesting) an upstream while claiming the prompt never
-		// leaves is self-contradictory. Refuse rather than pick a reading.
-		if p.UpstreamBaseURL != "" || p.UpstreamAttested {
+		// Naming (or attesting) an upstream, for text or for images, while
+		// claiming the prompt never leaves is self-contradictory. Refuse
+		// rather than pick a reading.
+		if p.UpstreamBaseURL != "" || p.UpstreamAttested || p.ImageUpstreamBaseURL != "" {
 			v.log().Warn("attestation: in_enclave posture names an upstream",
 				slog.Uint64("operator_id", op.OperatorID))
 			return FailureAdvertisementMismatch

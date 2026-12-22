@@ -9,7 +9,6 @@ import { RelayErrorCode } from '@txnlab/zs-proto/relay'
 import {
     PROTO_VERSION,
     RELAY_PATH,
-    RELAY_PATH_HEADER,
     RELAY_TARGET_HEADER,
     RELAY_TARGET_NODE_HEADER,
     bootstrapProtoVersion,
@@ -21,9 +20,11 @@ import type { LogAttrs, Logger } from '../src/ports.js'
 import { ChainOperatorSource } from '../src/registry/chain.js'
 import { RelayHopError, RelayUpstreamUnreachableError } from '../src/details.js'
 import { NodeProber, type ProbeOptions, type ProbeOutcome, applyProbeOutcome, classifyProbeFailure } from '../src/registry/probe.js'
+import { RelayLatencyStore } from '../src/routing/latency.js'
 import { RelayReputationStore } from '../src/routing/reputation.js'
 import type { Verdict, Verifier } from '../src/tee/types.js'
 import { type NodeRef, nodeRefString } from '../src/types.js'
+import { DETAILS_SEED, askedOf, signedAnswer } from './details-fixtures.js'
 import { testOperator } from './fixtures.js'
 
 // ---- the outcome vectors ----
@@ -169,23 +170,23 @@ interface Call {
 
 type Answer = (c: Call, signal: AbortSignal | null | undefined) => Response | Promise<Response>
 
-function network(answer: Answer) {
+// Every node signs its details answers with the ephemeral vectors' key, for
+// deployment, except the ones unsigned names.
+function network(answer: Answer, { deployment = DEP, unsigned = () => false }: { deployment?: Uint8Array; unsigned?: (c: Call) => boolean } = {}) {
     const calls: Call[] = []
     const fetch = (async (url: string, init: RequestInit) => {
         const u = new URL(url)
         const h = (init.headers ?? {}) as Record<string, string>
         const relayed = u.pathname === RELAY_PATH
-        const call: Call = relayed
-            ? {
-                  to: u.origin,
-                  target: host({ op: Number(h[RELAY_TARGET_HEADER]), node: Number(h[RELAY_TARGET_NODE_HEADER]) }),
-                  path: h[RELAY_PATH_HEADER]!,
-                  relayed,
-              }
-            : { to: u.origin, target: u.origin, path: u.pathname, relayed }
+        const [, op, id] = /^https:\/\/n(\d+)-(\d+)\./.exec(u.origin)!
+        const ref: NodeRef = relayed
+            ? { op: Number(h[RELAY_TARGET_HEADER]), node: Number(h[RELAY_TARGET_NODE_HEADER]) }
+            : { op: Number(op), node: Number(id) }
+        const call: Call = { to: u.origin, target: host(ref), path: askedOf(url, init).path, relayed }
         calls.push(call)
         if (init.signal?.aborted) throw init.signal.reason
-        return answer(call, init.signal)
+        const resp = await answer(call, init.signal)
+        return unsigned(call) ? resp : signedAnswer(resp, url, init, ref, DETAILS_SEED, deployment)
     }) as typeof globalThis.fetch
     return { fetch, calls }
 }
@@ -253,7 +254,7 @@ describe('NodeProber direct', () => {
             [undefined, false],
             [b64(1), true],
         ] as const) {
-            const { fetch } = network(() => details({ deployment: advertised }))
+            const { fetch } = network(() => details({ deployment: advertised }), { deployment: mine })
             const { logger, lines } = recordingLogger()
             const p = prober({ fetch, privacy: 'direct', deployment: mine, logger })
             const op = node(T, { reachable: true, models: ['carried'], reachableAsOf: NOW_MS - 60_000 })
@@ -568,6 +569,39 @@ describe('NodeProber relayed', () => {
         })
     })
 
+    it('rotates past a relay that altered the answer, and charges it', async () => {
+        let bad = ''
+        const { fetch, calls } = network(
+            (c) => {
+                bad ||= c.to
+                return details(c.to === bad ? { models: [{ id: 'altered' }] } : {})
+            },
+            { unsigned: (c) => c.to === bad },
+        )
+        const p = prober({ fetch })
+        const ops = fleet()
+        await p.enrichSubset(ops, new Set([nodeRefString(T)]))
+        expect(calls).toHaveLength(2)
+        expect(ops[0]).toMatchObject({ reachable: true, models: ['fresh-model'] })
+        const [altered, honest] = bad === host(R2) ? [R2, R3] : [R3, R2]
+        expect(p.relayReputation.standing(altered).failures).toBe(1)
+        expect(p.relayReputation.standing(honest).failures).toBe(0)
+    })
+
+    it('marks a node that signs nothing down, and names the relay that brought its last answer', async () => {
+        const { fetch, calls } = network(() => details(), { unsigned: () => true })
+        const { logger, lines } = recordingLogger()
+        const p = prober({ fetch, logger })
+        const ops = fleet()
+        await p.enrichSubset(ops, new Set([nodeRefString(T)]))
+        expect(calls).toHaveLength(2)
+        expect(ops[0]).toMatchObject({ reachable: false, probed: true, models: [] })
+        // Two relays agree, so neither is charged for the node's answer.
+        expect([R2, R3].map((r) => p.relayReputation.standing(r).failures)).toEqual([0, 0])
+        const last = calls.at(-1)!.to === host(R2) ? R2 : R3
+        expect(lines.find((l) => l.msg === 'operator details probe failed')?.attrs).toMatchObject({ relay_operator_id: last.op })
+    })
+
     it('reprobes through a relay drawn from the pool it is handed', async () => {
         const { fetch, calls } = network(() => details({ ...FRESH.advertisement }))
         const p = prober({ fetch })
@@ -590,7 +624,7 @@ describe('NodeProber relayed', () => {
         })
         let src: ChainOperatorSource | undefined
         const shared = new RelayReputationStore({ clock: () => NOW_MS, targetReachable: (t) => src!.recallReachable(t) })
-        src = new ChainOperatorSource({ algod: {} as never, escrowAppId: 1n, fetch, clock: () => NOW_MS, relayReputation: shared })
+        src = new ChainOperatorSource({ algod: {} as never, escrowAppId: 1n, deployment: DEP, fetch, clock: () => NOW_MS, relayReputation: shared })
         expect(src.relayReputation).toBe(shared)
         await src.enrichSubset([node(T), node(R2)], new Set([nodeRefString(T)]))
         expect(shared.standing(R2).failures).toBe(1)
@@ -600,10 +634,9 @@ describe('NodeProber relayed', () => {
 describe('NodeProber ephemeral', () => {
     const pair = () => [node(T), node(R2)]
 
-    it('sets a verified recipient and clears a relay staleness streak', async () => {
+    it('sets a verified recipient', async () => {
         const { fetch } = network(() => details({ ...FRESH.advertisement }))
         const p = prober({ fetch })
-        p.relayReputation.recordRelayStaleEphemeral(R2)
         const ops = pair()
         await p.enrichSubset(ops, new Set([nodeRefString(T)]))
         expect(ops[0]).toMatchObject({
@@ -611,16 +644,17 @@ describe('NodeProber ephemeral', () => {
             ephemeralExpiry: FRESH.advertisement.ephemeral_expiry,
             ephemeralIssuedAt: FRESH.advertisement.ephemeral_issued_at,
         })
-        expect(p.relayReputation.standing(R2).stale).toBe(0)
     })
 
-    it('charges the relay that carried a stale block, which still seals', async () => {
+    // The node signed the block into its answer to this probe's nonce, so the
+    // relay cannot have replayed it.
+    it('does not charge the relay that carried a stale block, which still seals', async () => {
         const { fetch } = network(() => details({ ...STALE.advertisement }))
         const p = prober({ fetch })
         const ops = pair()
         await p.enrichSubset(ops, new Set([nodeRefString(T)]))
         expect(ops[0]!.ephemeralRecipient).toBe(STALE.advertisement.ephemeral_age_pubkey)
-        expect(p.relayReputation.standing(R2).stale).toBe(1)
+        expect(p.relayReputation.standing(R2)).toEqual({ failures: 0, stale: 0, timeouts: 0 })
     })
 
     it('charges nobody for a stale block fetched directly', async () => {
@@ -798,16 +832,14 @@ describe('NodeProber host ports', () => {
     it("keeps one node's throwing store from rejecting the cycle or stopping the others", async () => {
         const { fetch } = network(() => details({ ...FRESH.advertisement }))
         const { logger, lines } = recordingLogger()
-        let src: NodeProber | undefined
-        class ThrowingReputation extends RelayReputationStore {
-            override recordRelayFreshEphemeral(): void {
-                throw new Error('store down')
+        // Read as T's relay is picked, before the probe that has its own handler.
+        class ThrowingLatency extends RelayLatencyStore {
+            override relayLatencyForTarget(...args: Parameters<RelayLatencyStore['relayLatencyForTarget']>) {
+                if (args[1].op === T.op) throw new Error('store down')
+                return super.relayLatencyForTarget(...args)
             }
         }
-        const rep = new ThrowingReputation({ clock: () => NOW_MS, targetReachable: (t) => src!.recallReachable(t) })
-        src = prober({ fetch, relayReputation: rep, logger })
-        // T's block verifies, so its relay's staleness is recorded and throws;
-        // R2's does not, signed as it is for T.
+        const src = prober({ fetch, relayLatency: new ThrowingLatency({ clock: () => NOW_MS }), logger })
         const ops = [node(T), node(R2)]
         await src.enrichSubset(ops, null)
         expect(ops[1]!.reachable).toBe(true)

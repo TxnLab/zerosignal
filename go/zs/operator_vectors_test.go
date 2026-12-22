@@ -375,15 +375,16 @@ func runOperatorScenario(sc *operatorScenario) {
 // probeVerdictVector is what the scenario's verifier returns.
 // MeasurementChecks is null for a verdict that carries none (a refusal, a stub).
 type probeVerdictVector struct {
-	Pass               bool                     `json:"pass"`
-	FailureTag         string                   `json:"failure_tag"`
-	VerifierID         string                   `json:"verifier_id"`
-	AttestedAtMs       int64                    `json:"attested_at_ms"`
-	AttestedModelIDs   []string                 `json:"attested_model_ids"`
-	MeasurementChecks  *measurementChecksVector `json:"measurement_checks"`
-	UpstreamCarveOuts  []string                 `json:"upstream_carve_outs,omitempty"`
-	UpstreamAppraised  bool                     `json:"upstream_appraised,omitempty"`
-	PlaintextInEnclave bool                     `json:"plaintext_in_enclave,omitempty"`
+	Pass                  bool                     `json:"pass"`
+	FailureTag            string                   `json:"failure_tag"`
+	VerifierID            string                   `json:"verifier_id"`
+	AttestedAtMs          int64                    `json:"attested_at_ms"`
+	AttestedModelIDs      []string                 `json:"attested_model_ids"`
+	MeasurementChecks     *measurementChecksVector `json:"measurement_checks"`
+	UpstreamCarveOuts     []string                 `json:"upstream_carve_outs,omitempty"`
+	UpstreamAppraised     bool                     `json:"upstream_appraised,omitempty"`
+	PlaintextInEnclave    bool                     `json:"plaintext_in_enclave,omitempty"`
+	SealedToModelEnclaves bool                     `json:"sealed_to_model_enclaves,omitempty"`
 }
 
 type measurementChecksVector struct {
@@ -406,6 +407,7 @@ type teeStatusVector struct {
 	UpstreamCarveOuts     []string `json:"upstreamCarveOuts,omitempty"`
 	UpstreamAppraised     bool     `json:"upstreamAppraised,omitempty"`
 	PlaintextInEnclave    bool     `json:"plaintextInEnclave,omitempty"`
+	SealedToModelEnclaves bool     `json:"sealedToModelEnclaves,omitempty"`
 }
 
 type teeNodeVector struct {
@@ -529,8 +531,16 @@ func probeAttestationScenarios() []probeAttestationScenario {
 		sc.Verdict.MeasurementChecks.ComposeRelease = false
 		sc.Verdict.PlaintextInEnclave = true
 	})
-	// The upstream block, carve-outs included, is unsigned and need not name
-	// the enclave that runs the model, so an appraisal admits nothing here.
+	add("an attested pass sealed to model enclaves is enclave-only", func(sc *probeAttestationScenario) {
+		sc.Verdict.UpstreamAppraised = true
+		sc.Verdict.SealedToModelEnclaves = true
+	})
+	add("a sealed pass without the release match is not enclave-only", func(sc *probeAttestationScenario) {
+		sc.Verdict.MeasurementChecks.ComposeRelease = false
+		sc.Verdict.SealedToModelEnclaves = true
+	})
+	// An appraisal need not reach the enclave that runs the model, so alone it
+	// admits nothing here.
 	add("an attested pass with an appraised upstream and no carve-outs is not enclave-only", func(sc *probeAttestationScenario) {
 		sc.Verdict.UpstreamAppraised = true
 		sc.Verdict.UpstreamCarveOuts = nil
@@ -614,6 +624,7 @@ func runProbeAttestationScenario(t *testing.T, sc *probeAttestationScenario) {
 			Pass: sc.Verdict.Pass, FailureTag: sc.Verdict.FailureTag, VerifierID: sc.Verdict.VerifierID,
 			AttestedModelIDs: sc.Verdict.AttestedModelIDs, UpstreamCarveOuts: sc.Verdict.UpstreamCarveOuts,
 			UpstreamAppraised: sc.Verdict.UpstreamAppraised, PlaintextInEnclave: sc.Verdict.PlaintextInEnclave,
+			SealedToModelEnclaves: sc.Verdict.SealedToModelEnclaves,
 		}
 		if c := sc.Verdict.MeasurementChecks; c != nil {
 			v.MeasurementChecks = &tee.MeasurementChecks{OSImage: c.OSImage, ComposeRelease: c.ComposeRelease, ComposeHash: c.ComposeHash}
@@ -639,10 +650,11 @@ func runProbeAttestationScenario(t *testing.T, sc *probeAttestationScenario) {
 			Mode: op.TEE.Mode, AttestedAt: ms, VerifierID: op.TEE.VerifierID, Verified: op.TEE.Verified,
 			FailureTag:     op.TEE.FailureTag,
 			OSImageChecked: op.TEE.OSImageChecked, ComposeReleaseChecked: op.TEE.ComposeReleaseChecked,
-			AttestedModelIDs:   op.TEE.AttestedModelIDs,
-			UpstreamCarveOuts:  op.TEE.UpstreamCarveOuts,
-			UpstreamAppraised:  op.TEE.UpstreamAppraised,
-			PlaintextInEnclave: op.TEE.PlaintextInEnclave,
+			AttestedModelIDs:      op.TEE.AttestedModelIDs,
+			UpstreamCarveOuts:     op.TEE.UpstreamCarveOuts,
+			UpstreamAppraised:     op.TEE.UpstreamAppraised,
+			PlaintextInEnclave:    op.TEE.PlaintextInEnclave,
+			SealedToModelEnclaves: op.TEE.SealedToModelEnclaves,
 		}
 	}
 	sc.Attested = op.IsTEEAttested()

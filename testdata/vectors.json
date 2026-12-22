@@ -233,6 +233,38 @@
         "canonical_bytes_hex": "7a732d657068656d6572616c2d76320014b8ad807d84c87a8dad0bb07caaa1cbecdbc5f077e84189297d79a80aed62c8000000000000002a00000000000000070000003e61676531726338777036326366766d6c6477686d34396d6470356c6733677536716b727332776868616374703077396e716a6b36777037736c3734643873000000006553f100000000006553eb24",
         "sig_digest_hex": "a38765f0c319d486b253aeb2ea7590ba8ecab00d4fdf22b202d3f0178b5c6ac3"
     },
+    "signed_details": {
+        "operator_id": 42,
+        "node_id": 7,
+        "deployment": "FLitgH2EyHqNrQuwfKqhy+zbxfB36EGJKX15qArtYsg=",
+        "raw_query": "expand=digest\u0026model=Qwen%2FQwen2.5-7B\u0026nonce=0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
+        "seed_hex": "4242424242424242424242424242424242424242424242424242424242424242",
+        "pubkey_hex": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+        "value": {
+            "details": "{\"operator_id\":42,\"models\":[{\"id\":\"Qwen/Qwen2.5-7B\",\"note\":\"\u003c\\\"é𝄞\\\"\u003e\"}]}\n",
+            "sig": "dw1pb9py7hkS5Q1Sx7bsIpKKC6Z/j4kHL0jHklmHE9qYnOuCBE+Yxc1DSX4cUD4BylSuMdlywp/MpQhuUKUuAQ=="
+        },
+        "canonical_bytes_hex": "7a732d64657461696c732d76310014b8ad807d84c87a8dad0bb07caaa1cbecdbc5f077e84189297d79a80aed62c8000000000000002a00000000000000070000006c657870616e643d646967657374266d6f64656c3d5177656e2532465177656e322e352d3742266e6f6e63653d30663066306630663066306630663066306630663066306630663066306630663066306630663066306630663066306630663066306630663066306630663066ce827169436566418ddcdbedfdaeae2a3f90ae35a181876f3b092d2afb8da674",
+        "sig_digest_hex": "845e64530e651f96a5c03d66b61ee87fbd12156803c23b746cbc491e4741a146"
+    },
+    "node_error": {
+        "operator_id": 42,
+        "node_id": 7,
+        "deployment": "FLitgH2EyHqNrQuwfKqhy+zbxfB36EGJKX15qArtYsg=",
+        "seed_hex": "4242424242424242424242424242424242424242424242424242424242424242",
+        "pubkey_hex": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+        "method": "POST",
+        "path": "/v1/zs/reserve",
+        "raw_query": "nonce=0f",
+        "content_type": "application/vnd.zs-reserve+json",
+        "request_body": "sealed é𝄞",
+        "status": 403,
+        "retry_after": "3600",
+        "body": "{\"error\":{\"message\":\"\u003c\\\"é𝄞\\\"\u003e\",\"type\":\"permission_error\",\"code\":\"free_quota_exhausted\"}}\n",
+        "canonical_bytes_hex": "7a732d6572726f722d76310014b8ad807d84c87a8dad0bb07caaa1cbecdbc5f077e84189297d79a80aed62c8000000000000002a000000000000000700000004504f53540000000e2f76312f7a732f72657365727665000000086e6f6e63653d30660000001f6170706c69636174696f6e2f766e642e7a732d726573657276652b6a736f6e57c3b72fff63493b5ce3cf99bf07d9a332911dfaf5cef6d9ea109137fd6c9a3500000000000001930000000433363030b5316e914507984d8a124701a7be495e375e7ed3d481adefb890bfd1bb684677",
+        "sig_digest_hex": "8b4b5c0c7f776768f9b4e492e919da1412fe1ccfccf30bb80cadc842fbe4f13e",
+        "sig": "VumWYI8qkaTlLeKVIT0XrD8Ct9QJZwxwWiZjcVoMzJ+7YULeFRw9F9Zda6K0fYcWwVtM2MJX9r94GmpT+eVQDQ=="
+    },
     "deployment_malformed": [
         "",
         "AAAA",

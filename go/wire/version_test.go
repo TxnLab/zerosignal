@@ -21,6 +21,19 @@ func TestUsesRailNeutralNames(t *testing.T) {
 	}
 }
 
+// Literal versions, as the TS twin's: a gate that drifted up in one language
+// would have that payer believe an unsigned error from a node that signs them.
+func TestSignsErrors(t *testing.T) {
+	for v, want := range map[string]bool{"9.14": false, "9.15": true, "10.0": true, "": false} {
+		if got := SignsErrors(v); got != want {
+			t.Errorf("SignsErrors(%q) = %v, want %v", v, got, want)
+		}
+	}
+	if !SignsErrors(ProtoVersion) {
+		t.Errorf("this build (%s) does not sign its own errors", ProtoVersion)
+	}
+}
+
 func TestProtoVersionCompatible(t *testing.T) {
 	tests := []struct {
 		name  string

@@ -118,6 +118,9 @@ type RelayReputation interface {
 	// credit (RecordRelayOutcome(relay, true), fired by the discovery probe)
 	// must not reset the staleness signal. A relay that only ever serves stale
 	// blocks crosses steering.RelayDownrankThreshold into the fallback tier.
+	//
+	// The SDK does not call it since 9.15: details are signed over the probe's
+	// nonce, so a relay cannot replay an older block.
 	RecordRelayStaleEphemeral(relay NodeRef)
 	// RecordRelayFreshEphemeral clears the relay node's staleness streak — called
 	// when it served a fresh (in-FreshnessTarget) ephemeral block, so a relay

@@ -25,7 +25,7 @@ import {
     ephemeralSigDigest,
     ephemeralSigDigestV2,
 } from '@txnlab/zs-proto/ticket'
-import { PROTO_VERSION, RELAY_PATH, RELAY_PATH_HEADER, RELAY_TARGET_HEADER, RELAY_TARGET_NODE_HEADER } from '@txnlab/zs-proto/wire'
+import { PROTO_VERSION, RELAY_PATH, RELAY_TARGET_HEADER, RELAY_TARGET_NODE_HEADER } from '@txnlab/zs-proto/wire'
 import * as ed25519 from '@noble/ed25519'
 import { base64, bech32 } from '@scure/base'
 import algosdk from 'algosdk'
@@ -49,6 +49,7 @@ import {
 } from '../src/index.js'
 import { partsOf } from '../src/client-parts.js'
 import type { Verifier } from '../src/tee/types.js'
+import { askedOf, signedAnswer } from './details-fixtures.js'
 import { testOperator } from './fixtures.js'
 import { relayHopForPool, relayPool } from '../src/pick.js'
 import { relayRef } from '../src/routing/relay.js'
@@ -164,16 +165,15 @@ function fleet(answer: (c: Call, signal: AbortSignal | null | undefined) => Resp
     const fetch = (async (url: string, init: RequestInit) => {
         const u = new URL(url)
         const h = (init.headers ?? {}) as Record<string, string>
-        const call =
+        const { path } = askedOf(url, init)
+        const target =
             u.pathname === RELAY_PATH
-                ? {
-                      to: u.origin,
-                      target: host({ op: Number(h[RELAY_TARGET_HEADER]), node: Number(h[RELAY_TARGET_NODE_HEADER]) }),
-                      path: h[RELAY_PATH_HEADER]!,
-                  }
-                : { to: u.origin, target: u.origin, path: u.pathname }
+                ? host({ op: Number(h[RELAY_TARGET_HEADER]), node: Number(h[RELAY_TARGET_NODE_HEADER]) })
+                : u.origin
+        const call = { to: u.origin, target, path }
         calls.push(call)
-        return answer(call, init.signal)
+        const ref = FLEET.find((r) => host(r) === target)!
+        return signedAnswer(await answer(call, init.signal), url, init, ref, signingSeeds.get(target)!, DEPLOYMENT_ID)
     }) as typeof globalThis.fetch
     return { fetch, calls }
 }
@@ -185,7 +185,8 @@ const details = (over: Record<string, unknown> = {}) =>
 const serve = () => details()
 
 /** The deployment fakeAlgod's genesis hash and APP make: what a 9.13 node binds its ephemeral to. */
-const DEPLOYMENT = encodeDeploymentId(algorandDeploymentId(new Uint8Array(32).fill(7), APP))
+const DEPLOYMENT_ID = algorandDeploymentId(new Uint8Array(32).fill(7), APP)
+const DEPLOYMENT = encodeDeploymentId(DEPLOYMENT_ID)
 
 /** The ephemeral advertisement the node at target signs under its on-chain key, both layouts, as a 9.13 node does. */
 async function ephemeralOf(target: string): Promise<Record<string, unknown>> {
@@ -241,7 +242,9 @@ async function clientOver(answer: (c: Call, signal: AbortSignal | null | undefin
 describe('Client.create building the registry', () => {
     it('reads the fleet from the configured escrow and probes it', async () => {
         const storage = memoryStorage()
-        const { c, registry, algod } = await clientOver(serve, { storage })
+        const { c, p, registry, algod } = await clientOver(serve, { storage })
+        // The turns check a relayed error's signature under it.
+        expect(p.deployment).toEqual(DEPLOYMENT_ID)
         expect(registry).toBeInstanceOf(DiscoveryRegistry)
         expect(c.config.registry).toBe(registry)
         expect(algod.paths).toContain(`/v2/applications/${APP}/boxes`)

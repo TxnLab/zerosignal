@@ -27,6 +27,7 @@ import {
     innerDelayMs,
     isRelayFrontDoorStatus,
     narrowRelayed,
+    relayedCode,
     sweepDelayMs,
     wait,
 } from '../src/transient/index.js'
@@ -99,6 +100,18 @@ interface TransientVectorsFile {
     front_door_cases: FrontDoorCase[]
     wait_cases: WaitCase[]
     code_cases: CodeCase[]
+    relayed_code_cases: RelayedCodeCase[]
+}
+
+// The code a relayed error is judged by, and the verdict it leads to through a
+// marking relay whose handler ran.
+interface RelayedCodeCase {
+    name: string
+    status: number
+    code: string
+    signed: boolean
+    expected: string
+    verdict: { retryable: boolean; attribution: string }
 }
 
 // One row per code a node or relay emits: every answer a payer derives from it.
@@ -115,8 +128,9 @@ const vectors = JSON.parse(fs.readFileSync(vectorsPath, 'utf-8')) as TransientVe
 
 describe('cross-impl transient vectors (proto/testdata/transient_vectors.json)', () => {
     it('vectors file is current schema', () => {
-        expect(vectors.version).toBe(3)
+        expect(vectors.version).toBe(4)
         expect(vectors.code_cases.length).toBeGreaterThan(0)
+        expect(vectors.relayed_code_cases.length).toBeGreaterThan(0)
         expect(vectors.classify_cases.length).toBeGreaterThan(0)
         expect(vectors.narrow_cases.length).toBeGreaterThan(0)
         expect(vectors.version_cases.length).toBeGreaterThan(0)
@@ -172,6 +186,15 @@ describe('cross-impl transient vectors (proto/testdata/transient_vectors.json)',
             expect(classify(503, cc.code)).toEqual(cc.classify)
             expect(retryableBusyCode(cc.code)).toBe(cc.retryable_busy)
             expect(retryableAfterPayment(cc.code)).toBe(cc.retryable_after_payment)
+        })
+    }
+
+    for (const rc of vectors.relayed_code_cases) {
+        it(`relayedCode: ${rc.name}`, () => {
+            const code = relayedCode(rc.status, rc.code, rc.signed)
+            expect(code).toBe(rc.expected)
+            const forwarded = { relayed: true, hopMarker: true, relayMarksHops: true, callerAborted: false }
+            expect(narrowRelayed(classify(rc.status, code), rc.status, forwarded)).toEqual(rc.verdict)
         })
     }
 

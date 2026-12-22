@@ -25,6 +25,7 @@
 
 import { sha256, sha384 } from '@noble/hashes/sha2.js'
 
+import type { UpstreamAttestation } from '../inject/tee.js'
 import type { BootChain } from './trust-lists.js'
 
 // The event type dstack stamps on the runtime events it extends into
@@ -198,8 +199,9 @@ export type AttestErrorCode =
      */
     | 'aux_binding_absent'
     /**
-     * The signed aux binding is not auxBinding(nodeId, hApp(entries),
-     * nonce): the catalog, the node id or the nonce differs. See verifyAux.
+     * The signed aux binding is not the one the bundle's catalog, posture and
+     * upstream block give for this node id and nonce, or the node predates
+     * 9.15. See verifyAux.
      */
     | 'aux_binding_mismatch'
     /**
@@ -850,18 +852,61 @@ function bytesToBase64(b: Uint8Array): string {
 // Aux binding — the UPPER 32 bytes of report_data
 //
 // reportData above is the lower half. The upper half commits to the node id,
-// the model catalog the node advertises, and an optional caller nonce.
+// the model catalog the node advertises, its dataflow posture, its
+// upstream_attestation block, and an optional caller nonce.
 // Mirrors proto/go/attest/binding.go, pinned by
-// proto/testdata/attest_vectors.json (h_app, h_app_json, aux_binding,
-// aux_verify).
+// proto/testdata/attest_vectors.json (h_app, h_app_json, h_posture,
+// h_upstream, aux_binding, aux_verify).
 // ---------------------------------------------------------------------------
 
 // Domain tags. Each ends in NUL and contains no other NUL, so no tag is a
-// prefix of another. The aux tag moved to v2 when H_posture joined the
-// preimage (9.10).
-const AUX_BINDING_TAG = 'zs-aux-v2\x00'
+// prefix of another. The aux tag moves whenever its preimage does: v2 with
+// H_posture (9.10), v3 with H_upstream (9.15).
+const AUX_BINDING_TAG = 'zs-aux-v3\x00'
 const H_APP_TAG = 'zs-happ-v1\x00'
-const H_POSTURE_TAG = 'zs-posture-v1\x00'
+const H_POSTURE_TAG = 'zs-posture-v2\x00'
+const H_UPSTREAM_TAG = 'zs-upstream-v1\x00'
+
+/**
+ * hUpstream is the measurement of the bundle's upstream_attestation block.
+ * Mirrors Go's HUpstream:
+ *
+ *     absent:  SHA-256( "zs-upstream-v1\0" || u8(0) )
+ *     present: SHA-256( "zs-upstream-v1\0" || u8(1)
+ *                       || lenStr(protocol) || lenStr(base_url)
+ *                       || lenStr(report_url) || lenStr(keyset_digest)
+ *                       || be32(len(enclaves)) || enclave...
+ *                       || be32(len(carve_outs)) || lenStr(carve_out)... )
+ *     enclave: lenStr(model) || lenStr(host) || lenStr(keyset_digest)
+ *
+ * Lists are hashed in the order published. verified_at and lease_expires_at
+ * are left out: they move on every re-appraisal, and editing them gains
+ * nothing.
+ *
+ * Takes the block as decodeEvidenceBundle decodes it, which refuses a wrongly
+ * typed one as Go's decode does.
+ */
+export function hUpstream(upstream: UpstreamAttestation | null | undefined): Uint8Array {
+    const tag = utf8.encode(H_UPSTREAM_TAG)
+    if (upstream === undefined || upstream === null) {
+        return sha256(concat(tag, new Uint8Array([0])))
+    }
+    const str = (s: string) => lenBytes(utf8.encode(s))
+    return sha256(
+        concat(
+            tag,
+            new Uint8Array([1]),
+            str(upstream.protocol),
+            str(upstream.base_url),
+            str(upstream.report_url),
+            str(upstream.keyset_digest),
+            u32(upstream.enclaves.length),
+            ...upstream.enclaves.flatMap((e) => [str(e.model), str(e.host), str(e.keyset_digest)]),
+            u32(upstream.carve_outs.length),
+            ...upstream.carve_outs.map(str),
+        ),
+    )
+}
 
 /**
  * The bundle's `posture` block as parsed. Mirrors Go's inject.TEEPosture,
@@ -873,6 +918,8 @@ export interface TEEPosture {
     upstream_base_url?: string
     zero_retention?: boolean
     upstream_attested?: boolean
+    /** The hosted API the node's image route sends prompts to, when it has one. */
+    image_upstream_base_url?: string
 }
 
 // A boolean field as Go's decoder leaves it: absent and null are both false.
@@ -897,10 +944,10 @@ function postureString(v: unknown): string {
  * hPosture is the measurement of the node's dataflow posture. Mirrors Go's
  * HPosture:
  *
- *     absent:  SHA-256( "zs-posture-v1\0" || u8(0) )
- *     present: SHA-256( "zs-posture-v1\0" || u8(1) || lenStr(plaintext_terminates)
+ *     absent:  SHA-256( "zs-posture-v2\0" || u8(0) )
+ *     present: SHA-256( "zs-posture-v2\0" || u8(1) || lenStr(plaintext_terminates)
  *                       || lenStr(upstream_base_url) || u8(zero_retention)
- *                       || u8(upstream_attested) )
+ *                       || u8(upstream_attested) || lenStr(image_upstream_base_url) )
  *
  * It is what makes the upstream a verifier judges the one the measured binary
  * derived, rather than a self-report anything on the path could rewrite.
@@ -920,6 +967,7 @@ export function hPosture(posture: unknown): Uint8Array {
     const upstream = postureString(r['upstream_base_url'])
     const zr = postureBool(r['zero_retention'], 'zero_retention')
     const attested = postureBool(r['upstream_attested'], 'upstream_attested')
+    const imageUpstream = postureString(r['image_upstream_base_url'])
     return sha256(
         concat(
             utf8.encode(H_POSTURE_TAG),
@@ -927,6 +975,7 @@ export function hPosture(posture: unknown): Uint8Array {
             lenBytes(utf8.encode(terminates)),
             lenBytes(utf8.encode(upstream)),
             new Uint8Array([zr ? 1 : 0, attested ? 1 : 0]),
+            lenBytes(utf8.encode(imageUpstream)),
         ),
     )
 }
@@ -1103,7 +1152,8 @@ export function hAppPending(): Uint8Array {
 /**
  * auxBinding is the upper 32 bytes of report_data:
  *
- *     aux_binding = SHA-256( "zs-aux-v2\0" || be64(node_id) || H_app || H_posture || nonce )
+ *     aux_binding = SHA-256( "zs-aux-v3\0" || be64(node_id) || H_app || H_posture
+ *                            || H_upstream || nonce )
  *
  * node_id is here so a node cannot present a sibling node's bundle: the
  * lower half hashes operator_id only. It is be64, like operator_id in
@@ -1112,14 +1162,16 @@ export function hAppPending(): Uint8Array {
  *
  * A null nonce hashes as 32 zero bytes, as does an explicit all-zero nonce.
  *
- * Throws on a nonce, H_app or H_posture that is not exactly 32 bytes, and on
- * a node id passed as a number above Number.MAX_SAFE_INTEGER, which a number
- * cannot hold exactly. Pass the chain-resolved id as a bigint.
+ * Throws on a nonce, H_app, H_posture or H_upstream that is not exactly 32
+ * bytes, and on a node id passed as a number above
+ * Number.MAX_SAFE_INTEGER, which a number cannot hold exactly. Pass the
+ * chain-resolved id as a bigint.
  */
 export function auxBinding(
     nodeId: bigint | number,
     hAppDigest: Uint8Array,
     hPostureDigest: Uint8Array,
+    hUpstreamDigest: Uint8Array,
     nonce: Uint8Array | null,
 ): Uint8Array {
     if (nodeId < 0) {
@@ -1143,6 +1195,12 @@ export function auxBinding(
             `attest: H_posture must be 32 bytes, got ${hPostureDigest.length}`,
         )
     }
+    if (hUpstreamDigest.length !== 32) {
+        throw new AttestError(
+            'invalid_aux_input',
+            `attest: H_upstream must be 32 bytes, got ${hUpstreamDigest.length}`,
+        )
+    }
     if (nonce !== null && nonce.length !== 32) {
         throw new AttestError('invalid_aux_input', `attest: nonce must be 32 bytes, got ${nonce.length}`)
     }
@@ -1156,7 +1214,14 @@ export function auxBinding(
     const idBytes = new Uint8Array(8)
     new DataView(idBytes.buffer).setBigUint64(0, id, false) // big-endian
     return sha256(
-        concat(utf8.encode(AUX_BINDING_TAG), idBytes, hAppDigest, hPostureDigest, nonce ?? new Uint8Array(32)),
+        concat(
+            utf8.encode(AUX_BINDING_TAG),
+            idBytes,
+            hAppDigest,
+            hPostureDigest,
+            hUpstreamDigest,
+            nonce ?? new Uint8Array(32),
+        ),
     )
 }
 
@@ -1170,7 +1235,8 @@ export function auxBinding(
  *
  * entries is the bundle's app_models as parsed; null or undefined counts
  * as empty. posture is the bundle's posture as parsed; null or undefined is
- * absent. A verifier MUST judge the same posture value it passed here — a
+ * absent. upstream is the bundle's upstream_attestation as decoded, under the
+ * same rule. A verifier MUST judge the same two values it passed here — a
  * copy read from anywhere else is unbound again.
  *
  * echoed is the bundle's nonce field as parsed: null, undefined and '' all
@@ -1196,13 +1262,14 @@ export function verifyAux(
     nodeId: bigint | number,
     entries: readonly ModelEntry[] | null | undefined,
     posture: unknown,
+    upstream: UpstreamAttestation | null | undefined,
     echoed: unknown,
     challenge: Uint8Array | null,
 ): void {
     entries ??= []
     const nonce = resolveNonce(echoed, challenge)
     const hAppDigest = hApp(entries)
-    const want = auxBinding(nodeId, hAppDigest, hPosture(posture), nonce)
+    const want = auxBinding(nodeId, hAppDigest, hPosture(posture), hUpstream(upstream), nonce)
     const got = halves.auxBinding
     let diff = got.length ^ want.length
     for (let i = 0; i < want.length; i++) diff |= (got[i] ?? 0) ^ (want[i] ?? 0)
@@ -1215,7 +1282,7 @@ export function verifyAux(
     }
     throw new AttestError(
         'aux_binding_mismatch',
-        'attest: aux binding does not match node id, catalog, posture and nonce',
+        'attest: aux binding does not match node id, catalog, posture, upstream block and nonce',
     )
 }
 

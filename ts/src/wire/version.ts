@@ -15,7 +15,7 @@
 //
 // What each generation changed — and why it was a major or a minor — is in
 // proto/CHANGELOG.md. Add an entry there when you bump this.
-export const PROTO_VERSION = '9.14' as const
+export const PROTO_VERSION = '9.15' as const
 
 // LEGACY_PROTO_VERSION is the value substituted for a missing
 // proto_version field on the wire (nodes that predate the field). With
@@ -225,6 +225,22 @@ export const RAIL_NEUTRAL_NAMES_MIN_VERSION = '9.13' as const
  */
 export function usesRailNeutralNames(protoVersion: string | undefined | null): boolean {
     return protoVersionAtLeast(protoVersion, RAIL_NEUTRAL_NAMES_MIN_VERSION)
+}
+
+/**
+ * The first PROTO_VERSION at which a node signs the plaintext errors it answers
+ * a payer with (ERROR_SIG_HEADER).
+ */
+export const SIGNED_ERRORS_MIN_VERSION = '9.15' as const
+
+/**
+ * Whether a target advertising `protoVersion` signs its plaintext errors, so an
+ * unsigned one a relay brings is not evidence of what the target said. The
+ * version comes from the node's signed details, so a relay cannot lower it to
+ * have its own errors believed. Mirrors Go's `wire.SignsErrors`.
+ */
+export function signsErrors(protoVersion: string | undefined | null): boolean {
+    return protoVersionAtLeast(protoVersion, SIGNED_ERRORS_MIN_VERSION)
 }
 
 /**

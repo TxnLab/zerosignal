@@ -611,7 +611,7 @@ describe('an empty pick', () => {
             const em = await h.run(chat(), req)
             expect(em.failed, name).toMatchObject({
                 code: 'no_tee_capacity',
-                message: 'no operator with current TEE attestation that answers in its own enclave can serve this request',
+                message: 'no operator that keeps the prompt inside attested enclaves can serve this request',
             })
             expect(h.rc.calls, name).toEqual([])
         }

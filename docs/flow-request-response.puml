@@ -66,7 +66,7 @@ Proxy -> Node: POST <op.BaseURL>/v1/chat/completions\nContent-Type: application/
 
 Node -> Node: DecryptRequest(rawBody)\n  age.Decrypt with the in-memory ephemeral X25519 identity\n  (current or overlap-window previous; rotated ~20 min, no\n   long-lived anchor / node.key — SPEC §8)\n  -> {body, reply_to_recipient, tx_id, ticket_id, admission_tag,\n      open_group (when handed over)}
 
-Node -> Node: s.tickets.Peek(ticket_id)\n  non-destructive lookup of K_response\n  missing / consumed -> 402 ticket_invalid
+Node -> Node: s.tickets.Peek(ticket_id)\n  non-destructive lookup of K_response\n  missing -> 402 ticket_invalid, consumed -> 402 ticket_used
 
 Node -> Node: refuseEnvelope: verifyAdmissionTag(rc, K)   (admission.go)\n  expected = ComputeAdmissionTag(K, ticket_id, tx_id, body)\n  hmac.Equal(rc.admissionTag, expected) — constant-time compare\n  missing / mismatched -> 402 admission_tag_invalid\n  *runs on the un-mutated body, BEFORE Consume — a forged tag\n   must not burn the ticket*
 
@@ -87,6 +87,9 @@ note over Node, Proxy
   the proxy refuses with 502 proxy_error / operator_unsealed_response
   (SPEC §5.1). Plaintext error responses (status >= 400) pass through
   so the client sees the cause.
+  Through a relay, an error passes only when the node signed it. That
+  one, an unsealed 2xx, and a body that does not open end the turn as
+  502 proxy_error / unverified_response (SPEC §10 "Signed errors").
 end note
 
 alt non-streaming (SPEC §5.2)
@@ -146,9 +149,10 @@ else streaming (SPEC §5.3)
   Proxy -> Proxy: DecryptSSEDataValue(data, K, tx_id, ticket_id, frame_index) -> UsageReceipt; frame_index++\n  validate receipt + commit_k + body_hash\n  wallet.AckSettle(ctx, receipt, cached_settle_group)\n    -> settle ack to the node (9.12), SubmitPresignedSettleGroup\n       (older node), or standalone fallback\n  affinity.Record(...) if tool_calls observed
 
   note over Node, Proxy
-    Plaintext frames (no "event: zs") and named events
-    (zs-settle-group, zs-receipt) pass through frame_index
-    untouched on both sides (SPEC §5.3, §6).
+    Plaintext frames and zs-settle-group take no frame_index
+    (SPEC §5.3, §6). Of the plaintext ones the proxy passes on
+    only [DONE] and comments, a comment's text replaced; it
+    drops the rest, which a relay may have written.
   end note
 
   LLM --> Node: [DONE]
