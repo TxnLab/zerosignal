@@ -166,6 +166,9 @@ type Client struct {
 	debugLogBodies bool
 
 	deployment Deployment
+	// deploymentID is the id read off the chain, which nodes sign their errors
+	// under. Zero when the host supplied every network part.
+	deploymentID ticket.DeploymentID
 	// freeCredits fetches and holds the credits a free Solana reserve
 	// carries; nil carries none.
 	freeCredits *creditWallet
@@ -325,6 +328,7 @@ func New(ctx context.Context, cfg Config) (*Client, error) {
 		sweepDelayFn:     cfg.SweepDelay,
 		debugLogBodies:   cfg.DebugLogBodies,
 		deployment:       dep,
+		deploymentID:     parts.deploymentID,
 		freeCredits:      newCreditWallet(cfg.FreeCredits, dep.Rail, parts.deploymentID, cfg.Clock, cfg.Logger),
 		stop:             parts.stop,
 		ownJournal:       ownJournal,

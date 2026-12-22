@@ -1927,6 +1927,80 @@ caller. Consumers gain a new refusal code and lose one.
 
 ---
 
+## 9.15 — signed details and errors, and the upstream block in the quote (minor)
+
+A payer in relay mode read `/v1/zs/details` through a relay, and only the ephemeral recipient in it
+was signed, so a relay could rewrite the models, prices, limits and `tee` block, or replay an old
+answer. It could also write a plaintext error in the node's name, such as a refusal that ended the
+turn. The `upstream_attestation` block was unsigned too, so no payer could route on the protocol
+or the `carve_outs` it names (SPEC §3c "Signed details", §10 "Signed errors", §3e "Upstream
+measurement").
+
+- **Signed details.** A payer adds a fresh `?nonce=<64 hex>` to every details probe, and the node
+  answers `{details, sig}`: the document as text, signed by its ticket-signing key over the
+  deployment, both ids, the query and the document. The payer refuses any 2xx that does not
+  verify and never falls back to an unsigned one. Through a relay the refusal counts as the relay's
+  `relay_upstream_unreachable` claim, so another relay is tried. Without a nonce the node answers the
+  plain document, as before.
+- **Signed errors.** The node signs every plaintext error it answers on reserve, the settle ack, the
+  four inference routes, and details with a nonce, in `X-Zs-Error-Sig`, over the request it received
+  and the status, `Retry-After` and body it sent. A payer checks an error a relay brings against the
+  request it sent. One that fails is no longer the node's word, and before the escrow opens the payer
+  tries another relay. A relay's own `rate_limited` is unsigned, so it now sends the payer to another
+  relay instead of ending the reserve. A relayed reserve `200` that does not open is read as the
+  relay's claim too. Direct answers are taken as they stand. Errors on `/v1/models` and
+  `/v1/zs/attestation` stay unsigned, and so does a node's limit per IP on any route: through a
+  relay that address is the relay's.
+- **Only the node's answer reaches the caller of a paid turn.** Once the escrow is open, a relayed
+  answer has to open under the response key or be an error the node signed. Anything else ends the
+  turn as the new `unverified_response`: an unsigned error, the relay's own included, a success with
+  no response key, or a body that does not open. The last two used to end as an `operator_fault`, so
+  a relay could have the node blamed. A relayed stream that ends before anything in it opened breaks
+  as `stream_interrupted`, where a bare `[DONE]` used to read as an empty answer. A relay is credited
+  once something in its answer opened or verified, no longer for the headers alone.
+- **Unsealed stream frames are dropped.** A sealed stream carries nothing in the clear but `[DONE]`
+  and comments, and both SDKs passed any other plaintext frame on to the caller, so a relay could
+  add text or a tool call to the model's answer. A comment now passes as `: zs-keepalive` whatever
+  it said, since a CR in one starts a new line for an SSE client. TS's standalone `openSealedStream`
+  still yields a plaintext frame as `plain`: don't show it as the model's output.
+- **A plaintext error labelled `text/event-stream`** now reaches the caller as the node's error, on a
+  direct answer too, where it ended as `stream_setup`.
+- **The quote signs the upstream block.** The aux binding moves to `zs-aux-v3` and adds
+  `H_upstream`, over every field of `upstream_attestation` but its two timestamps. The posture moves
+  to `zs-posture-v2` and adds `image_upstream_base_url`, the hosted API a node's image route sends
+  to.
+- **The enclave level admits `tinfoil-gateway/v1`.** A node that seals every prompt to a model
+  enclave it appraised now meets `X-Zs-Require-TEE: enclave`, given no carve-outs and no hosted
+  image route. `aci/1` and `tinfoil/v3` nodes stay at the attested level.
+- **Node.** Signs details and errors, relay-only nodes included, and refuses a malformed nonce with
+  `400 invalid_nonce`. Lists `X-Zs-Error-Sig` in `Access-Control-Expose-Headers`: a browser reads the
+  header off the relay's response, so a relay older than 9.15 makes signed errors look forged there.
+  Mints again when the upstream block changes, not only the catalog.
+- **Replays.** An old ephemeral recipient no longer counts against the relay that carried it: the
+  node signed it into its answer to the payer's nonce, so the node is what is late rotating. TS drops
+  `recordEphemeralStaleness` and `EphemeralStalenessSink`. A node now records a reserve's
+  `proxy_recipient` when the refusal strikes the payer, so a relay that resends the refused body gets
+  `409 reserve_replayed` rather than striking the payer again. A sealed request whose ticket is
+  already used gets the new `402 ticket_used`, for ten minutes after the request that used it, where
+  it got `ticket_invalid`: a relay that sends one twice can't pass the second answer off as a refusal
+  of the first. A Solana reserve naming such a ticket's id gets `409 ticket_id_taken`.
+- **Why a minor.** A major would drop every 9.14 payer from every upgraded node. As a minor, a 9.14
+  payer keeps using a 9.15 node, except for traffic that requires a TEE: 9.14 and 9.15 refuse each
+  other's dstack-tdx evidence with `aux_binding_mismatch`. The other direction does break: a 9.15
+  payer drops every older node, whose details are unsigned, so nodes upgrade first.
+- **API.** Go: `DetailsClient.Fetch` and `FetchModel` take a `DetailsTarget` (the base URL, both ids,
+  the signing key and the payer's deployment) instead of a base URL; new `DetailsSignatureError`,
+  `ticket.SignDetails` and `SignedDetails.VerifyFor`; new `ticket.NodeError`, `wire.ErrorSigHeader`,
+  `wire.SignsErrors` and `transient.RelayedCode`; `attest.HUpstream`, and an upstream argument on
+  `attest.AuxBinding` and `VerifyAux`; `inject.SealedToModelEnclaves` and the
+  `SealedToModelEnclaves` verdict and status fields. TS mirrors each, and its `ReserveTarget` takes an
+  `errorSigner`, without which `reserve()` checks no error. `/v1/zs/operators` reports
+  `sealed_to_model_enclaves` when set.
+- **Unchanged.** `ephemeral_sig_v2` is still verified on its own. A relay can still drop or delay an
+  answer.
+
+---
+
 ## 9.14 — the legacy signing layouts are refused (minor)
 
 9.13 put a deployment-bound layout beside each legacy one and kept both accepted. `proto_version`

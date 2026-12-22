@@ -69,6 +69,10 @@ export const errorKinds: ReadonlyMap<string, Kind> = new Map<string, Kind>([
     ['build_request', 'operator_fault'],
     ['upstream_unreachable', 'interrupted'],
     ['read_upstream', 'interrupted'],
+    // A relay brought an error the node did not sign, or an answer that does
+    // not open. Not the operator's fault as far as anyone can tell, and the
+    // node may be serving the turn.
+    ['unverified_response', 'interrupted'],
     ['response_handler', 'operator_fault'],
     ['stream_setup', 'operator_fault'],
     ['operator_unsealed_response', 'operator_fault'],
@@ -175,7 +179,8 @@ const retryableProviderCodes: ReadonlySet<string> = new Set([
 // payment arrived, or the payment's verification failed and burned it (SPEC
 // §10). The others (ticket_required, bad_envelope, admission_tag_invalid,
 // reply_to_mismatch, a 413) say the SDK built the request wrong, and it would
-// build it the same way again.
+// build it the same way again, or in ticket_used's case that the node has
+// already taken the request.
 const retryableRefusalCodes: ReadonlySet<string> = new Set(['ticket_invalid', 'payment_verification_failed'])
 
 // The statuses the node itself retries.

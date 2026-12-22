@@ -254,8 +254,8 @@ type Operator struct {
 	MinChargeMicroUSDC    uint64
 
 	// FreeCreditIssuers are the free-credit issuer keys the node advertises
-	// trusting (SPEC.md § 3a "Free credits"), as it spells them. Unsigned:
-	// a node that lies here only turns credits away. Not saved with the
+	// trusting (SPEC.md § 3a "Free credits"), as it spells them.
+	// A node that lies here only turns credits away. Not saved with the
 	// catalog, so a node read from it is sent no credit until it is probed.
 	FreeCreditIssuers []string
 }
@@ -363,8 +363,8 @@ type TEEStatus struct {
 
 	// UpstreamCarveOuts is tee.Verdict.UpstreamCarveOuts: the policy rules
 	// the node's appraisal of its named upstream downgraded (SPEC § 3e).
-	// Reported for display, never routed on: the block carrying it is
-	// unsigned, so an empty list proves nothing (EnclaveOnly says why).
+	// Reported for display; routing reads SealedToModelEnclaves, which a
+	// non-empty list already rules out.
 	UpstreamCarveOuts []string
 
 	// UpstreamAppraised is tee.Verdict.UpstreamAppraised: verifier step 7
@@ -373,6 +373,11 @@ type TEEStatus struct {
 	// upstream_attested tier only when this is set, UpstreamCarveOuts is
 	// empty and the status is attested (SPEC § 3c).
 	UpstreamAppraised bool
+
+	// SealedToModelEnclaves is tee.Verdict.SealedToModelEnclaves: the node
+	// forwards only sealed to model enclaves it appraised itself, with no
+	// rule waived. Read by EnclaveOnly.
+	SealedToModelEnclaves bool
 
 	// PlaintextInEnclave is tee.Verdict.PlaintextInEnclave: the quote binds
 	// a posture saying plaintext terminates in this enclave. Read by
@@ -409,9 +414,10 @@ func (o Operator) IsTEEAttested() bool {
 }
 
 // EnclaveOnly reports whether this status meets the stricter routing level:
-// Attested, and the quote binds a posture saying the inference route ends in
-// the node's own CVM, so no upstream receives the prompt to answer it.
-// Nil-safe.
+// Attested, and the quote binds that only attested enclaves read the prompt to
+// answer it. Either the inference route ends in the node's own CVM
+// (PlaintextInEnclave), or the node forwards sealed to model enclaves it
+// appraised itself (SealedToModelEnclaves). Nil-safe.
 //
 // Attested alone admits a node whose bound posture forwards plaintext to an
 // upstream that only promises zero retention. That level stays meaningful,
@@ -424,25 +430,20 @@ func (o Operator) IsTEEAttested() bool {
 // that lists one sends what that tool sends; routing does not strip them
 // (SPEC § 3c, § 3e).
 //
-// The enclave is the node's CVM, whose CPU TEE evidence the payer checked.
-// GPU confidential-computing mode is not part of this level: a dstack-tdx
-// bundle carries no gpu_eat, and no reference verifier checks one.
+// The payer checks the node's own CPU TEE evidence. What stands behind it, the
+// node checked: under SealedToModelEnclaves the model enclaves and their GPUs,
+// by measured code whose result the quote binds (H_upstream). For a node that
+// runs the model itself, GPU confidential-computing mode is not part of this
+// level: a dstack-tdx bundle carries no gpu_eat, and no reference verifier
+// checks one.
 //
-// A node that forwards to an upstream it appraised (UpstreamAppraised) does
-// not qualify, for two reasons. Under aci/1 and tinfoil/v3 the node appraises
-// only the upstream's front enclave; the model enclave behind it is the
-// upstream's own appraisal, under its own policy (SPEC § 3c). Only
-// tinfoil-gateway/v1 has the node check the model enclave itself, and the
-// protocol is named only in the unsigned upstream_attestation block, so the
-// payer cannot tell the two apart. And the carve-out list rides the same
-// unsigned block, while the bound upstream_attested bit does not say the
-// appraisal conceded nothing, so a relay that stripped carve_outs would lift
-// a conceding node. A posture version that binds the upstream protocol and
-// whether the appraisal conceded anything is what would let this level
-// admit tinfoil-gateway/v1 routes. operator_vectors.json pins this against
-// the TypeScript SDK's isTeeEnclaveOnly.
+// UpstreamAppraised alone does not qualify. Under aci/1 and tinfoil/v3 the
+// node appraises only the upstream's front enclave; the model enclave behind
+// it is the upstream's own appraisal, under its own policy (SPEC § 3c).
+// inject.SealedToModelEnclaves holds the rule. operator_vectors.json pins this
+// against the TypeScript SDK's isTeeEnclaveOnly.
 func (s *TEEStatus) EnclaveOnly() bool {
-	return s.Attested() && s.PlaintextInEnclave
+	return s.Attested() && (s.PlaintextInEnclave || s.SealedToModelEnclaves)
 }
 
 // IsTEEEnclaveOnly reports whether the operator's current TEE status meets

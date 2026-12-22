@@ -78,7 +78,8 @@ var retryableProviderCodes = map[string]bool{
 // the payment's verification failed and burned it (SPEC §10). The other
 // refusals (ticket_required, bad_envelope, admission_tag_invalid,
 // reply_to_mismatch, a 413) say the SDK built the request wrong, and it
-// would build it the same way again.
+// would build it the same way again, or in ticket_used's case that the node
+// has already taken the request.
 var retryableRefusalCodes = map[string]bool{
 	"ticket_invalid":              true,
 	"payment_verification_failed": true,

@@ -126,9 +126,9 @@ export interface TEEStatus {
     attestedModelIds?: string[] | undefined
     /**
      * The policy rules the node's appraisal of its named upstream downgraded
-     * rather than enforced, as the verdict reports them. Reported for display,
-     * never routed on: the block carrying it is unsigned, so an absent list
-     * proves nothing (isTeeEnclaveOnly says why).
+     * rather than enforced, as the verdict reports them. Reported for display;
+     * routing reads sealedToModelEnclaves, which a non-empty list already
+     * rules out.
      */
     upstreamCarveOuts?: string[] | undefined
     /**
@@ -144,6 +144,12 @@ export interface TEEStatus {
      * terminates in this enclave. Read by isTeeEnclaveOnly.
      */
     plaintextInEnclave?: true | undefined
+    /**
+     * Verdict.sealedToModelEnclaves: the node forwards only sealed to model
+     * enclaves it appraised itself, with no rule waived. Read by
+     * isTeeEnclaveOnly.
+     */
+    sealedToModelEnclaves?: true | undefined
     /** What the verifier saw, for display; Go logs it instead. Routing reads the two checks above, never this. */
     detail?: VerdictDetail | undefined
 }
@@ -214,7 +220,7 @@ export interface Operator {
     minChargeMicroUsdc: number
     /**
      * The free-credit issuer keys the node advertises trusting (SPEC.md § 3a
-     * "Free credits"), as it spells them. Unsigned: a node that lies here only
+     * "Free credits"), as it spells them. A node that lies here only
      * turns credits away. Not saved with the catalog, so a node read from it
      * is sent no credit until it is probed.
      */
@@ -242,9 +248,11 @@ export function isTeeAttested(o: Pick<Operator, 'tee'>): boolean {
 
 /**
  * isTeeEnclaveOnly is the stricter routing level: isTeeAttested, and the
- * quote binds a posture saying the inference route ends in the node's own
- * CVM, so no upstream receives the prompt to answer it. Mirrors Go's
- * TEEStatus.EnclaveOnly, pinned by operator_vectors.json.
+ * quote binds that only attested enclaves read the prompt to answer it.
+ * Either the inference route ends in the node's own CVM (plaintextInEnclave),
+ * or the node forwards sealed to model enclaves it appraised itself
+ * (sealedToModelEnclaves). Mirrors Go's TEEStatus.EnclaveOnly, pinned by
+ * operator_vectors.json.
  *
  * isTeeAttested alone admits a node whose bound posture forwards plaintext to
  * an upstream that only promises zero retention: still a meaningful level,
@@ -256,25 +264,19 @@ export function isTeeAttested(o: Pick<Operator, 'tee'>): boolean {
  * that lists one sends what that tool sends; routing does not strip them
  * (SPEC § 3c, § 3e).
  *
- * The enclave is the node's CVM, whose CPU TEE evidence the payer checked.
- * GPU confidential-computing mode is not part of this level: a dstack-tdx
- * bundle carries no gpu_eat, and no reference verifier checks one.
+ * The payer checks the node's own CPU TEE evidence. What stands behind it, the
+ * node checked: under sealedToModelEnclaves the model enclaves and their GPUs,
+ * by measured code whose result the quote binds (H_upstream). For a node that
+ * runs the model itself, GPU confidential-computing mode is not part of this
+ * level: a dstack-tdx bundle carries no gpu_eat, and no reference verifier
+ * checks one.
  *
- * A node that forwards to an upstream it appraised (upstreamAppraised) does
- * not qualify, for two reasons. Under aci/1 and tinfoil/v3 the node appraises
- * only the upstream's front enclave; the model enclave behind it is the
- * upstream's own appraisal, under its own policy (SPEC § 3c). Only
- * tinfoil-gateway/v1 has the node check the model enclave itself, and the
- * protocol is named only in the unsigned upstream_attestation block, so the
- * payer cannot tell the two apart. And the carve-out list rides the same
- * unsigned block, while the bound upstream_attested bit does not say the
- * appraisal conceded nothing, so a relay that stripped carve_outs would lift
- * a conceding node. A posture version that binds the upstream protocol and
- * whether the appraisal conceded anything is what would let this level admit
- * tinfoil-gateway/v1 routes.
+ * upstreamAppraised alone does not qualify. Under aci/1 and tinfoil/v3 the
+ * node appraises only the upstream's front enclave; the model enclave behind
+ * it is the upstream's own appraisal, under its own policy (SPEC § 3c).
  */
 export function isTeeEnclaveOnly(o: Pick<Operator, 'tee'>): boolean {
-    return isTeeAttested(o) && o.tee?.plaintextInEnclave === true
+    return isTeeAttested(o) && (o.tee?.plaintextInEnclave === true || o.tee?.sealedToModelEnclaves === true)
 }
 
 export function servesImageGen(c: ModelCapacity): boolean {

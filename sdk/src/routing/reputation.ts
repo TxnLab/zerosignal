@@ -117,7 +117,8 @@ export class RelayReputationStore {
     /**
      * recordRelayStaleEphemeral notes that the relay served a valid but stale
      * ephemeral advertisement for some target: an older key block than the
-     * target should have.
+     * target should have. The SDK does not call it since 9.15: details are
+     * signed over the probe's nonce, so a relay cannot replay an older block.
      */
     recordRelayStaleEphemeral(relay: NodeRef): void {
         const key = nodeRefString(relay)

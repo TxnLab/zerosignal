@@ -85,8 +85,8 @@ func (s *Client) buildOperatorRequest(
 
 // nonStreamResponder handles an operator response after the raw forwarder
 // has buffered it. The responder owns what the caller sees (em.reply or
-// em.fail). Returning an error means it emitted nothing, and the forwarder
-// reports it.
+// em.fail). Returning an error means it emitted nothing, and finishReply
+// reports it: an *unopenedReply for an answer that isn't what a node seals.
 type nonStreamResponder func(em emitter, upstreamResp *http.Response, respBody []byte) error
 
 // forwardRawNonStream is the low-level non-streaming forwarder used by the
@@ -95,6 +95,8 @@ type nonStreamResponder func(em emitter, upstreamResp *http.Response, respBody [
 // supplies the final body, outbound Content-Type, and extra headers.
 //
 // baseURL is the per-operator URL from the registry; it must be non-empty.
+// sent is the request as the node receives it, which its errors are checked
+// against: under a hop, baseURL and extraHeaders are the relay's.
 func (s *Client) forwardRawNonStream(
 	ctx context.Context,
 	em emitter,
@@ -103,6 +105,7 @@ func (s *Client) forwardRawNonStream(
 	outboundContentType string,
 	extraHeaders http.Header,
 	hop *RelayHop,
+	sent sentRequest,
 	respond nonStreamResponder,
 ) {
 	// Its own cancel, so a silent body can be cut. ctx stays what attribution
@@ -124,7 +127,7 @@ func (s *Client) forwardRawNonStream(
 		// a payer hanging up mid-answer lands on this line; charging the relay
 		// for a socket the proxy tore down itself is what this seam did while it
 		// wrote to the reputation store directly.
-		s.attributeRelayHop(ctx, hop, transient.TransportFailureStatus, nil, nil)
+		s.attributeRelayHop(ctx, hop, transient.TransportFailureStatus, nil, "")
 		s.logForwardFailure(ctx, slog.LevelError, "operator request failed", endpoint, hop, err)
 		em.fail(newError("upstream_unreachable", err.Error()))
 		return
@@ -138,16 +141,7 @@ func (s *Client) forwardRawNonStream(
 		return
 	}
 
-	// Attribute the relay hop from the response: a relay-generated hop error
-	// deprioritizes the relay; anything else (target error or success) credits it.
-	s.attributeRelayHop(ctx, hop, upstreamResp.StatusCode, upstreamResp.Header, respBody)
-
-	if err := respond(em, upstreamResp, respBody); err != nil {
-		// Full detail goes to the log; client sees a generic proxy_error so
-		// we don't leak transform/decrypt internals to callers.
-		s.log.Error("response handling failed", slog.String("endpoint", endpoint), slog.Any("err", err))
-		em.fail(newError("response_handler", "operator response could not be processed"))
-	}
+	s.finishReply(ctx, em, hop, sent, upstreamResp, respBody, respond)
 }
 
 // logForwardFailure logs a forward that failed at level. One the caller ended

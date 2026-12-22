@@ -190,6 +190,11 @@
     "retryable": false
   },
   {
+    "kind": "interrupted",
+    "code": "unverified_response",
+    "retryable": true
+  },
+  {
     "kind": "upstream",
     "code": "upstream_error",
     "retryable": false
@@ -393,6 +398,12 @@
     "kind": "interrupted",
     "code": "bad_envelope",
     "node_status": 400,
+    "retryable": false
+  },
+  {
+    "kind": "interrupted",
+    "code": "ticket_used",
+    "node_status": 402,
     "retryable": false
   },
   {

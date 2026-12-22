@@ -159,6 +159,9 @@ type verdictExpect struct {
 	// PlaintextInEnclave is absent unless a passing dstack verdict carried a
 	// bound in_enclave posture.
 	PlaintextInEnclave bool `json:"plaintext_in_enclave,omitempty"`
+	// SealedToModelEnclaves is absent unless the bound posture and upstream
+	// block meet inject.SealedToModelEnclaves.
+	SealedToModelEnclaves bool `json:"sealed_to_model_enclaves,omitempty"`
 }
 
 type verdictChecks struct {
@@ -363,14 +366,15 @@ func replayVerdictCase(f *verdictVectorsFile, c verdictCase) (verdictExpect, err
 		EphemeralRecipientPubkey: c.Node.EphemeralRecipientPubkey,
 	})
 	got := verdictExpect{
-		Pass:               verdict.Pass,
-		FailureTag:         &verdict.FailureTag,
-		VerifierID:         verdict.VerifierID,
-		AttestedModelIDs:   verdict.AttestedModelIDs,
-		CarriedCalled:      called,
-		UpstreamCarveOuts:  verdict.UpstreamCarveOuts,
-		UpstreamAppraised:  verdict.UpstreamAppraised,
-		PlaintextInEnclave: verdict.PlaintextInEnclave,
+		Pass:                  verdict.Pass,
+		FailureTag:            &verdict.FailureTag,
+		VerifierID:            verdict.VerifierID,
+		AttestedModelIDs:      verdict.AttestedModelIDs,
+		CarriedCalled:         called,
+		UpstreamCarveOuts:     verdict.UpstreamCarveOuts,
+		UpstreamAppraised:     verdict.UpstreamAppraised,
+		PlaintextInEnclave:    verdict.PlaintextInEnclave,
+		SealedToModelEnclaves: verdict.SealedToModelEnclaves,
 	}
 	if c := verdict.MeasurementChecks; c != nil {
 		got.MeasurementChecks = &verdictChecks{OSImage: c.OSImage, ComposeRelease: c.ComposeRelease, ComposeHash: c.ComposeHash}
@@ -633,6 +637,23 @@ func (fx *verdictFixture) boundQuote(key string, nodeID uint64, models []inject.
 }
 
 func (fx *verdictFixture) aux(nodeID uint64, models []inject.ModelEntry, posture *inject.TEEPosture, nonce *[32]byte) [32]byte {
+	return fx.auxUpstream(nodeID, models, posture, nil, nonce)
+}
+
+// upstreamOf is the upstream_attestation a payer decodes from c's bundle.
+func (fx *verdictFixture) upstreamOf(c *verdictCase) *inject.UpstreamAttestation {
+	raw, err := json.Marshal(map[string]any{"upstream_attestation": c.Bundle["upstream_attestation"]})
+	if err != nil {
+		fx.t.Fatal(err)
+	}
+	var b inject.TEEEvidenceBundle
+	if err := json.Unmarshal(raw, &b); err != nil {
+		fx.t.Fatalf("%s: upstream_attestation: %v", c.Name, err)
+	}
+	return b.UpstreamAttestation
+}
+
+func (fx *verdictFixture) auxUpstream(nodeID uint64, models []inject.ModelEntry, posture *inject.TEEPosture, upstream *inject.UpstreamAttestation, nonce *[32]byte) [32]byte {
 	hApp, err := attest.HApp(models)
 	if err != nil {
 		fx.t.Fatalf("HApp: %v", err)
@@ -641,7 +662,11 @@ func (fx *verdictFixture) aux(nodeID uint64, models []inject.ModelEntry, posture
 	if err != nil {
 		fx.t.Fatalf("HPosture: %v", err)
 	}
-	return attest.AuxBinding(nodeID, hApp, hPosture, nonce)
+	hUpstream, err := attest.HUpstream(upstream)
+	if err != nil {
+		fx.t.Fatalf("HUpstream: %v", err)
+	}
+	return attest.AuxBinding(nodeID, hApp, hPosture, hUpstream, nonce)
 }
 
 func spliceReportData(quote, lower []byte, upper [32]byte) []byte {
@@ -1567,12 +1592,14 @@ func (fx *verdictFixture) cases() []verdictCase {
 		c.refuse(FailureAuxBindingMismatch, VerifierIDDstack)
 	})
 
-	// The posture, bound into the quote it is published with.
+	// The posture and the upstream block mutate adds, bound into the quote they
+	// are published with.
 	posture := func(name string, p *inject.TEEPosture, mutate func(*verdictCase)) {
 		add(fx.base(name), func(c *verdictCase) {
-			c.CPUReportQuote = fx.quoteNamed(name, fx.boundQuote(capturedKey, capturedNodeID, models, p, nil))
 			c.Bundle["posture"] = p
 			mutate(c)
+			c.CPUReportQuote = fx.quoteNamed(name, spliceReportData(fx.quote, attest.ReportData(capturedKey, capturedOperatorID),
+				fx.auxUpstream(capturedNodeID, models, p, fx.upstreamOf(c), nil)))
 		})
 	}
 	posture("posture_in_enclave", &inject.TEEPosture{PlaintextTerminates: inject.PlaintextInEnclave},
@@ -1610,6 +1637,69 @@ func (fx *verdictFixture) cases() []verdictCase {
 		c.Bundle["upstream_attestation"] = map[string]any{"protocol": inject.UpstreamProtocolTinfoilGatewayV1, "base_url": verdictGatewayURL}
 		c.Expect.UpstreamAppraised = true
 	})
+	// Sealed to model enclaves the node appraised: the one forwarding shape that
+	// meets the enclave level. Each case after the first moves one input.
+	block := func(edit func(map[string]any)) map[string]any {
+		b := map[string]any{
+			"protocol": inject.UpstreamProtocolTinfoilGatewayV1, "base_url": verdictGatewayURL,
+			"enclaves": []map[string]any{{"model": "m", "host": "h", "keyset_digest": "sha256:01"}},
+		}
+		edit(b)
+		return b
+	}
+	sealed := func(name string, p *inject.TEEPosture, want bool, edit func(map[string]any)) {
+		posture(name, p, func(c *verdictCase) {
+			c.Bundle["upstream_attestation"] = block(edit)
+			c.Expect.UpstreamAppraised = true
+			c.Expect.SealedToModelEnclaves = want
+		})
+	}
+	withImages := *attested
+	withImages.ImageUpstreamBaseURL = "https://api.x.ai/v1"
+	sealed("sealed_to_model_enclaves", attested, true, func(map[string]any) {})
+	sealed("sealed_with_an_image_upstream", &withImages, false, func(map[string]any) {})
+	sealed("sealed_with_no_enclave_named", attested, false, func(b map[string]any) { delete(b, "enclaves") })
+	// An empty list hashes as an absent one, so a relay can swap the two and the
+	// block still verifies. They must read the same.
+	sealed("sealed_with_an_empty_enclave_list", attested, false, func(b map[string]any) { b["enclaves"] = []any{} })
+	sealed("sealed_with_an_empty_carve_out_list", attested, true, func(b map[string]any) { b["carve_outs"] = []any{} })
+	sealed("sealed_block_for_another_upstream", attested, false, func(b map[string]any) { b["base_url"] = "https://other.example/v1" })
+	sealed("sealed_block_under_aci", attested, false, func(b map[string]any) { b["protocol"] = inject.UpstreamProtocolACI1 })
+	sealed("sealed_block_under_tinfoil_v3", attested, false, func(b map[string]any) { b["protocol"] = inject.UpstreamProtocolTinfoilV3 })
+	posture("sealed_with_a_carve_out", attested, func(c *verdictCase) {
+		c.Bundle["upstream_attestation"] = block(func(b map[string]any) { b["carve_outs"] = []string{"r:a"} })
+		c.Expect.UpstreamAppraised = true
+		c.Expect.UpstreamCarveOuts = []string{"r:a"}
+	})
+	// An xAI posture passes step 7 on zero retention, so the appraisal bit is
+	// what keeps a block beside it from counting.
+	posture("sealed_block_without_the_bound_bit", &inject.TEEPosture{
+		PlaintextTerminates: inject.PlaintextNamedUpstream, UpstreamBaseURL: "https://api.x.ai/v1", ZeroRetention: true,
+	}, func(c *verdictCase) {
+		c.Bundle["upstream_attestation"] = block(func(b map[string]any) { b["base_url"] = "https://api.x.ai/v1" })
+	})
+	posture("posture_in_enclave_names_an_image_upstream", &inject.TEEPosture{
+		PlaintextTerminates: inject.PlaintextInEnclave, ImageUpstreamBaseURL: "https://api.x.ai/v1",
+	}, func(c *verdictCase) { c.refuse(FailureAdvertisementMismatch, VerifierIDDstack) })
+	// A relay's edits to a block the quote commits to: each would raise the
+	// level, and none verifies.
+	for _, e := range []struct {
+		name string
+		was  func(map[string]any)
+	}{
+		{"upstream_carve_outs_stripped_after_the_quote", func(b map[string]any) { b["carve_outs"] = []string{"r:a"} }},
+		{"upstream_protocol_renamed_after_the_quote", func(b map[string]any) { b["protocol"] = inject.UpstreamProtocolACI1 }},
+	} {
+		name := e.name
+		add(fx.base(name), func(c *verdictCase) {
+			c.Bundle["posture"] = attested
+			c.Bundle["upstream_attestation"] = block(e.was)
+			c.CPUReportQuote = fx.quoteNamed(name, spliceReportData(fx.quote, attest.ReportData(capturedKey, capturedOperatorID),
+				fx.auxUpstream(capturedNodeID, models, attested, fx.upstreamOf(c), nil)))
+			c.Bundle["upstream_attestation"] = block(func(map[string]any) {})
+			c.refuse(FailureAuxBindingMismatch, VerifierIDDstack)
+		})
+	}
 	// V2 binds no nonce, so a block naming it is no appraisal at all.
 	posture("posture_router_attested_with_tinfoil_v2", attested, func(c *verdictCase) {
 		c.Bundle["upstream_attestation"] = map[string]any{"protocol": "tinfoil/v2", "base_url": verdictGatewayURL}

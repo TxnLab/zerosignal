@@ -68,9 +68,13 @@ var errorKinds = map[string]Kind{
 
 	// After the open: escrow holds the payer's money from here on.
 	// build_request fails on the operator- or relay-published base URL.
-	"build_request":                  KindOperatorFault,
-	"upstream_unreachable":           KindInterrupted,
-	"read_upstream":                  KindInterrupted,
+	"build_request":        KindOperatorFault,
+	"upstream_unreachable": KindInterrupted,
+	"read_upstream":        KindInterrupted,
+	// A relay brought an error the node did not sign, or an answer that does
+	// not open. Not the operator's fault as far as anyone can tell, and the
+	// node may be serving the turn.
+	"unverified_response":            KindInterrupted,
 	"response_handler":               KindOperatorFault,
 	"stream_setup":                   KindOperatorFault,
 	"operator_unsealed_response":     KindOperatorFault,

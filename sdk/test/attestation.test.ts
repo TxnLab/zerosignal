@@ -41,6 +41,7 @@ interface ProbeScenario {
         upstream_carve_outs?: string[]
         upstream_appraised?: true
         plaintext_in_enclave?: true
+        sealed_to_model_enclaves?: true
     } | null
     endpoint_status: number
     endpoint_body: string
@@ -126,6 +127,7 @@ describe('probe_attestation vectors', () => {
                       ...(sc.verdict.upstream_carve_outs !== undefined && { upstreamCarveOuts: sc.verdict.upstream_carve_outs }),
                       ...(sc.verdict.upstream_appraised !== undefined && { upstreamAppraised: sc.verdict.upstream_appraised }),
                       ...(sc.verdict.plaintext_in_enclave !== undefined && { plaintextInEnclave: sc.verdict.plaintext_in_enclave }),
+                      ...(sc.verdict.sealed_to_model_enclaves !== undefined && { sealedToModelEnclaves: sc.verdict.sealed_to_model_enclaves }),
                       ...(sc.verdict.measurement_checks !== null && {
                           detail: {
                               measurementChecks: {

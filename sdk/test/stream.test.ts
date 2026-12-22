@@ -25,6 +25,7 @@ import type { SpendGuard } from '../src/config.js'
 import type { ZsError } from '../src/errors.js'
 import { withHeaderBackstop } from '../src/header-backstop.js'
 import { IdleWatchdog, StreamIdleTimeoutError } from '../src/idle.js'
+import type { SentRequest } from '../src/node-error.js'
 import type { Fetch } from '../src/ports.js'
 import { ProtestReason, type Reserved } from '../src/parts.js'
 import { SettleSlot } from '../src/receipt-check.js'
@@ -45,6 +46,7 @@ import {
     frameSSE,
     pumpSSE,
 } from '../src/stream.js'
+import { DETAILS_PUB, DETAILS_SEED, signedError } from './details-fixtures.js'
 import { ALGO_FEES, TICKET_ID, VALID_GROUP, fixture, handleOf, recLogger } from './turn-fixtures.js'
 
 const enc = new TextEncoder()
@@ -385,7 +387,19 @@ const hopOf = (over: Partial<RelayHop> = {}): RelayHop => ({
 const SSE = { 'Content-Type': 'text/event-stream' }
 
 describe('forwardStream', () => {
-    const out = { url: 'https://node.example.com/v1/chat/completions', body: enc.encode('{}'), headers: { 'Content-Type': 'x', accept: 'application/json' } }
+    const body = enc.encode('{}')
+    const sent: SentRequest = {
+        node: { op: 9, node: 1 },
+        signingKey: DETAILS_PUB,
+        protoVersion: PROTO_VERSION,
+        deployment: new Uint8Array(32).fill(9),
+        method: 'POST',
+        path: '/v1/chat/completions',
+        rawQuery: '',
+        contentType: 'x',
+        body,
+    }
+    const out = { url: 'https://node.example.com/v1/chat/completions', body, headers: { 'Content-Type': 'x', accept: 'application/json' }, sent }
     const call = (signal?: AbortSignal, hop: RelayHop | null = null) => ({ endpoint: '/v1/chat/completions' as const, hop, signal })
     const noFallback = async () => {
         throw new Error('no fallback expected')
@@ -567,24 +581,33 @@ describe('forwardStream', () => {
         expect(t.em.failed).toMatchObject({ code: 'upstream_unreachable', message: 'timeout awaiting response headers' })
     })
 
-    it('credits the relay that forwarded an event stream', async () => {
+    // Headers alone prove nothing, since a relay can write them: the credit
+    // waits for a frame that opened, and a stream that ends before one is not
+    // the node's. A direct one is, whatever it holds.
+    it('credits the relay at the first frame that opened, once', async () => {
         const rep = new RelayReputationStore({ clock: Date.now, targetReachable: () => true })
-        const outcome = vi.spyOn(rep, 'recordRelayOutcome')
-        const t = setup(() => new Response(bodyOf(''), { status: 200, headers: SSE }))
-        await forwardStream({ ...t.deps, relayReputation: rep }, t.em as never, out, call(undefined, hopOf()), async () => identity, noFallback, {
-            value: false,
-        })
-        expect(outcome.mock.calls).toEqual([[{ op: 5, node: 0 }, true]])
+        const outcome = vi.spyOn(rep, 'recordRelayOutcome').mockImplementation(() => {})
+        const claim = vi.spyOn(rep, 'recordRelayUpstreamUnreachable').mockImplementation(() => {})
+        const run = async (text: string, hop: RelayHop | null = hopOf()) => {
+            const t = setup(() => new Response(bodyOf(text), { status: 200, headers: SSE }))
+            const opens = async (f: StreamFrame) => ({ frame: f, opened: f.event === 'zs' })
+            await forwardStream({ ...t.deps, relayReputation: rep }, t.em as never, out, call(undefined, hop), async () => opens, noFallback, {
+                value: false,
+            })
+            return [outcome.mock.calls.splice(0), claim.mock.calls.splice(0).length, t.em.interrupted]
+        }
+        for (const text of ['', 'data: [DONE]\n\n']) {
+            expect(await run(text)).toEqual([[], 1, 1])
+            expect(await run(text, null)).toEqual([[], 0, 0])
+        }
+        expect(await run('event: zs\ndata: a\n\nevent: zs\ndata: b\n\ndata: [DONE]\n\n')).toEqual([[[{ op: 5, node: 0 }, true]], 0, 0])
     })
 
-    it('hands a plain body to the buffered responder, attributing it to the relay', async () => {
-        const rep = new RelayReputationStore({ clock: Date.now, targetReachable: () => true })
-        const upstream = vi.spyOn(rep, 'recordRelayUpstreamUnreachable')
-        const body = '{"error":{"message":"down","code":"relay_upstream_unreachable"}}'
-        const t = setup(() => new Response(body, { status: 502, headers: { 'Content-Type': 'application/json' } }))
+    it('hands a plain body to the buffered responder', async () => {
+        const t = setup(() => new Response('{"a":1}', { headers: { 'Content-Type': 'application/json' } }))
         const seen: [number, string][] = []
         await forwardStream(
-            { ...t.deps, relayReputation: rep },
+            t.deps,
             t.em as never,
             out,
             call(undefined, hopOf()),
@@ -596,9 +619,28 @@ describe('forwardStream', () => {
             },
             { value: false },
         )
-        expect(seen).toEqual([[502, body]])
-        expect(upstream).toHaveBeenCalledOnce()
+        expect(seen).toEqual([[200, '{"a":1}']])
         expect(t.em.opened).toEqual([])
+    })
+
+    // The whole table is forwardBuffered's, in sealed.test.ts; this is that the
+    // stream's plain-body path runs the same check, and that labelling an error
+    // a stream doesn't get around it.
+    it.each(['application/json', 'text/event-stream'])('ends the turn on a relayed %s error the node did not sign, and passes one it did', async (type) => {
+        const rep = new RelayReputationStore({ clock: Date.now, targetReachable: () => true })
+        const upstream = vi.spyOn(rep, 'recordRelayUpstreamUnreachable')
+        const refused = () => new Response('{"error":{"message":"m","code":"ticket_required"}}', { status: 400, headers: { 'Content-Type': type } })
+        const run = async (answer: () => Response | Promise<Response>) => {
+            const t = setup(answer)
+            const fallback = vi.fn(async () => {})
+            const deps = { ...t.deps, relayReputation: rep }
+            await forwardStream(deps, t.em as never, out, call(undefined, hopOf()), async () => identity, fallback, { value: false })
+            expect(t.em.opened).toEqual([])
+            return [t.em.failed?.code, fallback.mock.calls.length, upstream.mock.calls.splice(0).length]
+        }
+        expect(await run(refused)).toEqual(['unverified_response', 0, 1])
+        const init = { method: 'POST', headers: { 'Content-Type': 'x' }, body }
+        expect(await run(() => signedError(refused(), out.url, init, sent.node, DETAILS_SEED, sent.deployment!))).toEqual([undefined, 1, 0])
     })
 
     it('reports a buffered responder that throws, and a body that won’t read', async () => {
@@ -606,8 +648,8 @@ describe('forwardStream', () => {
         await forwardStream(t.deps, t.em as never, out, call(), async () => identity, async () => {
             throw new Error('boom')
         }, { value: false })
-        expect(t.em.failed).toMatchObject({ code: 'response_handler', message: 'upstream response could not be processed' })
-        expect(t.logger.logged).toContainEqual({ level: 'error', msg: 'non-stream fallback failed', attrs: { endpoint: '/v1/chat/completions', err: 'boom' } })
+        expect(t.em.failed).toMatchObject({ code: 'response_handler', message: 'operator response could not be processed' })
+        expect(t.logger.logged).toContainEqual({ level: 'error', msg: 'response handling failed', attrs: { endpoint: '/v1/chat/completions', err: 'boom' } })
 
         const broken = new ReadableStream<Uint8Array>({
             pull(c) {
@@ -634,7 +676,7 @@ describe('forwardStream', () => {
         )
         expect(t.em.failed).toMatchObject({ code: 'stream_setup', message: 'stream could not be initialized' })
         expect(t.em.opened).toEqual([])
-        expect(t.logger.logged).toContainEqual({ level: 'error', msg: 'frame transform setup failed', attrs: { endpoint: '/v1/chat/completions', err: 'no key' } })
+        expect(t.logger.logged).toContainEqual({ level: 'error', msg: 'response handling failed', attrs: { endpoint: '/v1/chat/completions', err: 'no key' } })
     })
 
     it('reads nothing once the emitter couldn’t start the stream', async () => {
@@ -1036,7 +1078,7 @@ describe('frameFactory', () => {
         outs.push(await fn(groupFrame(s, VALID_GROUP)))
         outs.push(await fn(receiptFrame(s)))
         expect(outs.slice(0, 2).map((o) => o.frame)).toEqual(s.frames.map((pt) => frameOf({ data: pt, sealed: true })))
-        expect(outs[2]).toEqual({})
+        expect(outs[2]).toEqual({ opened: true })
         // The ack ran before the usage was handed on.
         expect(s.handle.acks.map((a) => a[1])).toEqual([VALID_GROUP])
         expect(outs[3]!.usage).toMatchObject({
@@ -1174,11 +1216,19 @@ describe('frameFactory', () => {
         expect(toolAffinity.lookup('call_��')).toEqual({ op: 7, node: 3 })
     })
 
-    it('passes an unsealed frame on as sent', async () => {
+    // A node sends nothing else in the clear, and a relay can write anything.
+    it('passes only the sentinel and comments of a frame the node didn’t seal', async () => {
         const s = await setup()
         const fn = await transform(s)
-        const done = frameOf({ data: enc.encode('[DONE]'), comment: 'c', id: '1' })
-        expect(await fn(done)).toEqual({ frame: done })
+        const done = enc.encode('[DONE]')
+        // Not the comment's text: a CR in it would end the line for an SSE client.
+        const comment = 'c\r\rdata: {"choices":[]}\r\r'
+        expect(await fn(frameOf({ data: done, comment, id: '1', retry: 5 }))).toEqual({ frame: frameOf({ data: done, comment: 'zs-keepalive' }) })
+        for (const f of [{ data: enc.encode('{"choices":[]}') }, { event: 'x', data: done }, { id: '1', retry: 5 }]) {
+            expect(await fn(frameOf(f))).toEqual({ frame: emptyFrame() })
+        }
+        // Once a stream: a relay can send any number of them.
+        expect(s.logger.logged.map((l) => l.msg)).toEqual(['dropped a stream frame the node did not seal'])
     })
 
     it('fails on a content frame that won’t open, and opens the rest in order', async () => {
@@ -1211,7 +1261,7 @@ describe('frameFactory', () => {
         const fn = await transform(s)
         for (const pt of s.frames) await fn(zs(s, pt))
         const bad = frameOf({ event: 'zs-receipt', data: enc.encode(s.sealer.sealStreamFrame(enc.encode('{"amount_charged":-1}'))) })
-        expect(await fn(bad)).toEqual({})
+        expect(await fn(bad)).toEqual({ opened: true })
         expect(s.logger.logged.map((l) => l.msg)).toContain('parse receipt frame failed')
         expect(s.handle.acks).toEqual([])
         // It opened, so it took its index; the next receipt is sealed at the one after.
@@ -1239,7 +1289,7 @@ describe('frameFactory', () => {
         const fn = await transform(s)
         for (const pt of s.frames) await fn(zs(s, pt))
         await fn(receiptFrame(s))
-        expect(await fn(receiptFrame(s))).toEqual({})
+        expect(await fn(receiptFrame(s))).toEqual({ opened: true })
         expect(s.handle.acks).toHaveLength(1)
         expect(s.logger.logged.map((l) => l.msg)).toContain('operator emitted more than one zs-receipt frame; ignoring the extra')
     })
@@ -1277,7 +1327,7 @@ describe('frameFactory', () => {
     it('takes content after a settle group that won’t open', async () => {
         const s = await setup()
         const fn = await transform(s)
-        expect(await fn(frameOf({ event: 'zs-settle-group', data: enc.encode('AAAA') }))).toEqual({})
+        expect(await fn(frameOf({ event: 'zs-settle-group', data: enc.encode('AAAA') }))).toEqual({ opened: false })
         expect((await fn(zs(s, s.frames[0]!))).frame?.data).toEqual(s.frames[0])
     })
 
@@ -1378,7 +1428,13 @@ describe('a streamed turn end to end', () => {
         await forwardStream(
             deps,
             em as never,
-            { url: 'https://node.example.com/v1/chat/completions', body: new Uint8Array(), headers: {} },
+            {
+                url: 'https://node.example.com/v1/chat/completions',
+                body: new Uint8Array(),
+                headers: {},
+                // Read only for an error, and this turn has none.
+                sent: undefined as unknown as SentRequest,
+            },
             call,
             frameFactory({ logger: deps.logger, feeUnit: ALGO_FEES, feeRate: () => null }, call, gen),
             async () => {

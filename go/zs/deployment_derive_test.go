@@ -141,7 +141,8 @@ func genesisOnlyAlgod(t *testing.T) string {
 }
 
 // New hands the genesis-derived id to the reserve client it builds, so
-// every reserve is bound.
+// every reserve is bound, and keeps it for the turns, which check a relayed
+// error's signature under it.
 func TestNew_ReserveClientGetsTheDeployment(t *testing.T) {
 	cfg := suppliedParts(t)
 	cfg.Registry, cfg.ReserveClient = nil, nil
@@ -162,6 +163,20 @@ func TestNew_ReserveClientGetsTheDeployment(t *testing.T) {
 	want, _ := ticket.AlgorandDeploymentID(genesis7(), cfg.Network.EscrowAppID)
 	if rc.Deployment != want {
 		t.Fatalf("reserve client deployment = %s, want %s", rc.Deployment, want)
+	}
+	if c.deploymentID != want {
+		t.Errorf("the turns' deployment = %s, want %s", c.deploymentID, want)
+	}
+
+	// A host's own reserve client changes nothing for the turns.
+	cfg.ReserveClient = &scriptedReserveClient{}
+	own, err := New(ctx, cfg)
+	if err != nil {
+		t.Fatalf("New with a supplied reserve client: %v", err)
+	}
+	defer own.Close()
+	if own.deploymentID != want {
+		t.Errorf("the turns' deployment = %s with a supplied reserve client, want %s", own.deploymentID, want)
 	}
 }
 

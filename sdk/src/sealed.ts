@@ -10,6 +10,7 @@
 // responder's. Nothing here fails over: once escrow opens the turn is this
 // node's.
 
+import { RelayErrorCode } from '@txnlab/zs-proto/relay'
 import type { Operator as SelectionOperator } from '@txnlab/zs-proto/selection'
 import type { Ticket } from '@txnlab/zs-proto/ticket'
 import { type RelayEvidence, TRANSPORT_FAILURE_STATUS } from '@txnlab/zs-proto/transient'
@@ -36,12 +37,13 @@ import { openAIError } from './http.js'
 import { type StreamIdle, readReply } from './idle.js'
 import { MbrDepositUnaffordableError } from './mbr.js'
 import type { Rail } from './network.js'
-import type { Operator } from './operator.js'
+import { type SentRequest, UnopenedReplyError, judgeError, sentTo } from './node-error.js'
+import { type Operator, refOf } from './operator.js'
 import type { OpenHandle, Reserved, WalletOpener } from './parts.js'
 import type { Fetch, LogAttrs, Logger } from './ports.js'
 import { opensOnChain } from './rail.js'
 import { recordRelayHopAction, relayHopAction } from './routing/attribution.js'
-import { type RelayHop, applyRelay } from './routing/relay.js'
+import { type RelayHop, applyRelay, relayRef } from './routing/relay.js'
 import type { RelayReputationStore } from './routing/reputation.js'
 import { sealRequest } from './seal.js'
 import { guardRecords } from './spend-guard.js'
@@ -69,7 +71,8 @@ export interface SealedCall {
 /**
  * BufferedResponder handles a node response the forwarder has read whole. It
  * owns what the caller sees (a reply or em.fail); throwing means it emitted
- * nothing, and the forwarder reports it. Go's nonStreamResponder.
+ * nothing, and finishReply reports it: an UnopenedReplyError for an answer that
+ * isn't what a node seals. Go's nonStreamResponder.
  */
 export type BufferedResponder = (em: Emitter, resp: Response, body: Uint8Array) => Promise<void>
 
@@ -78,6 +81,8 @@ export interface Outbound {
     url: string
     body: Uint8Array
     headers: Record<string, string>
+    /** The request as the node receives it, which its errors are checked against. */
+    sent: SentRequest
 }
 
 /** Everything the sealed run reads off the Client. */
@@ -92,6 +97,12 @@ export interface SealedDeps {
      * names the coin and pool in failure messages; absent is algorand.
      */
     rail?: Rail | undefined
+    /**
+     * The payer's own deployment id, which nodes sign their errors under.
+     * Undefined when the host supplied every network part; required as a key,
+     * so that leaving it out can't turn the check off by accident.
+     */
+    deployment: Uint8Array | undefined
     fetch: Fetch
     relayReputation?: RelayReputationStore | undefined
     logger: Logger
@@ -252,7 +263,9 @@ async function sealAndSend(deps: SealedDeps, em: Emitter, run: SealedRun, signal
     // Relayed, the envelope goes to the relay's route with the inner request
     // in its headers; it stays sealed to the target, which the relay can't open.
     const fwd = applyRelay(hop, op.baseUrl + endpoint, 'POST', operatorHeaders(ENCRYPTED_CONTENT_TYPE), endpoint)
-    const out: Outbound = { url: fwd.url, body: envelope, headers: fwd.headers }
+    const signer = { signingKey: op.ticketSigningKey, protoVersion: op.protoVersion, deployment: deps.deployment }
+    const sent = sentTo(refOf(op), signer, endpoint, ENCRYPTED_CONTENT_TYPE, envelope)
+    const out: Outbound = { url: fwd.url, body: envelope, headers: fwd.headers, sent }
     if (stream) {
         await deps.streamed(em, out, call, respond)
         return
@@ -535,7 +548,7 @@ export async function forwardBuffered(
         // Relayed, the socket was the relay's, but only once the verdict has
         // ruled out our own abort: this waits out the whole generation, so a
         // payer hanging up mid-answer lands here too.
-        attributeRelayHop(deps.relayReputation, hop, signal, TRANSPORT_FAILURE_STATUS, null, null)
+        attributeRelayHop(deps.relayReputation, hop, signal, TRANSPORT_FAILURE_STATUS, null, '')
         logForwardFailure(log, 'error', signal, 'operator request failed', endpoint, hop, err)
         em.fail(newError('upstream_unreachable', errText(err)))
         return
@@ -550,15 +563,7 @@ export async function forwardBuffered(
         return
     }
 
-    attributeRelayHop(deps.relayReputation, hop, signal, resp.status, resp.headers, body)
-
-    try {
-        await respond(em, resp, body)
-    } catch (err) {
-        // The detail is logged; the caller gets nothing of the decrypt's internals.
-        log.error('response handling failed', { endpoint, err: errText(err) })
-        em.fail(newError('response_handler', 'operator response could not be processed'))
-    }
+    await finishReply(deps, em, hop, signal, out.sent, resp, body, respond)
 }
 
 /**
@@ -603,7 +608,10 @@ export function relayEvidence(hop: RelayHop | null, headers: Headers | null, sig
 /**
  * attributeRelayHop records what a forward through hop says about the relay,
  * Go's attributeRelayHop: status is TRANSPORT_FAILURE_STATUS, with no headers
- * or body, when no response arrived. A direct route or no store records nothing.
+ * and no code, when no response arrived. A direct route or no store records
+ * nothing. code is the one to judge the response by, which for an error is
+ * judgeError's and not the body's: an error the node did not sign may be the
+ * relay's own, and must not credit it.
  */
 export function attributeRelayHop(
     store: RelayReputationStore | undefined,
@@ -611,15 +619,119 @@ export function attributeRelayHop(
     signal: AbortSignal | undefined,
     status: number,
     headers: Headers | null,
-    body: Uint8Array | null,
+    code: string,
 ): void {
     if (hop === null || store === undefined) return
-    // A success body is the answer itself; only an error is parsed for a code.
-    let code = ''
-    if ((status === TRANSPORT_FAILURE_STATUS || status >= 400) && body !== null) {
-        code = openAIError(new TextDecoder().decode(body)).code
-    }
     recordRelayHopAction(store, hop, relayHopAction(status, code, relayEvidence(hop, headers, signal)))
+}
+
+type ReplyDeps = Pick<SealedDeps, 'relayReputation' | 'logger'>
+
+/**
+ * finishReply hands a whole answer to sent to respond, and records what the
+ * answer says about the relay it came through, Go's finishReply.
+ *
+ * An answer a relay brought counts as the node's only once something shows it
+ * is: its body opens, or it is an error the node signed. Anything else ends the
+ * turn as unverified_response, since the relay may have written it: neither its
+ * code nor its text nor its Retry-After reaches the caller as the node's, and
+ * the node isn't blamed. The turn stays paid and is never resent, because the
+ * node may be serving it.
+ *
+ * signal is the one the request rode.
+ */
+export async function finishReply(
+    deps: ReplyDeps,
+    em: Emitter,
+    hop: RelayHop | null,
+    signal: AbortSignal | undefined,
+    sent: SentRequest,
+    resp: Response,
+    body: Uint8Array,
+    respond: BufferedResponder,
+): Promise<void> {
+    const sealed = !isPlaintextError(resp)
+    if (!sealed) {
+        const { code, believed } = judgeError(sent, hop, resp, body)
+        attributeRelayHop(deps.relayReputation, hop, signal, resp.status, resp.headers, code)
+        if (!believed) {
+            const claimed = openAIError(new TextDecoder().decode(body)).code
+            failUnverified(deps, em, hop, sent, resp.status, 'the node did not sign it', { claimed_code: claimed.slice(0, 64) })
+            return
+        }
+    }
+    try {
+        await respond(em, resp, body)
+    } catch (err) {
+        failReply(deps, em, hop, sent, resp.status, err, newError('response_handler', 'operator response could not be processed'))
+        return
+    }
+    // Credited only now that the body opened: the relay could have kept the
+    // node's response key and put a body of its own under it.
+    if (sealed && hop !== null) deps.relayReputation?.recordRelayOutcome(relayRef(hop), true)
+}
+
+/**
+ * isPlaintextError reports whether resp is an error the node would have written
+ * before it could seal one. Its Content-Type doesn't matter: one labelled an
+ * event stream is no less a claim to check.
+ */
+export function isPlaintextError(resp: Response): boolean {
+    return resp.status >= 400 && !resp.headers.get(RESPONSE_KEY_HEADER)
+}
+
+/**
+ * failReply ends the turn on an answer that was refused with err, Go's
+ * failReply. fallback is the error for one that is not an UnopenedReplyError. An
+ * unopened one through a relay is judged as the relay's claim that the node was
+ * unreachable, as a reserve answer that doesn't open is.
+ */
+export function failReply(
+    deps: ReplyDeps,
+    em: Emitter,
+    hop: RelayHop | null,
+    sent: SentRequest,
+    status: number,
+    err: unknown,
+    fallback: ZsError,
+): void {
+    if (err instanceof UnopenedReplyError && hop !== null) {
+        claimUnreachable(deps.relayReputation, hop)
+        failUnverified(deps, em, hop, sent, status, 'it does not open', { err: errText(err) })
+        return
+    }
+    // The detail is logged; the caller gets nothing of the decrypt's internals.
+    deps.logger.error('response handling failed', { endpoint: sent.path, err: errText(err) })
+    em.fail(err instanceof UnopenedReplyError ? err.direct : fallback)
+}
+
+/**
+ * claimUnreachable records a relayed answer that nothing shows to be the
+ * node's, whatever its status, as a relay_upstream_unreachable from that relay.
+ */
+export function claimUnreachable(store: RelayReputationStore | undefined, hop: RelayHop): void {
+    attributeRelayHop(store, hop, undefined, 502, null, RelayErrorCode.UpstreamUnreachable)
+}
+
+function failUnverified(
+    deps: ReplyDeps,
+    em: Emitter,
+    hop: RelayHop | null,
+    sent: SentRequest,
+    status: number,
+    why: string,
+    detail: LogAttrs,
+): void {
+    deps.logger.warn("a relay brought an answer that may not be the node's", {
+        endpoint: sent.path,
+        operator_id: sent.node.op,
+        node_id: sent.node.node,
+        ...relayAttrs(hop),
+        status,
+        why,
+        ...detail,
+    })
+    em.fail(newError('unverified_response', `the relay's answer (HTTP ${status}) can't be shown to be the node's: ${why}`))
 }
 
 /**

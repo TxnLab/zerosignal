@@ -23,7 +23,8 @@ const (
 
 	// BusyCodeRateLimited: a fixed-window token bucket; the answer holds for
 	// the rest of the window. A relay's own per-IP throttle also answers with
-	// it, ahead of its relay handler, and is indistinguishable here.
+	// it, ahead of its relay handler; RelayedCode drops that one, which the
+	// target did not sign.
 	BusyCodeRateLimited = "rate_limited"
 
 	// BusyCodeBanned: the penalty box, lasting a minute to a day. No retry

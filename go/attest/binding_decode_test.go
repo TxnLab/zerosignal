@@ -42,13 +42,14 @@ func TestVerifyAux_WrongTypesMatchTypeScript(t *testing.T) {
 		{"posture zero_retention string", `{"app_models":` + entry + `,"nonce":"` + hex + `","posture":{"zero_retention":"true"}}`, TagPosturePreimageInvalid},
 		{"posture url number", `{"app_models":` + entry + `,"nonce":"` + hex + `","posture":{"upstream_base_url":1}}`, TagPosturePreimageInvalid},
 		{"posture upstream_attested string", `{"app_models":` + entry + `,"nonce":"` + hex + `","posture":{"upstream_attested":"true"}}`, TagPosturePreimageInvalid},
+		{"posture image url number", `{"app_models":` + entry + `,"nonce":"` + hex + `","posture":{"image_upstream_base_url":1}}`, TagPosturePreimageInvalid},
 		{"posture later duplicate wins", `{"app_models":` + entry + `,"nonce":"` + hex + `","posture":{"zero_retention":true,"zero_retention":1}}`, TagPosturePreimageInvalid},
 		// Both faults: H_app is checked first in both languages, so the tag
 		// names the catalog.
 		{"app_models and posture both bad", `{"app_models":"x","nonce":"` + hex + `","posture":[]}`, TagHAppPreimageInvalid},
 		// Controls: shapes both languages hash, so they reach the comparison.
 		{"posture unknown key ignored", `{"app_models":` + entry + `,"nonce":"` + hex + `","posture":{"Zero_Retention":"x"}}`, TagAuxBindingMismatch},
-		{"posture null fields", `{"app_models":` + entry + `,"nonce":"` + hex + `","posture":{"plaintext_terminates":null,"zero_retention":null}}`, TagAuxBindingMismatch},
+		{"posture null fields", `{"app_models":` + entry + `,"nonce":"` + hex + `","posture":{"plaintext_terminates":null,"upstream_base_url":null,"zero_retention":null,"upstream_attested":null,"image_upstream_base_url":null}}`, TagAuxBindingMismatch},
 	} {
 		var b inject.TEEEvidenceBundle
 		if err := json.Unmarshal([]byte(tc.doc), &b); err != nil {
@@ -57,7 +58,7 @@ func TestVerifyAux_WrongTypesMatchTypeScript(t *testing.T) {
 		}
 		var h ReportDataHalves
 		for _, ch := range []*[32]byte{nil, &challenge} {
-			if got := AuxFailureTag(h.VerifyAux(7, b.AppModels, b.Posture, b.Nonce, ch)); got != tc.want {
+			if got := AuxFailureTag(h.VerifyAux(7, b.AppModels, b.Posture, b.UpstreamAttestation, b.Nonce, ch)); got != tc.want {
 				t.Errorf("%s (challenged=%v): tag %q, want %q", tc.name, ch != nil, got, tc.want)
 			}
 		}

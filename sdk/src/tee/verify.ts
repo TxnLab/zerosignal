@@ -15,6 +15,7 @@ import {
     TEE_MODE_DSTACK_TDX,
     epochNanosFromMillis,
     parseRFC3339,
+    sealedToModelEnclaves,
     upstreamAttested,
 } from '@txnlab/zs-proto/inject'
 import { decodeGoStdBase64 } from '@txnlab/zs-proto/ticket'
@@ -161,6 +162,7 @@ export class BundleVerifier implements Verifier {
                     const carveOuts = bundle.upstream_attestation?.carve_outs ?? []
                     if (carveOuts.length > 0) passed.upstreamCarveOuts = carveOuts
                 }
+                if (sealedToModelEnclaves(bundle.posture, bundle.upstream_attestation)) passed.sealedToModelEnclaves = true
                 return passed
             }
             default:

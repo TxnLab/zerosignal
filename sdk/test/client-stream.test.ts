@@ -706,6 +706,18 @@ describe('Client.stream’s wiring', () => {
         await h.c.close()
     })
 
+    // Without the deployment id nothing can be checked, and a relay's own error
+    // would pass as the node's.
+    it.each([false, true])('checks a relayed error under the deployment it read, stream=%s', async (stream) => {
+        const forged = async () => new Response('{"error":{"message":"FORGED","code":"ticket_required"}}', { status: 400 })
+        const h = await harness({ relay: true, stream, config: { fetch: forged } })
+        h.p.deployment = new Uint8Array(32).fill(9)
+        const st = h.c.stream({ endpoint: CHAT, body: h.body })
+        await expect(st.text()).rejects.toMatchObject({ code: 'unverified_response' })
+        expect(st.err!.message).not.toContain('FORGED')
+        await h.c.close()
+    })
+
     // The Client hands a turn the relay pool its own requests ride. Without
     // it a relayed turn's settle ack has no route and the payer broadcasts
     // the group from its own IP, as before 9.12.

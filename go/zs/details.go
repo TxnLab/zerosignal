@@ -7,6 +7,9 @@ package zs
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -20,6 +23,7 @@ import (
 	"github.com/TxnLab/zerosignal/go/httpx"
 	"github.com/TxnLab/zerosignal/go/inject"
 	protorelay "github.com/TxnLab/zerosignal/go/relay"
+	"github.com/TxnLab/zerosignal/go/ticket"
 	"github.com/TxnLab/zerosignal/go/transient"
 	"github.com/TxnLab/zerosignal/go/wire"
 )
@@ -88,8 +92,36 @@ func (e *RelayUpstreamUnreachableError) Error() string {
 		e.RelayID, e.RelayNodeID, e.RelayURL, e.Status, protorelay.CodeUpstreamUnreachable)
 }
 
-// DetailsBodyError is a 2xx details response whose body could not be read or
-// decoded. The node answered, so a relay that carried it forwarded correctly.
+// DetailsSignatureError is a details response the target did not provably sign
+// for this request (SPEC § 3c "Signed details", § 10 "Signed errors"): a 2xx
+// altered, replayed, unsigned, cut short, or not the envelope at all, or a
+// relayed error status. Probed directly it is the target's failure, and always
+// a 2xx. Through a relay it says nothing certain about the target, since the
+// relay may have written it, so a probe rotates past the relay as it does for a
+// RelayUpstreamUnreachableError, and only when no relay brings a signed answer
+// is the target down.
+type DetailsSignatureError struct {
+	Err error
+}
+
+func (e *DetailsSignatureError) Error() string { return "details: " + e.Err.Error() }
+
+func (e *DetailsSignatureError) Unwrap() error { return e.Err }
+
+// DetailsTarget is the node a details probe asks and holds the answer to.
+// Everything but BaseURL is what the signature is checked against, so it comes
+// from the chain and the payer's own config, never from the node.
+type DetailsTarget struct {
+	BaseURL    string
+	OperatorID uint64
+	NodeID     uint64
+	SigningKey ed25519.PublicKey
+	Deployment ticket.DeploymentID
+}
+
+// DetailsBodyError is a details document the target signed for this request that
+// does not decode. The signature shows a relay that carried it forwarded
+// correctly.
 type DetailsBodyError struct {
 	Err error
 }
@@ -98,32 +130,29 @@ func (e *DetailsBodyError) Error() string { return e.Err.Error() }
 
 func (e *DetailsBodyError) Unwrap() error { return e.Err }
 
-// relayErrorCode best-effort extracts the OpenAI-shaped error "code" from a
-// relay's (>=400) error body. Returns "" when the body isn't that shape — in
-// which case the caller treats it as a target-side failure, since a relay
-// forwards the target's own error responses verbatim and those never carry a
-// relay_ code.
-func relayErrorCode(body io.Reader) string {
-	var parsed struct {
-		Error struct {
-			Code string `json:"code"`
-		} `json:"error"`
-	}
-	raw, err := io.ReadAll(io.LimitReader(body, 8*1024))
-	if err != nil {
-		return ""
-	}
-	if json.Unmarshal(raw, &parsed) != nil {
-		return ""
-	}
-	return parsed.Error.Code
+// DetailsHTTPError is the target's own error status: answered directly, or
+// signed for this request and brought by a relay, which thereby forwarded it.
+type DetailsHTTPError struct {
+	Status int
 }
+
+func (e *DetailsHTTPError) Error() string {
+	return fmt.Sprintf("details endpoint returned %d %s", e.Status, http.StatusText(e.Status))
+}
+
+const detailsPath = "/v1/zs/details"
 
 // DefaultDetailsFetchTimeout bounds a single /v1/zs/details probe.
 // The fetch is best-effort: operators that don't respond in time keep
 // their capability data empty and we move on. Keep this small so a
 // slow operator doesn't delay startup materially.
 const DefaultDetailsFetchTimeout = 2 * time.Second
+
+// maxDetailsResponseBytes caps a signed details answer. It is twice
+// maxOperatorResponseBytes because the document travels inside a JSON string,
+// where each quote takes two bytes: a document that fits the plain cap still
+// fits once wrapped.
+const maxDetailsResponseBytes = 2 * maxOperatorResponseBytes
 
 // DefaultDetailsConcurrency caps concurrent per-operator details probes in
 // one refresh cycle (see ChainOperatorSource.DetailsConcurrency). Sized to
@@ -158,39 +187,44 @@ func NewDetailsClient(client *http.Client, timeout time.Duration) *DetailsClient
 	return &DetailsClient{HTTP: client, Timeout: timeout}
 }
 
-// detailsQuery builds the optional "?model=…&expand=…" suffix for a deep
-// per-model details probe (SPEC §3c "Deep model details"). Empty when
-// neither is set — the lean bare-list probe. model is escaped (ids carry
-// "/", e.g. "Qwen/Qwen2.5-7B"); expand tokens are comma-joined.
-func detailsQuery(model string, expand []string) string {
-	if model == "" && len(expand) == 0 {
-		return ""
-	}
-	q := url.Values{}
+// detailsQuery builds a probe's query string: the nonce, plus "model" and
+// "expand" for a deep per-model probe (SPEC §3c "Deep model details"). model is
+// escaped (ids carry "/", e.g. "Qwen/Qwen2.5-7B"); expand tokens are
+// comma-joined. The answer's signature covers this string byte for byte.
+func detailsQuery(nonce, model string, expand []string) string {
+	q := url.Values{"nonce": {nonce}}
 	if model != "" {
 		q.Set("model", model)
 	}
 	if len(expand) > 0 {
 		q.Set("expand", strings.Join(expand, ","))
 	}
-	return "?" + q.Encode()
+	return q.Encode()
 }
 
-// Fetch issues a lean GET to baseURL + "/v1/zs/details" and returns the
-// decoded advertisement. Any error (network, non-2xx, malformed JSON)
-// is returned to the caller — Fetch does NOT silently swallow them so
-// startup can log each failure. Callers decide whether to abort or
-// proceed with empty capabilities.
+// newDetailsNonce is a fresh request nonce, 32 random bytes in hex. It never
+// repeats, so a signed answer to it cannot be an older one replayed.
+func newDetailsNonce() string {
+	var b [32]byte
+	_, _ = rand.Read(b[:]) // never fails (crypto/rand)
+	return hex.EncodeToString(b[:])
+}
+
+// Fetch issues a lean GET to target's /v1/zs/details and returns the
+// advertisement, which the target signed for this request. Any error (network,
+// non-2xx, a bad signature, malformed JSON) is returned to the caller — Fetch
+// does NOT silently swallow them so startup can log each failure. Callers
+// decide whether to abort or proceed with empty capabilities.
 // When hop is non-nil the probe is routed through that relay (transport-privacy
 // mode); the relay forwards the inner GET to the target's details endpoint and
 // returns the response verbatim, so the parsing below is unchanged. A nil hop
 // probes the target directly.
-func (c *DetailsClient) Fetch(ctx context.Context, baseURL string, hop *RelayHop) (inject.OperatorDetails, error) {
-	return c.fetch(ctx, baseURL, "/v1/zs/details", hop)
+func (c *DetailsClient) Fetch(ctx context.Context, target DetailsTarget, hop *RelayHop) (inject.OperatorDetails, error) {
+	return c.fetch(ctx, target, detailsQuery(newDetailsNonce(), "", nil), hop)
 }
 
 // FetchModel issues the per-model deep details probe (SPEC §3c) — a GET to
-// baseURL + "/v1/zs/details?model=<id>&expand=<tokens>". This is the
+// target's "/v1/zs/details?model=<id>&expand=<tokens>". This is the
 // proxy's drill-in primitive: the node scopes to the one model and assembles
 // the requested verbose field groups (coordinates / digest), which the proxy
 // returns verbatim rather than aggregating (they describe one node's served
@@ -198,18 +232,27 @@ func (c *DetailsClient) Fetch(ctx context.Context, baseURL string, hop *RelayHop
 // Fetch; only the inner path carries the query. Unknown expand tokens are
 // harmless (the node ignores them). The deep-path rail; the taxonomy /
 // integrity enrichers populate the returned field groups. See SPEC §3c.
-func (c *DetailsClient) FetchModel(ctx context.Context, baseURL, model string, expand []string, hop *RelayHop) (inject.OperatorDetails, error) {
-	return c.fetch(ctx, baseURL, "/v1/zs/details"+detailsQuery(model, expand), hop)
+func (c *DetailsClient) FetchModel(ctx context.Context, target DetailsTarget, model string, expand []string, hop *RelayHop) (inject.OperatorDetails, error) {
+	return c.fetch(ctx, target, detailsQuery(newDetailsNonce(), model, expand), hop)
 }
 
-// fetch is the shared probe core. innerPath is the target-relative path
-// (with any "?model=…&expand=…" query); it doubles as the relay inner path
-// so a relayed deep probe forwards the query verbatim.
-func (c *DetailsClient) fetch(ctx context.Context, baseURL, innerPath string, hop *RelayHop) (inject.OperatorDetails, error) {
-	trimmed := strings.TrimRight(baseURL, "/")
+// fetch is the shared probe core. The path and query it asks the target for
+// double as the relay inner path, so a relayed probe forwards the query
+// verbatim.
+func (c *DetailsClient) fetch(ctx context.Context, target DetailsTarget, rawQuery string, hop *RelayHop) (inject.OperatorDetails, error) {
+	trimmed := strings.TrimRight(target.BaseURL, "/")
 	if trimmed == "" {
 		return inject.OperatorDetails{}, fmt.Errorf("empty operator base_url")
 	}
+	// Refused before sending: no answer could verify, and through a relay that
+	// would read as the relay tampering.
+	if target.Deployment.IsZero() {
+		return inject.OperatorDetails{}, errDetailsUnknownPayerDeployment
+	}
+	if len(target.SigningKey) != ed25519.PublicKeySize {
+		return inject.OperatorDetails{}, fmt.Errorf("details: operator signing key is %d bytes, want %d", len(target.SigningKey), ed25519.PublicKeySize)
+	}
+	innerPath := detailsPath + "?" + rawQuery
 	endpoint := trimmed + innerPath
 
 	fetchCtx := ctx
@@ -264,22 +307,28 @@ func (c *DetailsClient) fetch(ctx context.Context, baseURL, innerPath string, ho
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
-		// In relay mode, a relay-generated error code means the relay (outer
-		// hop) failed, not the target — classify it so the caller doesn't
-		// blame the target. relay_upstream_unreachable is the relay's claim
-		// about the target, returned as its own type; any non-relay code (the
-		// target's own error, forwarded verbatim) falls through as a
-		// target-side failure.
+		// In relay mode only an error the target signed for this request is its
+		// own (SPEC § 10 "Signed errors"). Unsigned, a relay-generated code
+		// means the relay (outer hop) failed; relay_upstream_unreachable is the
+		// relay's claim about the target, returned as its own type; and anything
+		// else is an answer the target did not sign, as an unsigned 2xx is.
 		if hop != nil {
-			// One read: relayErrorCode CONSUMES the body, so it must not be
-			// called twice.
-			code := relayErrorCode(resp.Body)
-			if code == "" && fetchCtx.Err() != nil {
+			body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxOperatorResponseBytes))
+			if readErr != nil && fetchCtx.Err() != nil {
 				// Ended while reading the body: we can't tell a relay code
 				// from the target's own error, so blame neither.
 				return inject.OperatorDetails{}, callerAbortedHop(
 					fmt.Errorf("read relay error body for %d %s: %w", resp.StatusCode, resp.Status, fetchCtx.Err()))
 			}
+			sigErr := sentRequest{
+				operatorID: target.OperatorID, nodeID: target.NodeID,
+				signingKey: target.SigningKey, deployment: target.Deployment,
+				method: http.MethodGet, path: detailsPath, rawQuery: rawQuery,
+			}.verify(resp, body)
+			if sigErr == nil {
+				return inject.OperatorDetails{}, &DetailsHTTPError{Status: resp.StatusCode}
+			}
+			code := openAIErrorCode(body)
 			if protorelay.IsHopErrorCode(code) {
 				return inject.OperatorDetails{}, &RelayHopError{
 					RelayID:     hop.RelayID,
@@ -314,7 +363,7 @@ func (c *DetailsClient) fetch(ctx context.Context, baseURL, innerPath string, ho
 			// of those previously benched the healthy target.
 			//
 			// Three gates remain load-bearing. A MARKED response falls through:
-			// the relay did forward, so the status is the target's. A PRE-FLOOR
+			// the relay did forward, so the status may be the target's. A PRE-FLOOR
 			// relay falls through: it owes no header, and charging it would
 			// blame the entire un-upgraded fleet. And a status outside
 			// transient.IsRelayFrontDoorStatus falls through — most notably a
@@ -336,24 +385,33 @@ func (c *DetailsClient) fetch(ctx context.Context, baseURL, innerPath string, ho
 						resp.StatusCode, resp.Status, wire.RelayHopHeader),
 				}
 			}
+			return inject.OperatorDetails{}, &DetailsSignatureError{Err: fmt.Errorf("HTTP %d: %w", resp.StatusCode, sigErr)}
 		}
-		return inject.OperatorDetails{}, fmt.Errorf("details endpoint returned %d %s", resp.StatusCode, resp.Status)
+		return inject.OperatorDetails{}, &DetailsHTTPError{Status: resp.StatusCode}
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxOperatorResponseBytes))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxDetailsResponseBytes))
 	if err != nil {
 		err = fmt.Errorf("read details body: %w", err)
-		// A deadline or cancel mid-body is a slow or abandoned read, not a
-		// body the target got wrong.
+		// A deadline or cancel mid-body is a slow or abandoned read, and says
+		// nothing about either hop.
 		if fetchCtx.Err() != nil {
 			if hop != nil {
 				return inject.OperatorDetails{}, callerAbortedHop(err)
 			}
 			return inject.OperatorDetails{}, err
 		}
-		return inject.OperatorDetails{}, &DetailsBodyError{Err: err}
+		// Nothing was verified, so a relay may have cut it short.
+		return inject.OperatorDetails{}, &DetailsSignatureError{Err: err}
+	}
+	var signed ticket.SignedDetails
+	if err := json.Unmarshal(raw, &signed); err != nil {
+		return inject.OperatorDetails{}, &DetailsSignatureError{Err: fmt.Errorf("decode signed details: %w", err)}
+	}
+	if err := signed.VerifyFor(target.SigningKey, target.OperatorID, target.NodeID, target.Deployment, rawQuery); err != nil {
+		return inject.OperatorDetails{}, &DetailsSignatureError{Err: err}
 	}
 	var out inject.OperatorDetails
-	if err := json.Unmarshal(raw, &out); err != nil {
+	if err := json.Unmarshal([]byte(signed.Details), &out); err != nil {
 		return inject.OperatorDetails{}, &DetailsBodyError{Err: fmt.Errorf("decode details: %w", err)}
 	}
 	return out, nil

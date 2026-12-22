@@ -46,6 +46,11 @@ export interface Parts {
      * supplied registry. Nothing at runtime reads it: tests drive its probes.
      */
     source: ChainOperatorSource | undefined
+    /**
+     * The deployment id read off the chain, which nodes sign their errors
+     * under. Undefined when the host supplied every network part.
+     */
+    deployment: Uint8Array | undefined
     /** Stops the registry create built, which close calls; undefined with a supplied one. */
     stopRegistry: (() => Promise<void>) | undefined
     /** Fetches and holds the credits a free Solana reserve carries; undefined carries none. */

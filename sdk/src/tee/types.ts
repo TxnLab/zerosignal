@@ -47,12 +47,9 @@ export interface Verdict {
      * The bundle's upstream_attestation.carve_outs on a passing dstack verdict
      * whose bound posture says the node appraises its named upstream: each
      * policy rule that appraisal downgraded rather than enforced (SPEC § 3e).
-     * Reported for display; no routing level reads it (isTeeEnclaveOnly says
-     * why). The block is unsigned, so this is the node's
-     * own admission and a relay could remove it: a non-empty list caps what
-     * the upstream appraisal means, while an absent one proves nothing.
-     * Undefined on a refusal, when the posture claims no appraisal, and when
-     * the list is empty. Mirrors tee.Verdict.UpstreamCarveOuts.
+     * Bound since 9.15, so undefined on an appraised upstream means the
+     * measured node waived nothing. Undefined too on a refusal and when the
+     * posture claims no appraisal. Mirrors tee.Verdict.UpstreamCarveOuts.
      */
     upstreamCarveOuts?: string[]
     /**
@@ -68,12 +65,18 @@ export interface Verdict {
     /**
      * True on a passing dstack verdict whose posture says plaintext
      * terminates in this enclave. The posture is committed by H_posture, so
-     * unlike the upstream block this is a claim the quote binds. Undefined on
-     * any refusal, on a stub (whose posture nothing verified), and when the
-     * posture is absent or names an upstream. Mirrors
-     * tee.Verdict.PlaintextInEnclave.
+     * this is a claim the quote binds. Undefined on any refusal, on a stub
+     * (whose posture nothing verified), and when the posture is absent or
+     * names an upstream. Mirrors tee.Verdict.PlaintextInEnclave.
      */
     plaintextInEnclave?: true
+    /**
+     * sealedToModelEnclaves on a passing dstack verdict: the node forwards,
+     * but only sealed to model enclaves it appraised itself with no rule
+     * waived. Both inputs are bound (H_posture, H_upstream). Undefined on any
+     * refusal and on a stub. Mirrors tee.Verdict.SealedToModelEnclaves.
+     */
+    sealedToModelEnclaves?: true
     /**
      * What the verifier saw. Display only, except measurementChecks, which
      * routing reads through probeAttestation's TEEStatus.

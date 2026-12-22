@@ -448,72 +448,90 @@
       "why": "A little-endian implementation agrees with a big-endian one on id 0 and on nothing else, so this case alone cannot tell them apart — it is here to pair with the ones below.",
       "node_id": "0",
       "h_app_hex": "86097ce8ac700d38448258745c15beca14c43ecff86f94ec1dce3f1767be0e8b",
-      "h_posture_hex": "f60e38bb5e542d1c5f6af42de0784e8ddb9ba689b881e80c3b60731954affd32",
+      "h_posture_hex": "2f529a4baf6d276d5f2b4c697f1e9835cd34b233b579760f50ce7c183912ff59",
+      "h_upstream_hex": "8b7164ba7b17620f08f9976f910af8bf4391d9f4cea12296d75bfa424ccc0b0e",
       "nonce_hex": "",
-      "expected_hex": "f03878f77ab5dfd9ebf16f1fd9497283514342fb378a1d06cf0bba50ab6726e8"
+      "expected_hex": "e97608e1554c29cbbb79a6b0191c54a6fb220844f234f20952e422f353d3f343"
     },
     {
       "name": "small node id",
       "why": "The ordinary case.",
       "node_id": "42",
       "h_app_hex": "24ef47a813ffc809daf76687bc76cd9b244398c15bf7f8dfb1412de8c9409aa5",
-      "h_posture_hex": "f60e38bb5e542d1c5f6af42de0784e8ddb9ba689b881e80c3b60731954affd32",
+      "h_posture_hex": "2f529a4baf6d276d5f2b4c697f1e9835cd34b233b579760f50ce7c183912ff59",
+      "h_upstream_hex": "8b7164ba7b17620f08f9976f910af8bf4391d9f4cea12296d75bfa424ccc0b0e",
       "nonce_hex": "",
-      "expected_hex": "58b7559f921471ee2b2f298e7bbccd3514c6816eec8d5b9cd42e89d57a6c6e8f"
+      "expected_hex": "2564ebef41658efd64e2352b1ca0137fbc03275a756fedf3edbbf1f674cfba30"
     },
     {
       "name": "node id above 32 bits",
       "why": "Catches a 32-bit truncation that every small id hides.",
       "node_id": "8589934592",
       "h_app_hex": "24ef47a813ffc809daf76687bc76cd9b244398c15bf7f8dfb1412de8c9409aa5",
-      "h_posture_hex": "f60e38bb5e542d1c5f6af42de0784e8ddb9ba689b881e80c3b60731954affd32",
+      "h_posture_hex": "2f529a4baf6d276d5f2b4c697f1e9835cd34b233b579760f50ce7c183912ff59",
+      "h_upstream_hex": "8b7164ba7b17620f08f9976f910af8bf4391d9f4cea12296d75bfa424ccc0b0e",
       "nonce_hex": "",
-      "expected_hex": "4b9aa258374f8c904de828a8f9117f6e943ba5b4c5fa4b785845fbe653d7dfa4"
+      "expected_hex": "29790fbae425cc9b1432ccd68dd875ea1518e9ff5731b4e6e377b44d496a4ab8"
     },
     {
       "name": "max uint64 node id",
       "why": "The boundary that forces node_id to ride as a decimal string rather than a JSON number.",
       "node_id": "18446744073709551615",
       "h_app_hex": "24ef47a813ffc809daf76687bc76cd9b244398c15bf7f8dfb1412de8c9409aa5",
-      "h_posture_hex": "f60e38bb5e542d1c5f6af42de0784e8ddb9ba689b881e80c3b60731954affd32",
+      "h_posture_hex": "2f529a4baf6d276d5f2b4c697f1e9835cd34b233b579760f50ce7c183912ff59",
+      "h_upstream_hex": "8b7164ba7b17620f08f9976f910af8bf4391d9f4cea12296d75bfa424ccc0b0e",
       "nonce_hex": "",
-      "expected_hex": "884251ffca08b2c21177311770c7d3b7a2c59a3bb69882d42cd169ce0d8a9238"
+      "expected_hex": "8c1614b239e713a2f1a0765cc136b5f49a723cb672c769bda4839818449cb3e3"
     },
     {
       "name": "absent nonce",
       "why": "Paired with the next case.",
       "node_id": "7",
       "h_app_hex": "24ef47a813ffc809daf76687bc76cd9b244398c15bf7f8dfb1412de8c9409aa5",
-      "h_posture_hex": "f60e38bb5e542d1c5f6af42de0784e8ddb9ba689b881e80c3b60731954affd32",
+      "h_posture_hex": "2f529a4baf6d276d5f2b4c697f1e9835cd34b233b579760f50ce7c183912ff59",
+      "h_upstream_hex": "8b7164ba7b17620f08f9976f910af8bf4391d9f4cea12296d75bfa424ccc0b0e",
       "nonce_hex": "",
-      "expected_hex": "12855f91459111ba6fde167ec23e9c7877e44f86d4c15a086c0909e55baa4efe"
+      "expected_hex": "84f1d6dae2048b4fb87c180a2dc84982c3844a8e771e3b849b4b820c26e013a2"
     },
     {
       "name": "explicit all-zero nonce",
       "why": "THE PAIR: it must produce the IDENTICAL digest to an absent nonce, because absent IS 32 zero bytes. That is why 'I supplied a nonce and got zeros back' cannot be detected here and must be a verifier-side failure — this function cannot see what was asked for.",
       "node_id": "7",
       "h_app_hex": "24ef47a813ffc809daf76687bc76cd9b244398c15bf7f8dfb1412de8c9409aa5",
-      "h_posture_hex": "f60e38bb5e542d1c5f6af42de0784e8ddb9ba689b881e80c3b60731954affd32",
+      "h_posture_hex": "2f529a4baf6d276d5f2b4c697f1e9835cd34b233b579760f50ce7c183912ff59",
+      "h_upstream_hex": "8b7164ba7b17620f08f9976f910af8bf4391d9f4cea12296d75bfa424ccc0b0e",
       "nonce_hex": "0000000000000000000000000000000000000000000000000000000000000000",
-      "expected_hex": "12855f91459111ba6fde167ec23e9c7877e44f86d4c15a086c0909e55baa4efe"
+      "expected_hex": "84f1d6dae2048b4fb87c180a2dc84982c3844a8e771e3b849b4b820c26e013a2"
     },
     {
       "name": "a real nonce",
       "why": "The on-demand ?nonce= path. Different digest for the same catalog and node, which is the whole point of liveness.",
       "node_id": "7",
       "h_app_hex": "24ef47a813ffc809daf76687bc76cd9b244398c15bf7f8dfb1412de8c9409aa5",
-      "h_posture_hex": "f60e38bb5e542d1c5f6af42de0784e8ddb9ba689b881e80c3b60731954affd32",
+      "h_posture_hex": "2f529a4baf6d276d5f2b4c697f1e9835cd34b233b579760f50ce7c183912ff59",
+      "h_upstream_hex": "8b7164ba7b17620f08f9976f910af8bf4391d9f4cea12296d75bfa424ccc0b0e",
       "nonce_hex": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
-      "expected_hex": "45be50db1df05e80620adceded9bd9f8b9fd1be1c6b88b343a176d4b6db30c43"
+      "expected_hex": "dfc1a1072282eb197ac49bd35fed6d86e0005bdf5b563c9877225c9a29003958"
     },
     {
       "name": "a named-upstream posture",
-      "why": "H_posture sits between H_app and the nonce; swapping the two 32-byte fields must change the digest, which only a case with both non-trivial can show.",
+      "why": "H_posture sits between H_app and H_upstream; swapping two 32-byte fields must change the digest, which only a case with both non-trivial can show.",
       "node_id": "7",
       "h_app_hex": "24ef47a813ffc809daf76687bc76cd9b244398c15bf7f8dfb1412de8c9409aa5",
-      "h_posture_hex": "dc63cd7878a74bb255c412a3546d96fa4eb4e78db6e974cf57afd0ab234281cf",
+      "h_posture_hex": "3f3b278dac7bfb8e0fa693c63d3556bd7528817a254256ff5285c5e29b494a0b",
+      "h_upstream_hex": "8b7164ba7b17620f08f9976f910af8bf4391d9f4cea12296d75bfa424ccc0b0e",
       "nonce_hex": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
-      "expected_hex": "c8d91efa99e0fe331fe20948ce808ae46fe9bc762a8e14dfb55e45cb5066dce1"
+      "expected_hex": "1c89e37bc5be9494c3f44f2387d78c9baf4734e47cafa776b2a07fd21d3dc711"
+    },
+    {
+      "name": "an upstream block",
+      "why": "H_upstream sits between H_posture and the nonce, for the same reason.",
+      "node_id": "7",
+      "h_app_hex": "24ef47a813ffc809daf76687bc76cd9b244398c15bf7f8dfb1412de8c9409aa5",
+      "h_posture_hex": "3f3b278dac7bfb8e0fa693c63d3556bd7528817a254256ff5285c5e29b494a0b",
+      "h_upstream_hex": "ded228055c42f3b1edb20020f69dcacc45bd02ec8bba8040a57d9e1b0f67a283",
+      "nonce_hex": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+      "expected_hex": "85078b16d0c93ab5d79e56a461ab3dda05121f80b4845921723db6976a1bbc33"
     }
   ],
   "h_app_json": [
@@ -679,9 +697,10 @@
       "node_id": "7",
       "entries_json": "[{\"model_id\":\"m\",\"source\":\"hf/m\",\"weights_digest\":\"sha256:ab12\",\"weights_state\":1}]",
       "posture_json": "",
+      "upstream_json": "",
       "echoed_nonce": "",
       "challenge_hex": "",
-      "aux_hex": "12855f91459111ba6fde167ec23e9c7877e44f86d4c15a086c0909e55baa4efe",
+      "aux_hex": "84f1d6dae2048b4fb87c180a2dc84982c3844a8e771e3b849b4b820c26e013a2",
       "error": "",
       "tag": ""
     },
@@ -691,9 +710,10 @@
       "node_id": "7",
       "entries_json": "[{\"model_id\":\"m\",\"source\":\"hf/m\",\"weights_digest\":\"sha256:ab12\",\"weights_state\":1}]",
       "posture_json": "",
+      "upstream_json": "",
       "echoed_nonce": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
       "challenge_hex": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
-      "aux_hex": "45be50db1df05e80620adceded9bd9f8b9fd1be1c6b88b343a176d4b6db30c43",
+      "aux_hex": "dfc1a1072282eb197ac49bd35fed6d86e0005bdf5b563c9877225c9a29003958",
       "error": "",
       "tag": ""
     },
@@ -703,9 +723,10 @@
       "node_id": "7",
       "entries_json": "[{\"model_id\":\"m\",\"source\":\"hf/m\",\"weights_digest\":\"sha256:ab12\",\"weights_state\":1}]",
       "posture_json": "",
+      "upstream_json": "",
       "echoed_nonce": "0102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F20",
       "challenge_hex": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
-      "aux_hex": "45be50db1df05e80620adceded9bd9f8b9fd1be1c6b88b343a176d4b6db30c43",
+      "aux_hex": "dfc1a1072282eb197ac49bd35fed6d86e0005bdf5b563c9877225c9a29003958",
       "error": "",
       "tag": ""
     },
@@ -715,9 +736,10 @@
       "node_id": "7",
       "entries_json": "[{\"model_id\":\"m\",\"source\":\"hf/m\",\"weights_digest\":\"sha256:ab12\",\"weights_state\":1}]",
       "posture_json": "",
+      "upstream_json": "",
       "echoed_nonce": "",
       "challenge_hex": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
-      "aux_hex": "12855f91459111ba6fde167ec23e9c7877e44f86d4c15a086c0909e55baa4efe",
+      "aux_hex": "84f1d6dae2048b4fb87c180a2dc84982c3844a8e771e3b849b4b820c26e013a2",
       "error": "nonce_mismatch",
       "tag": "aux_binding_mismatch"
     },
@@ -727,9 +749,10 @@
       "node_id": "7",
       "entries_json": "[{\"model_id\":\"m\",\"source\":\"hf/m\",\"weights_digest\":\"sha256:ab12\",\"weights_state\":1}]",
       "posture_json": "",
+      "upstream_json": "",
       "echoed_nonce": "f0efeeedecebeae9e8e7e6e5e4e3e2e1e0dfdedddcdbdad9d8d7d6d5d4d3d2d1",
       "challenge_hex": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
-      "aux_hex": "9cd9c7e4e58d5b281bfe00e275cac7836c798302e25623740b55eb2b64c3038e",
+      "aux_hex": "4fb07e65e1f16725f88c5b5712474a30bde73a7449dcacecc54890ea188fbfed",
       "error": "nonce_mismatch",
       "tag": "aux_binding_mismatch"
     },
@@ -739,9 +762,10 @@
       "node_id": "7",
       "entries_json": "[{\"model_id\":\"m\",\"source\":\"hf/m\",\"weights_digest\":\"sha256:ab12\",\"weights_state\":1}]",
       "posture_json": "",
+      "upstream_json": "",
       "echoed_nonce": "zz",
       "challenge_hex": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
-      "aux_hex": "45be50db1df05e80620adceded9bd9f8b9fd1be1c6b88b343a176d4b6db30c43",
+      "aux_hex": "dfc1a1072282eb197ac49bd35fed6d86e0005bdf5b563c9877225c9a29003958",
       "error": "nonce_mismatch",
       "tag": "aux_binding_mismatch"
     },
@@ -751,9 +775,10 @@
       "node_id": "7",
       "entries_json": "[{\"model_id\":\"m\",\"source\":\"hf/m\",\"weights_digest\":\"sha256:ab12\",\"weights_state\":1}]",
       "posture_json": "",
+      "upstream_json": "",
       "echoed_nonce": "f0efeeedecebeae9e8e7e6e5e4e3e2e1e0dfdedddcdbdad9d8d7d6d5d4d3d2d1",
       "challenge_hex": "",
-      "aux_hex": "9cd9c7e4e58d5b281bfe00e275cac7836c798302e25623740b55eb2b64c3038e",
+      "aux_hex": "4fb07e65e1f16725f88c5b5712474a30bde73a7449dcacecc54890ea188fbfed",
       "error": "",
       "tag": ""
     },
@@ -763,9 +788,10 @@
       "node_id": "7",
       "entries_json": "[{\"model_id\":\"m\",\"source\":\"hf/m\",\"weights_digest\":\"sha256:ab12\",\"weights_state\":1}]",
       "posture_json": "",
+      "upstream_json": "",
       "echoed_nonce": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
       "challenge_hex": "",
-      "aux_hex": "12855f91459111ba6fde167ec23e9c7877e44f86d4c15a086c0909e55baa4efe",
+      "aux_hex": "84f1d6dae2048b4fb87c180a2dc84982c3844a8e771e3b849b4b820c26e013a2",
       "error": "malformed_nonce",
       "tag": "aux_binding_mismatch"
     },
@@ -775,9 +801,10 @@
       "node_id": "7",
       "entries_json": "[{\"model_id\":\"m\",\"source\":\"hf/m\",\"weights_digest\":\"sha256:ab12\",\"weights_state\":1}]",
       "posture_json": "",
+      "upstream_json": "",
       "echoed_nonce": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
       "challenge_hex": "",
-      "aux_hex": "12855f91459111ba6fde167ec23e9c7877e44f86d4c15a086c0909e55baa4efe",
+      "aux_hex": "84f1d6dae2048b4fb87c180a2dc84982c3844a8e771e3b849b4b820c26e013a2",
       "error": "malformed_nonce",
       "tag": "aux_binding_mismatch"
     },
@@ -787,9 +814,10 @@
       "node_id": "7",
       "entries_json": "[{\"model_id\":\"m\",\"source\":\"hf/m\",\"weights_digest\":\"sha256:ab12\",\"weights_state\":1}]",
       "posture_json": "",
+      "upstream_json": "",
       "echoed_nonce": "",
       "challenge_hex": "",
-      "aux_hex": "b0288f11972c78a998de8b8882c09ddf65d6d46b3409308021a3bcb8d43b4a51",
+      "aux_hex": "10352e48b64d3fed60380b2d29df3f3e85d1501c6723de7f50821b3c9b2b4422",
       "error": "aux_binding_mismatch",
       "tag": "aux_binding_mismatch"
     },
@@ -799,9 +827,10 @@
       "node_id": "7",
       "entries_json": "",
       "posture_json": "",
+      "upstream_json": "",
       "echoed_nonce": "",
       "challenge_hex": "",
-      "aux_hex": "6e9d5eba30b9f5f99c7faf4ac58e4f828d26de731da8264657ace8a1b8efceaf",
+      "aux_hex": "d9af712f131cf5bf26e1c4ef78c6b11f2806580b663bb408a7d8c65c92561906",
       "error": "",
       "tag": ""
     },
@@ -811,9 +840,10 @@
       "node_id": "7",
       "entries_json": "",
       "posture_json": "",
+      "upstream_json": "",
       "echoed_nonce": "",
       "challenge_hex": "",
-      "aux_hex": "12855f91459111ba6fde167ec23e9c7877e44f86d4c15a086c0909e55baa4efe",
+      "aux_hex": "84f1d6dae2048b4fb87c180a2dc84982c3844a8e771e3b849b4b820c26e013a2",
       "error": "happ_preimage_missing",
       "tag": "happ_preimage_missing"
     },
@@ -823,9 +853,10 @@
       "node_id": "7",
       "entries_json": "",
       "posture_json": "",
+      "upstream_json": "",
       "echoed_nonce": "",
       "challenge_hex": "",
-      "aux_hex": "29677c14f06364f07a42b79d6e6191dfa28266f9c4e763621ed1e473226c03a8",
+      "aux_hex": "fda254439c7b83aab07a4401d6107269b6fe5231f418b54412f4eae54cf7ccd7",
       "error": "happ_preimage_missing",
       "tag": "happ_preimage_missing"
     },
@@ -835,9 +866,10 @@
       "node_id": "7",
       "entries_json": "[{\"model_id\":\"m\",\"source\":\"hf/m\",\"weights_digest\":\"sha256:ff99\",\"weights_state\":1}]",
       "posture_json": "",
+      "upstream_json": "",
       "echoed_nonce": "",
       "challenge_hex": "",
-      "aux_hex": "12855f91459111ba6fde167ec23e9c7877e44f86d4c15a086c0909e55baa4efe",
+      "aux_hex": "84f1d6dae2048b4fb87c180a2dc84982c3844a8e771e3b849b4b820c26e013a2",
       "error": "aux_binding_mismatch",
       "tag": "aux_binding_mismatch"
     },
@@ -847,9 +879,10 @@
       "node_id": "7",
       "entries_json": "[{\"model_id\":\"m\",\"source\":\"hf/m\",\"weights_state\":1}]",
       "posture_json": "",
+      "upstream_json": "",
       "echoed_nonce": "",
       "challenge_hex": "",
-      "aux_hex": "12855f91459111ba6fde167ec23e9c7877e44f86d4c15a086c0909e55baa4efe",
+      "aux_hex": "84f1d6dae2048b4fb87c180a2dc84982c3844a8e771e3b849b4b820c26e013a2",
       "error": "malformed_model_entry",
       "tag": "happ_preimage_invalid"
     },
@@ -859,9 +892,10 @@
       "node_id": "7",
       "entries_json": "[{\"model_id\":\"m\",\"source\":\"hf/m\",\"weights_state\":1}]",
       "posture_json": "",
+      "upstream_json": "",
       "echoed_nonce": "",
       "challenge_hex": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
-      "aux_hex": "12855f91459111ba6fde167ec23e9c7877e44f86d4c15a086c0909e55baa4efe",
+      "aux_hex": "84f1d6dae2048b4fb87c180a2dc84982c3844a8e771e3b849b4b820c26e013a2",
       "error": "nonce_mismatch",
       "tag": "aux_binding_mismatch"
     },
@@ -871,9 +905,10 @@
       "node_id": "7",
       "entries_json": "[{\"model_id\":\"m\",\"source\":\"hf/m\",\"weights_digest\":\"sha256:ab12\",\"weights_state\":1}]",
       "posture_json": "",
+      "upstream_json": "",
       "echoed_nonce": "0000000000000000000000000000000000000000000000000000000000000000",
       "challenge_hex": "0000000000000000000000000000000000000000000000000000000000000000",
-      "aux_hex": "12855f91459111ba6fde167ec23e9c7877e44f86d4c15a086c0909e55baa4efe",
+      "aux_hex": "84f1d6dae2048b4fb87c180a2dc84982c3844a8e771e3b849b4b820c26e013a2",
       "error": "zero_challenge",
       "tag": "aux_binding_mismatch"
     },
@@ -883,9 +918,10 @@
       "node_id": "7",
       "entries_json": "[{\"model_id\":\"m\",\"source\":\"hf/m\",\"weights_digest\":\"sha256:ab12\",\"weights_state\":1}]",
       "posture_json": "",
+      "upstream_json": "",
       "echoed_nonce": "0002030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
       "challenge_hex": "0002030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
-      "aux_hex": "6e1975a51448165cbd104843a332742bac016fb68f2587a269c2e31cbc55513a",
+      "aux_hex": "11e435ef2b39255d5744c75a3a2e1fe73dd7ffd6cd7267acd8047e2493c3821b",
       "error": "",
       "tag": ""
     },
@@ -895,9 +931,10 @@
       "node_id": "7",
       "entries_json": "null",
       "posture_json": "",
+      "upstream_json": "",
       "echoed_nonce": "",
       "challenge_hex": "",
-      "aux_hex": "6e9d5eba30b9f5f99c7faf4ac58e4f828d26de731da8264657ace8a1b8efceaf",
+      "aux_hex": "d9af712f131cf5bf26e1c4ef78c6b11f2806580b663bb408a7d8c65c92561906",
       "error": "",
       "tag": ""
     },
@@ -907,9 +944,10 @@
       "node_id": "7",
       "entries_json": "null",
       "posture_json": "",
+      "upstream_json": "",
       "echoed_nonce": "",
       "challenge_hex": "",
-      "aux_hex": "12855f91459111ba6fde167ec23e9c7877e44f86d4c15a086c0909e55baa4efe",
+      "aux_hex": "84f1d6dae2048b4fb87c180a2dc84982c3844a8e771e3b849b4b820c26e013a2",
       "error": "happ_preimage_missing",
       "tag": "happ_preimage_missing"
     },
@@ -919,9 +957,10 @@
       "node_id": "7",
       "entries_json": "[]",
       "posture_json": "",
+      "upstream_json": "",
       "echoed_nonce": "",
       "challenge_hex": "",
-      "aux_hex": "12855f91459111ba6fde167ec23e9c7877e44f86d4c15a086c0909e55baa4efe",
+      "aux_hex": "84f1d6dae2048b4fb87c180a2dc84982c3844a8e771e3b849b4b820c26e013a2",
       "error": "happ_preimage_missing",
       "tag": "happ_preimage_missing"
     },
@@ -931,9 +970,10 @@
       "node_id": "7",
       "entries_json": "[{\"model_id\":\"m\",\"source\":\"hf/m\",\"weights_digest\":\"sha256:ab12\",\"weights_state\":1}]",
       "posture_json": "",
+      "upstream_json": "",
       "echoed_nonce": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f2000",
       "challenge_hex": "",
-      "aux_hex": "12855f91459111ba6fde167ec23e9c7877e44f86d4c15a086c0909e55baa4efe",
+      "aux_hex": "84f1d6dae2048b4fb87c180a2dc84982c3844a8e771e3b849b4b820c26e013a2",
       "error": "malformed_nonce",
       "tag": "aux_binding_mismatch"
     },
@@ -943,9 +983,10 @@
       "node_id": "7",
       "entries_json": "[{\"model_id\":\"m\",\"source\":\"\",\"weights_digest\":\"\",\"weights_state\":3},{\"model_id\":\"m\",\"source\":\"\",\"weights_digest\":\"\",\"weights_state\":3}]",
       "posture_json": "",
+      "upstream_json": "",
       "echoed_nonce": "",
       "challenge_hex": "",
-      "aux_hex": "12855f91459111ba6fde167ec23e9c7877e44f86d4c15a086c0909e55baa4efe",
+      "aux_hex": "84f1d6dae2048b4fb87c180a2dc84982c3844a8e771e3b849b4b820c26e013a2",
       "error": "duplicate_model_id",
       "tag": "happ_preimage_invalid"
     },
@@ -955,9 +996,10 @@
       "node_id": "7",
       "entries_json": "[{\"model_id\":\"\",\"source\":\"\",\"weights_digest\":\"\",\"weights_state\":3}]",
       "posture_json": "",
+      "upstream_json": "",
       "echoed_nonce": "",
       "challenge_hex": "",
-      "aux_hex": "12855f91459111ba6fde167ec23e9c7877e44f86d4c15a086c0909e55baa4efe",
+      "aux_hex": "84f1d6dae2048b4fb87c180a2dc84982c3844a8e771e3b849b4b820c26e013a2",
       "error": "empty_model_id",
       "tag": "happ_preimage_invalid"
     },
@@ -967,9 +1009,10 @@
       "node_id": "7",
       "entries_json": "[{\"model_id\":\"m\",\"source\":\"\",\"weights_digest\":\"\",\"weights_state\":1}]",
       "posture_json": "",
+      "upstream_json": "",
       "echoed_nonce": "",
       "challenge_hex": "",
-      "aux_hex": "12855f91459111ba6fde167ec23e9c7877e44f86d4c15a086c0909e55baa4efe",
+      "aux_hex": "84f1d6dae2048b4fb87c180a2dc84982c3844a8e771e3b849b4b820c26e013a2",
       "error": "state_digest_disagree",
       "tag": "happ_preimage_invalid"
     },
@@ -979,11 +1022,77 @@
       "node_id": "7",
       "entries_json": "[{\"model_id\":\"m\",\"source\":\"\",\"weights_digest\":\"sha256:ab12\",\"weights_state\":9}]",
       "posture_json": "",
+      "upstream_json": "",
       "echoed_nonce": "",
       "challenge_hex": "",
-      "aux_hex": "12855f91459111ba6fde167ec23e9c7877e44f86d4c15a086c0909e55baa4efe",
+      "aux_hex": "84f1d6dae2048b4fb87c180a2dc84982c3844a8e771e3b849b4b820c26e013a2",
       "error": "unknown_weights_state",
       "tag": "happ_preimage_invalid"
+    },
+    {
+      "name": "upstream block honest",
+      "why": "The published block is the one the quote commits to.",
+      "node_id": "7",
+      "entries_json": "[{\"model_id\":\"m\",\"source\":\"hf/m\",\"weights_digest\":\"sha256:ab12\",\"weights_state\":1}]",
+      "posture_json": "{\"plaintext_terminates\":\"named_upstream\",\"upstream_base_url\":\"https://gateway.example/v1\",\"upstream_attested\":true}",
+      "upstream_json": "{\"protocol\":\"tinfoil-gateway/v1\",\"base_url\":\"https://gateway.example/v1\",\"enclaves\":[{\"model\":\"m\",\"host\":\"h\",\"keyset_digest\":\"sha256:01\"}],\"carve_outs\":[\"r:a\"]}",
+      "echoed_nonce": "",
+      "challenge_hex": "",
+      "aux_hex": "f3d10b7b51679d7611c0272c602369d499c9dc87b0ec2415cc5a90c637a51b64",
+      "error": "",
+      "tag": ""
+    },
+    {
+      "name": "upstream block re-dated",
+      "why": "Only the unbound times differ, as after a re-appraisal. Verifies.",
+      "node_id": "7",
+      "entries_json": "[{\"model_id\":\"m\",\"source\":\"hf/m\",\"weights_digest\":\"sha256:ab12\",\"weights_state\":1}]",
+      "posture_json": "{\"plaintext_terminates\":\"named_upstream\",\"upstream_base_url\":\"https://gateway.example/v1\",\"upstream_attested\":true}",
+      "upstream_json": "{\"protocol\":\"tinfoil-gateway/v1\",\"base_url\":\"https://gateway.example/v1\",\"enclaves\":[{\"model\":\"m\",\"host\":\"h\",\"keyset_digest\":\"sha256:01\"}],\"carve_outs\":[\"r:a\"],\"verified_at\":\"2026-12-01T00:00:00Z\"}",
+      "echoed_nonce": "",
+      "challenge_hex": "",
+      "aux_hex": "f3d10b7b51679d7611c0272c602369d499c9dc87b0ec2415cc5a90c637a51b64",
+      "error": "",
+      "tag": ""
+    },
+    {
+      "name": "carve-outs stripped in transit",
+      "why": "A relay hiding what the appraisal waived. Refused.",
+      "node_id": "7",
+      "entries_json": "[{\"model_id\":\"m\",\"source\":\"hf/m\",\"weights_digest\":\"sha256:ab12\",\"weights_state\":1}]",
+      "posture_json": "{\"plaintext_terminates\":\"named_upstream\",\"upstream_base_url\":\"https://gateway.example/v1\",\"upstream_attested\":true}",
+      "upstream_json": "{\"protocol\":\"tinfoil-gateway/v1\",\"base_url\":\"https://gateway.example/v1\",\"enclaves\":[{\"model\":\"m\",\"host\":\"h\",\"keyset_digest\":\"sha256:01\"}]}",
+      "echoed_nonce": "",
+      "challenge_hex": "",
+      "aux_hex": "f3d10b7b51679d7611c0272c602369d499c9dc87b0ec2415cc5a90c637a51b64",
+      "error": "aux_binding_mismatch",
+      "tag": "aux_binding_mismatch"
+    },
+    {
+      "name": "upstream block stripped",
+      "why": "The quote commits to a block the bundle no longer carries.",
+      "node_id": "7",
+      "entries_json": "[{\"model_id\":\"m\",\"source\":\"hf/m\",\"weights_digest\":\"sha256:ab12\",\"weights_state\":1}]",
+      "posture_json": "{\"plaintext_terminates\":\"named_upstream\",\"upstream_base_url\":\"https://gateway.example/v1\",\"upstream_attested\":true}",
+      "upstream_json": "",
+      "echoed_nonce": "",
+      "challenge_hex": "",
+      "aux_hex": "f3d10b7b51679d7611c0272c602369d499c9dc87b0ec2415cc5a90c637a51b64",
+      "error": "aux_binding_mismatch",
+      "tag": "aux_binding_mismatch"
+    },
+    {
+      "name": "upstream block added",
+      "why": "The quote commits to no block; the bundle carries one.",
+      "node_id": "7",
+      "entries_json": "[{\"model_id\":\"m\",\"source\":\"hf/m\",\"weights_digest\":\"sha256:ab12\",\"weights_state\":1}]",
+      "posture_json": "{\"plaintext_terminates\":\"named_upstream\",\"upstream_base_url\":\"https://gateway.example/v1\",\"upstream_attested\":true}",
+      "upstream_json": "{\"protocol\":\"tinfoil-gateway/v1\",\"base_url\":\"https://gateway.example/v1\",\"enclaves\":[{\"model\":\"m\",\"host\":\"h\",\"keyset_digest\":\"sha256:01\"}],\"carve_outs\":[\"r:a\"]}",
+      "echoed_nonce": "",
+      "challenge_hex": "",
+      "aux_hex": "bf5bbf50ad9a577f649e60ee918bfc5a83e77b8bb5e7cc6fd6952a7bde5bcf8e",
+      "error": "aux_binding_mismatch",
+      "tag": "aux_binding_mismatch"
     },
     {
       "name": "posture honest",
@@ -991,9 +1100,10 @@
       "node_id": "7",
       "entries_json": "[{\"model_id\":\"m\",\"source\":\"hf/m\",\"weights_digest\":\"sha256:ab12\",\"weights_state\":1}]",
       "posture_json": "{\"plaintext_terminates\":\"named_upstream\",\"upstream_base_url\":\"https://api.x.ai/v1\",\"zero_retention\":true}",
+      "upstream_json": "",
       "echoed_nonce": "",
       "challenge_hex": "",
-      "aux_hex": "e2230ab9f594b5e9ed33f4ecd3cfe9c106f42aa478d4e27895a9306c1e468438",
+      "aux_hex": "9e5751fe035a594c184d476a5f77a372990d0fc5ff9baa6616554490ec69ec4b",
       "error": "",
       "tag": ""
     },
@@ -1003,9 +1113,10 @@
       "node_id": "7",
       "entries_json": "[{\"model_id\":\"m\",\"source\":\"hf/m\",\"weights_digest\":\"sha256:ab12\",\"weights_state\":1}]",
       "posture_json": "{\"plaintext_terminates\":\"named_upstream\",\"upstream_base_url\":\"https://api.x.ai.attacker.example/v1\",\"zero_retention\":true}",
+      "upstream_json": "",
       "echoed_nonce": "",
       "challenge_hex": "",
-      "aux_hex": "e2230ab9f594b5e9ed33f4ecd3cfe9c106f42aa478d4e27895a9306c1e468438",
+      "aux_hex": "9e5751fe035a594c184d476a5f77a372990d0fc5ff9baa6616554490ec69ec4b",
       "error": "aux_binding_mismatch",
       "tag": "aux_binding_mismatch"
     },
@@ -1015,9 +1126,10 @@
       "node_id": "7",
       "entries_json": "[{\"model_id\":\"m\",\"source\":\"hf/m\",\"weights_digest\":\"sha256:ab12\",\"weights_state\":1}]",
       "posture_json": "{\"plaintext_terminates\":\"named_upstream\",\"upstream_base_url\":\"https://api.x.ai.attacker.example/v1\",\"zero_retention\":true}",
+      "upstream_json": "",
       "echoed_nonce": "",
       "challenge_hex": "",
-      "aux_hex": "d9cf77cd776984119749e07c7ffcde99d3725ed50217882f46c3d0a759836df1",
+      "aux_hex": "14aa052f21105858aea4caeb226773a0da044837e546b56caf801a0c366f8359",
       "error": "",
       "tag": ""
     },
@@ -1027,9 +1139,10 @@
       "node_id": "7",
       "entries_json": "[{\"model_id\":\"m\",\"source\":\"hf/m\",\"weights_digest\":\"sha256:ab12\",\"weights_state\":1}]",
       "posture_json": "{\"plaintext_terminates\":\"named_upstream\",\"upstream_base_url\":\"https://api.x.ai/v1\",\"zero_retention\":true}",
+      "upstream_json": "",
       "echoed_nonce": "",
       "challenge_hex": "",
-      "aux_hex": "0c7ac92bdaaef0b3e5c7fd3f7226b6ae5386e3ed31c3adbbb3d720e0cf3100ec",
+      "aux_hex": "e852e7a167479750d0fd0ebbdce60acd06fb8b1f3f4c0bf1492b8d5edbae4cdb",
       "error": "aux_binding_mismatch",
       "tag": "aux_binding_mismatch"
     },
@@ -1039,9 +1152,10 @@
       "node_id": "7",
       "entries_json": "[{\"model_id\":\"m\",\"source\":\"hf/m\",\"weights_digest\":\"sha256:ab12\",\"weights_state\":1}]",
       "posture_json": "",
+      "upstream_json": "",
       "echoed_nonce": "",
       "challenge_hex": "",
-      "aux_hex": "e2230ab9f594b5e9ed33f4ecd3cfe9c106f42aa478d4e27895a9306c1e468438",
+      "aux_hex": "9e5751fe035a594c184d476a5f77a372990d0fc5ff9baa6616554490ec69ec4b",
       "error": "aux_binding_mismatch",
       "tag": "aux_binding_mismatch"
     },
@@ -1051,9 +1165,10 @@
       "node_id": "7",
       "entries_json": "[{\"model_id\":\"m\",\"source\":\"hf/m\",\"weights_digest\":\"sha256:ab12\",\"weights_state\":1}]",
       "posture_json": "{\"plaintext_terminates\":\"named_upstream\",\"upstream_base_url\":\"https://api.x.ai/v1\",\"zero_retention\":true}",
+      "upstream_json": "",
       "echoed_nonce": "",
       "challenge_hex": "",
-      "aux_hex": "12855f91459111ba6fde167ec23e9c7877e44f86d4c15a086c0909e55baa4efe",
+      "aux_hex": "84f1d6dae2048b4fb87c180a2dc84982c3844a8e771e3b849b4b820c26e013a2",
       "error": "aux_binding_mismatch",
       "tag": "aux_binding_mismatch"
     },
@@ -1063,9 +1178,10 @@
       "node_id": "7",
       "entries_json": "[{\"model_id\":\"m\",\"source\":\"hf/m\",\"weights_digest\":\"sha256:ab12\",\"weights_state\":1}]",
       "posture_json": "null",
+      "upstream_json": "",
       "echoed_nonce": "",
       "challenge_hex": "",
-      "aux_hex": "12855f91459111ba6fde167ec23e9c7877e44f86d4c15a086c0909e55baa4efe",
+      "aux_hex": "84f1d6dae2048b4fb87c180a2dc84982c3844a8e771e3b849b4b820c26e013a2",
       "error": "",
       "tag": ""
     },
@@ -1075,9 +1191,10 @@
       "node_id": "7",
       "entries_json": "",
       "posture_json": "",
+      "upstream_json": "",
       "echoed_nonce": "",
       "challenge_hex": "",
-      "aux_hex": "c7a127cae022d2738d139282ebfa2d5fa72971dcbfa6de88d0c94c4bab6a11f9",
+      "aux_hex": "5447bfa8fc263e1ae0503e4722ca322cd48df4f0d56acc1b9e0f7b2fc20d7512",
       "error": "happ_preimage_missing",
       "tag": "happ_preimage_missing"
     },
@@ -1087,9 +1204,10 @@
       "node_id": "7",
       "entries_json": "[{\"model_id\":\"m\",\"source\":\"hf/m\",\"weights_digest\":\"sha256:ab12\",\"weights_state\":1}]",
       "posture_json": "{\"plaintext_terminates\":\"named_upstream\",\"upstream_base_url\":\"https://gateway.example/v1\",\"upstream_attested\":true}",
+      "upstream_json": "",
       "echoed_nonce": "",
       "challenge_hex": "",
-      "aux_hex": "f331c259a400f9b61c1a934407ea09f1e19f5dd6c38a68153b2f51c325995a1d",
+      "aux_hex": "ded8b78a3f1d49e3163475127e0ff58afd8a857f271bbb5faffb1fd2d2eefca9",
       "error": "aux_binding_mismatch",
       "tag": "aux_binding_mismatch"
     }
@@ -1099,79 +1217,171 @@
       "name": "absent",
       "why": "No posture field. Committed as absent, so a relay cannot add one.",
       "posture_json": "",
-      "expected_hex": "f60e38bb5e542d1c5f6af42de0784e8ddb9ba689b881e80c3b60731954affd32"
+      "expected_hex": "2f529a4baf6d276d5f2b4c697f1e9835cd34b233b579760f50ce7c183912ff59"
     },
     {
       "name": "null",
       "why": "Go decodes null into a nil pointer: the same claim as absent, and the same digest.",
       "posture_json": "null",
-      "expected_hex": "f60e38bb5e542d1c5f6af42de0784e8ddb9ba689b881e80c3b60731954affd32"
+      "expected_hex": "2f529a4baf6d276d5f2b4c697f1e9835cd34b233b579760f50ce7c183912ff59"
     },
     {
       "name": "in_enclave",
       "why": "The sealed_local posture: no upstream, no zero-retention flag.",
       "posture_json": "{\"plaintext_terminates\":\"in_enclave\"}",
-      "expected_hex": "487cc2a3da667c623a1e965f57b96eb6fdf30d1bbf731bfbcd3d6240ace78041"
+      "expected_hex": "7f3193d0fbffbe897c87c9708928e278255e221fce657931b840f93b52d4cd00"
     },
     {
       "name": "named upstream, xAI",
       "why": "The attested_passthrough case this binding exists for.",
       "posture_json": "{\"plaintext_terminates\":\"named_upstream\",\"upstream_base_url\":\"https://api.x.ai/v1\",\"zero_retention\":true}",
-      "expected_hex": "dc63cd7878a74bb255c412a3546d96fa4eb4e78db6e974cf57afd0ab234281cf"
+      "expected_hex": "3f3b278dac7bfb8e0fa693c63d3556bd7528817a254256ff5285c5e29b494a0b"
     },
     {
       "name": "named upstream, zero_retention false",
       "why": "Paired with the previous case: the flag alone must move the digest.",
       "posture_json": "{\"plaintext_terminates\":\"named_upstream\",\"upstream_base_url\":\"https://api.x.ai/v1\",\"zero_retention\":false}",
-      "expected_hex": "c45545e9bdf70790acd03683ec205ab54f2ecc4a63d42ec38643d992562f71de"
+      "expected_hex": "867c6bc7d7a9c7178cada5c68cc7d1088cdf8b0170c66655f23d5d6a356c6758"
     },
     {
       "name": "named upstream, lookalike host",
       "why": "One changed host: a different digest, so a relay cannot swap the URL a verifier judges.",
       "posture_json": "{\"plaintext_terminates\":\"named_upstream\",\"upstream_base_url\":\"https://api.x.ai.attacker.example/v1\",\"zero_retention\":true}",
-      "expected_hex": "61b4a12e38b02d00c06a0ce192acc99604022ceb0624f62b13a001eae9c962dd"
+      "expected_hex": "f7328919494f839461717705605c050971fda22ff77d3f2e1cb2fbcab1e1e475"
     },
     {
       "name": "explicit nulls inside",
       "why": "Go leaves a string or bool field at its zero value on null; TypeScript must read null as '' and false, or the two hash different postures.",
       "posture_json": "{\"plaintext_terminates\":\"in_enclave\",\"upstream_base_url\":null,\"zero_retention\":null}",
-      "expected_hex": "487cc2a3da667c623a1e965f57b96eb6fdf30d1bbf731bfbcd3d6240ace78041"
+      "expected_hex": "7f3193d0fbffbe897c87c9708928e278255e221fce657931b840f93b52d4cd00"
     },
     {
       "name": "empty object",
       "why": "Present but empty is NOT absent: the presence byte differs.",
       "posture_json": "{}",
-      "expected_hex": "e7280e6827a43818078fad75cb6a303f48e27c75bffaa1ef742502df732c9535"
+      "expected_hex": "5e6be1845fc34f293e5d50467e28ca4674ee85d07654249a7c92dcee12757de6"
     },
     {
       "name": "unknown key",
       "why": "An unrecognised key is ignored by both decoders and does not enter the preimage.",
       "posture_json": "{\"plaintext_terminates\":\"in_enclave\",\"future_field\":\"x\"}",
-      "expected_hex": "487cc2a3da667c623a1e965f57b96eb6fdf30d1bbf731bfbcd3d6240ace78041"
+      "expected_hex": "7f3193d0fbffbe897c87c9708928e278255e221fce657931b840f93b52d4cd00"
     },
     {
       "name": "non-ASCII URL",
       "why": "Lengths are UTF-8 byte counts, not UTF-16 code units.",
       "posture_json": "{\"plaintext_terminates\":\"named_upstream\",\"upstream_base_url\":\"https://exämple.test/v1\"}",
-      "expected_hex": "b8eb944fd099fb0ed5ee327f5e1d375245944a19aed9197626feab8e7e2276f9"
+      "expected_hex": "c1cf6b636cf38a5d721d6c4d64a501bf6ea6dafdcf7e1ada2d5ed8f7bfac54f1"
     },
     {
       "name": "field boundary",
       "why": "lenStr framing: moving bytes between two adjacent strings must change the digest.",
       "posture_json": "{\"plaintext_terminates\":\"named_upstreamh\",\"upstream_base_url\":\"ttps://x\"}",
-      "expected_hex": "8d975d784d8651c610ec9c3dee46b660bb0fcf765b965d1c58d559f3fbfe3f8d"
+      "expected_hex": "5ebdf458382d916cfa46378ebf7dff116d6538c9fb9c3bd665ced51c2da6e0c1"
     },
     {
       "name": "named upstream, attested gateway",
       "why": "The ACI gateway posture: the bound upstream_attested bit, which a relay cannot set.",
       "posture_json": "{\"plaintext_terminates\":\"named_upstream\",\"upstream_base_url\":\"https://gateway.example/v1\",\"upstream_attested\":true}",
-      "expected_hex": "2b38a4eed61958279fbf96a6c6d5e4ca2a362293bc0f87538432c1ce5a2323e9"
+      "expected_hex": "18317160e25ff4f3c5e9c372550dc73ae360ccdaf018d6948da23a99d7222aff"
     },
     {
       "name": "bool order",
       "why": "zero_retention and upstream_attested swapped: the two flag bytes are positional.",
       "posture_json": "{\"plaintext_terminates\":\"named_upstream\",\"upstream_base_url\":\"https://api.x.ai/v1\",\"upstream_attested\":true}",
-      "expected_hex": "1597570bb421160a38f8c896fbd45b5c9b6b611904cfb8da5d80114cd9247b68"
+      "expected_hex": "8ea4419e628453b05a2795c69f94c268c29dae824de3ea9abc62da951b2ad20f"
+    },
+    {
+      "name": "image upstream",
+      "why": "A second upstream for image requests, beside an attested gateway for text.",
+      "posture_json": "{\"plaintext_terminates\":\"named_upstream\",\"upstream_base_url\":\"https://gateway.example/v1\",\"upstream_attested\":true,\"image_upstream_base_url\":\"https://api.x.ai/v1\"}",
+      "expected_hex": "02b23251b2321efa7ed6c28a515d2d20c83ea4b870852913c4320c1f26ec2aa7"
+    }
+  ],
+  "h_upstream": [
+    {
+      "name": "absent",
+      "why": "No block. Committed as absent, so a relay cannot add one.",
+      "upstream_json": "",
+      "expected_hex": "8b7164ba7b17620f08f9976f910af8bf4391d9f4cea12296d75bfa424ccc0b0e"
+    },
+    {
+      "name": "null",
+      "why": "The same claim as absent, and the same digest.",
+      "upstream_json": "null",
+      "expected_hex": "8b7164ba7b17620f08f9976f910af8bf4391d9f4cea12296d75bfa424ccc0b0e"
+    },
+    {
+      "name": "empty object",
+      "why": "Present but empty is NOT absent: the presence byte differs.",
+      "upstream_json": "{}",
+      "expected_hex": "3c2856573aaed9a9748f9cac85b0a7135190e152bd6742c297725e2e95f60c61"
+    },
+    {
+      "name": "full",
+      "why": "Every bound field set.",
+      "upstream_json": "{\"protocol\":\"tinfoil-gateway/v1\",\"base_url\":\"https://gw.example/v1\",\"report_url\":\"https://gw.example/attest\",\"keyset_digest\":\"sha256:aa\",\"enclaves\":[{\"model\":\"a\",\"host\":\"h1\",\"keyset_digest\":\"sha256:01\"},{\"model\":\"b\",\"host\":\"h2\",\"keyset_digest\":\"sha256:02\"}],\"carve_outs\":[\"r:a\",\"r:b\"]}",
+      "expected_hex": "0d0169ed971d7c3600c12f7c4b43f334c7546a61818e5f4cf255f35a16395e69"
+    },
+    {
+      "name": "times are not bound",
+      "why": "verified_at and lease_expires_at move on every re-appraisal, so the digest leaves them out and equals the full case's.",
+      "upstream_json": "{\"protocol\":\"tinfoil-gateway/v1\",\"base_url\":\"https://gw.example/v1\",\"report_url\":\"https://gw.example/attest\",\"keyset_digest\":\"sha256:aa\",\"enclaves\":[{\"model\":\"a\",\"host\":\"h1\",\"keyset_digest\":\"sha256:01\"},{\"model\":\"b\",\"host\":\"h2\",\"keyset_digest\":\"sha256:02\"}],\"carve_outs\":[\"r:a\",\"r:b\"],\"verified_at\":\"2026-12-01T00:00:00Z\",\"lease_expires_at\":\"2026-12-02T00:00:00Z\"}",
+      "expected_hex": "0d0169ed971d7c3600c12f7c4b43f334c7546a61818e5f4cf255f35a16395e69"
+    },
+    {
+      "name": "carve-outs stripped",
+      "why": "The edit the binding exists to stop: hiding what the appraisal waived.",
+      "upstream_json": "{\"protocol\":\"tinfoil-gateway/v1\",\"base_url\":\"https://gw.example/v1\",\"report_url\":\"https://gw.example/attest\",\"keyset_digest\":\"sha256:aa\",\"enclaves\":[{\"model\":\"a\",\"host\":\"h1\",\"keyset_digest\":\"sha256:01\"},{\"model\":\"b\",\"host\":\"h2\",\"keyset_digest\":\"sha256:02\"}],\"carve_outs\":[]}",
+      "expected_hex": "5b3e878c04739a8e00032c5dd5a4a72e112d09abef48392f8b00dd0d4bcb7791"
+    },
+    {
+      "name": "protocol renamed",
+      "why": "The other: claiming the node checked the model enclaves itself.",
+      "upstream_json": "{\"protocol\":\"aci/1\",\"base_url\":\"https://gw.example/v1\",\"report_url\":\"https://gw.example/attest\",\"keyset_digest\":\"sha256:aa\",\"enclaves\":[{\"model\":\"a\",\"host\":\"h1\",\"keyset_digest\":\"sha256:01\"},{\"model\":\"b\",\"host\":\"h2\",\"keyset_digest\":\"sha256:02\"}],\"carve_outs\":[\"r:a\",\"r:b\"]}",
+      "expected_hex": "eb187cacfcdde1d8fb02fc05c50a0d4e43c6aa907e165826bce177001ba94934"
+    },
+    {
+      "name": "enclaves reordered",
+      "why": "Lists are hashed as published.",
+      "upstream_json": "{\"protocol\":\"tinfoil-gateway/v1\",\"base_url\":\"https://gw.example/v1\",\"report_url\":\"https://gw.example/attest\",\"keyset_digest\":\"sha256:aa\",\"enclaves\":[{\"model\":\"b\",\"host\":\"h2\",\"keyset_digest\":\"sha256:02\"},{\"model\":\"a\",\"host\":\"h1\",\"keyset_digest\":\"sha256:01\"}],\"carve_outs\":[\"r:a\",\"r:b\"]}",
+      "expected_hex": "0c1f8a084050da2f7157273548a5983c3536a1f6c746a4942c72cec0f5d041a0"
+    },
+    {
+      "name": "enclave dropped",
+      "why": "A shorter list.",
+      "upstream_json": "{\"protocol\":\"tinfoil-gateway/v1\",\"base_url\":\"https://gw.example/v1\",\"report_url\":\"https://gw.example/attest\",\"keyset_digest\":\"sha256:aa\",\"enclaves\":[{\"model\":\"a\",\"host\":\"h1\",\"keyset_digest\":\"sha256:01\"}],\"carve_outs\":[\"r:a\",\"r:b\"]}",
+      "expected_hex": "7dc2c33384f5e26bb672e234f9b77273861a08447366b45b2b8aae802ed0e4d6"
+    },
+    {
+      "name": "enclave field boundary",
+      "why": "Moving a byte between two fields of an entry must change the digest.",
+      "upstream_json": "{\"protocol\":\"tinfoil-gateway/v1\",\"base_url\":\"https://gw.example/v1\",\"report_url\":\"https://gw.example/attest\",\"keyset_digest\":\"sha256:aa\",\"enclaves\":[{\"model\":\"ah\",\"host\":\"1\",\"keyset_digest\":\"sha256:01\"},{\"model\":\"b\",\"host\":\"h2\",\"keyset_digest\":\"sha256:02\"}],\"carve_outs\":[\"r:a\",\"r:b\"]}",
+      "expected_hex": "6e280af2edf43f6ebddd307c9595e157f0fe79ca6abb6bb4c93af0dbac2ee1b1"
+    },
+    {
+      "name": "one carve-out holding both",
+      "why": "The list count is hashed, so joining two entries changes the digest.",
+      "upstream_json": "{\"protocol\":\"tinfoil-gateway/v1\",\"base_url\":\"https://gw.example/v1\",\"report_url\":\"https://gw.example/attest\",\"keyset_digest\":\"sha256:aa\",\"enclaves\":[{\"model\":\"a\",\"host\":\"h1\",\"keyset_digest\":\"sha256:01\"},{\"model\":\"b\",\"host\":\"h2\",\"keyset_digest\":\"sha256:02\"}],\"carve_outs\":[\"r:ar:b\"]}",
+      "expected_hex": "43c06a3d11883e499a3cd37a9f4db35a91cfd35994aadae94390ac75ba9ca841"
+    },
+    {
+      "name": "nulls inside",
+      "why": "Null strings, lists and entries read as their zero value in both decoders.",
+      "upstream_json": "{\"protocol\":\"aci/1\",\"base_url\":null,\"enclaves\":[null],\"carve_outs\":[null]}",
+      "expected_hex": "7b8d1c2a4d6bcc6b093a9be52f09297852a9cb55d8634d6b0f7b089fc4401f68"
+    },
+    {
+      "name": "zero values inside",
+      "why": "What the null case must equal.",
+      "upstream_json": "{\"protocol\":\"aci/1\",\"base_url\":\"\",\"enclaves\":[{\"model\":\"\",\"host\":\"\",\"keyset_digest\":\"\"}],\"carve_outs\":[\"\"]}",
+      "expected_hex": "7b8d1c2a4d6bcc6b093a9be52f09297852a9cb55d8634d6b0f7b089fc4401f68"
+    },
+    {
+      "name": "non-ASCII",
+      "why": "Lengths are UTF-8 byte counts.",
+      "upstream_json": "{\"protocol\":\"aci/1\",\"base_url\":\"https://exämple.test/𝄞\"}",
+      "expected_hex": "b921aab6d44bcd6d89f3252443d59ca2f40628a1c1872b07e742ea45ec8c12bc"
     }
   ],
   "hostile": [

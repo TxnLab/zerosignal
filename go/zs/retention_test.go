@@ -23,7 +23,7 @@ import (
 // neither end was pinned — the classic asymmetric round trip, where the copy can
 // be deleted and both suites stay green.
 func TestProbeOne_CarriesRetention(t *testing.T) {
-	node := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	node := httptest.NewServer(signsDetails(1, 1, detailsKey, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		// Two models with DIFFERENT tiers: a node can point text and image at
 		// separate upstreams, and a per-model copy that collapsed to one value
@@ -45,7 +45,7 @@ func TestProbeOne_CarriesRetention(t *testing.T) {
 	}
 	op := Operator{
 		ID: 1, NodeID: 1, OwnerAddr: "A", BaseURL: node.URL,
-		ProtoVersion: wire.ProtoVersion, Reachable: true,
+		ProtoVersion: wire.ProtoVersion, Reachable: true, TicketSigningKey: detailsPub,
 	}
 	source.recordReachable(RefOf(op), true)
 	selAll := []selection.Operator{op.Selection()}

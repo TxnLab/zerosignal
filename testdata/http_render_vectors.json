@@ -579,8 +579,8 @@
     },
     {
       "kind": "internal",
-      "code": "upstream_error",
-      "message": "msg for upstream_error",
+      "code": "unverified_response",
+      "message": "msg for unverified_response",
       "retryable": false,
       "paid": true,
       "retry_after_ms": 86400000,
@@ -590,12 +590,12 @@
         "retry-after": "86400",
         "x-should-retry": "false"
       },
-      "body": "{\"error\":{\"message\":\"msg for upstream_error\",\"type\":\"bad_gateway\",\"code\":\"upstream_error\"}}\n"
+      "body": "{\"error\":{\"message\":\"msg for unverified_response\",\"type\":\"proxy_error\",\"code\":\"unverified_response\"}}\n"
     },
     {
       "kind": "internal",
-      "code": "upstream_unreachable",
-      "message": "msg for upstream_unreachable",
+      "code": "upstream_error",
+      "message": "msg for upstream_error",
       "retryable": true,
       "paid": false,
       "retry_after_ms": 0,
@@ -604,12 +604,12 @@
         "content-type": "application/json",
         "x-should-retry": "true"
       },
-      "body": "{\"error\":{\"message\":\"msg for upstream_unreachable\",\"type\":\"proxy_error\",\"code\":\"upstream_unreachable\"}}\n"
+      "body": "{\"error\":{\"message\":\"msg for upstream_error\",\"type\":\"bad_gateway\",\"code\":\"upstream_error\"}}\n"
     },
     {
       "kind": "internal",
-      "code": "wallet_open",
-      "message": "msg for wallet_open",
+      "code": "upstream_unreachable",
+      "message": "msg for upstream_unreachable",
       "retryable": false,
       "paid": false,
       "retry_after_ms": 7000,
@@ -619,19 +619,34 @@
         "retry-after": "7",
         "x-should-retry": "false"
       },
+      "body": "{\"error\":{\"message\":\"msg for upstream_unreachable\",\"type\":\"proxy_error\",\"code\":\"upstream_unreachable\"}}\n"
+    },
+    {
+      "kind": "internal",
+      "code": "wallet_open",
+      "message": "msg for wallet_open",
+      "retryable": true,
+      "paid": true,
+      "retry_after_ms": 1500,
+      "status": 502,
+      "headers": {
+        "content-type": "application/json",
+        "retry-after": "1",
+        "x-should-retry": "false"
+      },
       "body": "{\"error\":{\"message\":\"msg for wallet_open\",\"type\":\"proxy_error\",\"code\":\"wallet_open\"}}\n"
     },
     {
       "kind": "internal",
       "code": "wallet_unfunded",
       "message": "msg for wallet_unfunded",
-      "retryable": true,
-      "paid": true,
-      "retry_after_ms": 1500,
+      "retryable": false,
+      "paid": false,
+      "retry_after_ms": 999,
       "status": 402,
       "headers": {
         "content-type": "application/json",
-        "retry-after": "1",
+        "retry-after": "0",
         "x-should-retry": "false"
       },
       "body": "{\"error\":{\"message\":\"msg for wallet_unfunded\",\"type\":\"insufficient_quota\",\"code\":\"wallet_unfunded\"}}\n"
@@ -640,14 +655,14 @@
       "kind": "internal",
       "code": "wrap_request",
       "message": "msg for wrap_request",
-      "retryable": false,
+      "retryable": true,
       "paid": false,
-      "retry_after_ms": 999,
+      "retry_after_ms": 86400000,
       "status": 502,
       "headers": {
         "content-type": "application/json",
-        "retry-after": "0",
-        "x-should-retry": "false"
+        "retry-after": "86400",
+        "x-should-retry": "true"
       },
       "body": "{\"error\":{\"message\":\"msg for wrap_request\",\"type\":\"proxy_error\",\"code\":\"wrap_request\"}}\n"
     },

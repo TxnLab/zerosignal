@@ -614,11 +614,9 @@ func (s *ChainOperatorSource) probeOne(ctx context.Context, client *DetailsClien
 	if err == nil {
 		// A node issuing tickets for another deployment refuses every reserve
 		// this payer sends it, so its answer counts as the target failing: it
-		// is neither listed nor sealable this cycle. Through a relay this
-		// charges the target for what the relay forwarded, so a relay on
-		// another network, whose directory maps these ids to its own node,
-		// marks an honest target down; that relay is refused on its own probe
-		// and drops to the fallback tier, which ends it within a cycle.
+		// is neither listed nor sealable this cycle. The answer is signed
+		// under this payer's deployment, so only a node that contradicts its
+		// own signature gets here; one on another network fails the signature.
 		err = checkDetailsDeployment(resp, s.deployment())
 	}
 	outcome := classifyProbe(err, ctx.Err())
@@ -938,27 +936,9 @@ func (s *ChainOperatorSource) applyEphemeralAdvertisement(op *Operator, resp inj
 		op.EphemeralRecipientPubkey = resp.EphemeralAgePubkey
 		op.EphemeralExpiry = resp.EphemeralExpiry
 		op.EphemeralIssuedAt = resp.EphemeralIssuedAt
-
-		// Soft relay-staleness attribution (SPEC § 3f): a hard-valid block that
-		// is older than the freshness target AND arrived via a relay means the
-		// relay served a staler key than the node should have — downrank it and
-		// prefer a fresher path. Gated on usedHop != nil: a directly-fetched
-		// block has no relay to attribute to, and an honest current key
-		// legitimately ages toward advTTL (> FreshnessTarget) near a rotation
-		// boundary, so this can only ever penalize a relay, never reject the
-		// (still decryptable, forward-secret) block. This drives a SEPARATE
-		// staleness streak — NOT RecordRelayOutcome — because probeDetailsWithRetry
-		// already credited this relay's forward-failure streak for the same
-		// successful forward, and reusing one streak would let that credit cancel
-		// the staleness signal every cycle. A fresh block clears the staleness
-		// streak so a recovered relay isn't penalized.
-		if usedHop != nil {
-			if v.Stale {
-				s.RecordRelayStaleEphemeral(usedHop.RelayRef())
-			} else {
-				s.RecordRelayFreshEphemeral(usedHop.RelayRef())
-			}
-		}
+		// An old block (v.Stale) is not held against the relay that carried it:
+		// the node signed it into its answer to this probe's nonce, so the node
+		// is what is late rotating.
 	case ephemeralUnparseable:
 		// Signature validated but the recipient string isn't a parseable
 		// age key — the operator signed a malformed pubkey. Treat as a
@@ -1078,9 +1058,8 @@ var (
 // checkDetailsDeployment decides whether a node's advertised deployment lets
 // this payer route to it: the node must name the payer's own. deployment zero
 // means the payer doesn't know it yet, and every node is refused, as in
-// checkEphemeral. The field is unsigned, so a relay can strip or change it;
-// the bound ephemeral and ticket checks are what hold then. The TS SDK's checkDetailsDeployment is the twin,
-// pinned by testdata/details_deployment_vectors.json.
+// checkEphemeral. The TS SDK's checkDetailsDeployment is the twin, pinned by
+// testdata/details_deployment_vectors.json.
 func checkDetailsDeployment(resp inject.OperatorDetails, deployment ticket.DeploymentID) error {
 	var adv ticket.DeploymentID
 	if resp.Deployment != "" {
@@ -1112,18 +1091,18 @@ const maxDiscoveryRelayAttempts = 3
 // rotating relay and, when a relay *hop* is itself unreachable, marks that
 // relay down (so SelectRelay deprioritizes it next cycle), excludes it, and
 // retries through a different relay — a dead relay must not be mistaken for a
-// dead target. A relay that reports relay_upstream_unreachable is rotated past
-// too: one relay's view of the target is not proof the target is down. Its
-// claim is scored once the probe resolves (settleClaims). It returns the parsed
-// details and the relay hop that was used (nil in direct mode), or an error the
-// caller classifies:
+// dead target. A relay that reports relay_upstream_unreachable, or brings an
+// answer the target did not sign, is rotated past too: one relay's view of the
+// target is not proof the target is down. Its claim is scored once the probe
+// resolves (settleClaims). It returns the parsed details and the relay hop that
+// was used (nil in direct mode), or an error the caller classifies:
 //
 //   - selection.ErrNoRelay : privacy on, no (remaining) eligible relay
-//   - *RelayHopError        : no relay tried this cycle reached the target
-//   - any other error       : the target itself failed (down / error status /
-//     malformed body / direct-mode transport error), including a
-//     *RelayUpstreamUnreachableError when every relay that worked said the
-//     target was down
+//   - *RelayHopError       : no relay tried this cycle reached the target
+//   - any other error      : the target itself failed (down / error status /
+//     malformed or unsigned body / direct-mode transport error), including a
+//     *RelayUpstreamUnreachableError or *DetailsSignatureError when every
+//     relay that worked made a claim against the target
 //
 // The caller treats the first two as "target reachability unknown — leave
 // as-is" and the last as "target down".
@@ -1134,9 +1113,16 @@ func (s *ChainOperatorSource) probeDetailsWithRetry(
 	target Operator,
 	log *slog.Logger,
 ) (inject.OperatorDetails, *RelayHop, error) {
+	asked := DetailsTarget{
+		BaseURL:    target.BaseURL,
+		OperatorID: target.ID,
+		NodeID:     target.NodeID,
+		SigningKey: target.TicketSigningKey,
+		Deployment: s.deployment(),
+	}
 	if !s.Privacy {
 		start := time.Now()
-		resp, err := client.Fetch(ctx, target.BaseURL, nil)
+		resp, err := client.Fetch(ctx, asked, nil)
 		if err == nil {
 			// Clean direct network-RTT sample to the target (no relay leg).
 			s.RecordDirectRTT(RefOf(target), time.Since(start))
@@ -1147,27 +1133,30 @@ func (s *ChainOperatorSource) probeDetailsWithRetry(
 	excluded := make(map[NodeRef]bool)
 	var lastHop *RelayHop
 	var lastHopErr, lastErr error
-	// A working relay's claim that the target is down. It outranks the hop
-	// errors at the give-up, since it is the only evidence about the target.
+	// A working relay's claim that the target is down, or an answer it brought
+	// that the target did not sign. It outranks the hop errors at the give-up,
+	// since it is the only evidence about the target.
 	var upstreamHop *RelayHop
 	var upstreamErr error
-	var claimers []*RelayHop
-	// settleClaims scores the relays that said the target was down, using what
-	// this probe saw where it can. Scoring each claim as it came, against the
-	// previous cycle's view of the target, would strike every honest relay the
-	// probe rotates through when a target that was up has just gone down.
-	settleClaims := func(reached bool) {
-		for _, c := range claimers {
+	var claims []*RelayHop
+	// settleClaims scores the relays that said the target was down, or brought
+	// an answer it did not sign, using what this probe saw where it can: signed
+	// is whether another relay brought one it did. Scoring each claim as it came,
+	// against the previous cycle's view of the target, would strike every honest
+	// relay the probe rotates through when a target that was up has just gone
+	// down.
+	settleClaims := func(signed bool) {
+		for _, claimant := range claims {
 			switch {
-			case reached:
-				// Another relay reached the target: the claim was wrong.
-				s.RecordRelayOutcome(c.RelayRef(), false)
-			case len(claimers) > 1:
+			case signed:
+				// Another relay disproved the claim.
+				s.RecordRelayOutcome(claimant.RelayRef(), false)
+			case len(claims) > 1:
 				// Working relays agree the target is down.
-				s.RecordRelayOutcome(c.RelayRef(), true)
+				s.RecordRelayOutcome(claimant.RelayRef(), true)
 			default:
 				// One uncorroborated claim: judge it by our last view.
-				s.RecordRelayUpstreamUnreachable(c.RelayRef(), c.TargetRef())
+				s.RecordRelayUpstreamUnreachable(claimant.RelayRef(), claimant.TargetRef())
 			}
 		}
 	}
@@ -1217,14 +1206,13 @@ func (s *ChainOperatorSource) probeDetailsWithRetry(
 				slog.Any("err", lastErr))
 		}
 		start := time.Now()
-		resp, err := client.Fetch(ctx, target.BaseURL, hop)
+		resp, err := client.Fetch(ctx, asked, hop)
 		if err == nil {
-			// The relay forwarded this probe successfully (regardless of what the
-			// target returned) — clear its forward-failure streak so a recovered
-			// relay returns to the preferred tier, and record the full
-			// browser→relay→target→back RTT for latency-weighted relay selection.
-			// A 2xx with a bad body earns both too (below); a forwarded error
-			// status earns neither, as in the TypeScript SDK.
+			// The relay forwarded this probe successfully — clear its
+			// forward-failure streak so a recovered relay returns to the preferred
+			// tier, and record the full browser→relay→target→back RTT for
+			// latency-weighted relay selection. Any other answer the target signed
+			// earns both too (below).
 			s.RecordRelayOutcome(hop.RelayRef(), true)
 			s.RecordRelayedRTT(hop.RelayRef(), hop.TargetRef(), time.Since(start))
 			settleClaims(true)
@@ -1253,24 +1241,31 @@ func (s *ChainOperatorSource) probeDetailsWithRetry(
 			continue
 		}
 		var upErr *RelayUpstreamUnreachableError
-		if errors.As(err, &upErr) {
-			// The relay works but says the target is down. Try a relay that
-			// may reach it. Not a reachability mark: the relay answered us fine.
-			claimers = append(claimers, hop)
+		var sigErr *DetailsSignatureError
+		if errors.As(err, &upErr) || errors.As(err, &sigErr) {
+			// The relay works but says the target is down, or brought an answer
+			// the target did not sign. Try a relay that may do better. Not a
+			// reachability mark: the relay answered us fine. An unsigned answer
+			// is scored like the claim because it has the same two readings: the
+			// relay altered it, which another relay's signed answer shows, or
+			// the target sent it, which other relays repeat.
+			claims = append(claims, hop)
 			excluded[hop.RelayRef()] = true
 			lastHop, lastErr = hop, err
 			upstreamHop, upstreamErr = hop, err
 			continue
 		}
+		// Target-side failure. Return it with the hop so the caller can name
+		// the relay the target was (successfully) reached through.
 		var bodyErr *DetailsBodyError
-		if errors.As(err, &bodyErr) {
-			// A 2xx the target sent: the relay forwarded it, whatever the body.
+		var statusErr *DetailsHTTPError
+		signed := errors.As(err, &bodyErr) || errors.As(err, &statusErr)
+		if signed {
+			// The target signed it, so the relay forwarded it, whatever it says.
 			s.RecordRelayOutcome(hop.RelayRef(), true)
 			s.RecordRelayedRTT(hop.RelayRef(), hop.TargetRef(), time.Since(start))
 		}
-		// Target-side failure. Return it with the hop so the caller can name
-		// the relay the target was (successfully) reached through.
-		settleClaims(true)
+		settleClaims(signed)
 		return resp, hop, err
 	}
 	// Exhausted the attempt budget, every attempt a relay failure.
@@ -1380,15 +1375,16 @@ func (s *ChainOperatorSource) probeAttestation(ctx context.Context, op *Operator
 	}
 	verdict := s.TEEVerifier.Verify(ctx, advertised, bundle, op.TEENode())
 	op.TEE = &TEEStatus{
-		Mode:               advertised.Mode,
-		AttestedAt:         verdict.AttestedAt,
-		VerifierID:         verdict.VerifierID,
-		Verified:           verdict.Pass,
-		FailureTag:         verdict.FailureTag,
-		AttestedModelIDs:   verdict.AttestedModelIDs,
-		UpstreamCarveOuts:  verdict.UpstreamCarveOuts,
-		UpstreamAppraised:  verdict.UpstreamAppraised,
-		PlaintextInEnclave: verdict.PlaintextInEnclave,
+		Mode:                  advertised.Mode,
+		AttestedAt:            verdict.AttestedAt,
+		VerifierID:            verdict.VerifierID,
+		Verified:              verdict.Pass,
+		FailureTag:            verdict.FailureTag,
+		AttestedModelIDs:      verdict.AttestedModelIDs,
+		UpstreamCarveOuts:     verdict.UpstreamCarveOuts,
+		UpstreamAppraised:     verdict.UpstreamAppraised,
+		PlaintextInEnclave:    verdict.PlaintextInEnclave,
+		SealedToModelEnclaves: verdict.SealedToModelEnclaves,
 	}
 	if c := verdict.MeasurementChecks; c != nil {
 		op.TEE.OSImageChecked = c.OSImage

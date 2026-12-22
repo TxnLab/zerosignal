@@ -6,13 +6,12 @@
 import { readFileSync } from 'node:fs'
 import { hexToBytes } from '@noble/hashes/utils.js'
 import { decodeDeploymentId } from '@txnlab/zs-proto/ticket'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
 import {
     type EphemeralVerdict,
     ageX25519RecipientError,
     checkEphemeralAdvertisement,
-    recordEphemeralStaleness,
 } from '../src/catalog/index.js'
 
 interface VectorCase {
@@ -124,38 +123,5 @@ describe('ageX25519RecipientError', () => {
         expect(ageX25519RecipientError(ok.toUpperCase())?.message).toMatch(/lower case/)
         expect(ageX25519RecipientError(caseNamed('a signed recipient of another type').advertisement.ephemeral_age_pubkey)?.message).toMatch(/invalid type/)
         expect(ageX25519RecipientError(caseNamed('a signed 31-byte recipient').advertisement.ephemeral_age_pubkey)?.message).toMatch(/X25519/)
-    })
-})
-
-describe('recordEphemeralStaleness', () => {
-    const relay = { op: 9, node: 1 }
-    const verified = (stale: boolean): EphemeralVerdict => ({
-        outcome: 'verified',
-        recipient: 'age1x',
-        expiry: 2,
-        issuedAt: 1,
-        stale,
-    })
-    const sink = () => ({ recordRelayStaleEphemeral: vi.fn(), recordRelayFreshEphemeral: vi.fn() })
-
-    it('charges the relay for a stale block and clears it for a fresh one', () => {
-        const s = sink()
-        recordEphemeralStaleness(s, relay, verified(true))
-        expect(s.recordRelayStaleEphemeral).toHaveBeenCalledWith(relay)
-        expect(s.recordRelayFreshEphemeral).not.toHaveBeenCalled()
-        const f = sink()
-        recordEphemeralStaleness(f, relay, verified(false))
-        expect(f.recordRelayFreshEphemeral).toHaveBeenCalledWith(relay)
-        expect(f.recordRelayStaleEphemeral).not.toHaveBeenCalled()
-    })
-
-    it('records nothing for a direct probe or an unverified block', () => {
-        const s = sink()
-        recordEphemeralStaleness(s, null, verified(true))
-        for (const outcome of ['absent', 'expired'] as const) recordEphemeralStaleness(s, relay, { outcome })
-        recordEphemeralStaleness(s, relay, { outcome: 'rejected', error: new Error('x') })
-        recordEphemeralStaleness(s, relay, { outcome: 'unparseable', error: new Error('x') })
-        expect(s.recordRelayStaleEphemeral).not.toHaveBeenCalled()
-        expect(s.recordRelayFreshEphemeral).not.toHaveBeenCalled()
     })
 })

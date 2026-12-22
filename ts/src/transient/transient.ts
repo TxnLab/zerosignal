@@ -157,6 +157,39 @@ export function classify(status: number, code: string | null | undefined): Verdi
     return { retryable: false, attribution: Attribution.None }
 }
 
+// The node's refusals of a sealed request it has already taken: a reserve, and
+// an inference request, whose ticket the first one used. A payer sends each once.
+const REPLAY_CODES: ReadonlySet<string> = new Set(['reserve_replayed', 'ticket_used'])
+
+// Replaces a relay code the target signed. Any code classify does not know
+// would do: the answer is the target's, so it is terminal and charges no relay.
+const CODE_NOT_THE_RELAYS = 'relay_code_from_target'
+
+/**
+ * The error.code to judge a relayed error response by, given whether the
+ * target's signature over it verified (SPEC.md § 10 "Signed errors"). Callers
+ * pass its answer to classify in place of the body's code. It is for a target
+ * that signs its errors (signsErrors); an older one's unsigned error is judged
+ * by the body's code as it stands. Mirrors Go's transient.RelayedCode, whose
+ * godoc says why.
+ *
+ * Unsigned, the response is the relay's word: a relay_* code is judged as the
+ * relay's, and any other code is dropped, which leaves a transient-shaped
+ * status a gateway's or a front door's, and makes any other status the relay's
+ * claim that the target was unreachable, so another relay is asked.
+ *
+ * Signed, the code is the target's, except that a relay_* code says nothing
+ * about the relay, and reserve_replayed or ticket_used means the relay sent one
+ * sealed request twice, keeping the first answer.
+ */
+export function relayedCode(status: number, code: string, signed: boolean): string {
+    const fromRelay = isHopErrorCode(code) || code === RelayErrorCode.UpstreamUnreachable
+    if (signed && fromRelay) return CODE_NOT_THE_RELAYS
+    if (signed && REPLAY_CODES.has(code)) return RelayErrorCode.UpstreamUnreachable
+    if (signed || fromRelay) return code
+    return RETRYABLE_STATUSES.has(status) ? '' : RelayErrorCode.UpstreamUnreachable
+}
+
 /**
  * What a caller knows about the hop a failed response came back through,
  * beyond the (status, code) pair classify already saw. Every field is a fact

@@ -20,6 +20,7 @@ import {
     protoVersionCompatible,
     publishesAppCompose,
     setsRelayHopHeader,
+    signsErrors,
 } from '../src/wire/version.js'
 
 describe('protoVersionCompatible', () => {
@@ -142,6 +143,21 @@ describe('defersFitToUpstream', () => {
         it(`${String(v)} refuses on the bound`, () => expect(defersFitToUpstream(v)).toBe(false))
     }
     it('covers this build', () => expect(defersFitToUpstream(PROTO_VERSION)).toBe(true))
+})
+
+// The floor is a literal here, as in Go's TestSignsErrors: a payer that expected
+// signatures of an older node would refuse every error it relays.
+describe('signsErrors', () => {
+    it.each([
+        ['9.14', false],
+        ['9.15', true],
+        ['10.0', true],
+        ['', false],
+        [undefined, false],
+    ])('%s: %s', (v, want) => {
+        expect(signsErrors(v)).toBe(want)
+    })
+    it('covers this build', () => expect(signsErrors(PROTO_VERSION)).toBe(true))
 })
 
 // Regression pin for the seeding trap. Callers seed an UNPROBED peer's

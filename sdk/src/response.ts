@@ -195,7 +195,11 @@ export interface StreamReceipt {
 export type ResponseChunk =
     /** An opened `event: zs` frame. */
     | { kind: 'content'; bytes: Uint8Array }
-    /** An unsealed, unnamed data line other than `[DONE]`, passed through as sent and not hashed. */
+    /**
+     * An unsealed, unnamed data line other than `[DONE]`, passed through as sent
+     * and not hashed. No node sends one, and a relay can: don't show it as the
+     * model's output. The Client drops these.
+     */
     | { kind: 'plain'; data: string }
 
 export interface SealedStreamOptions {
@@ -210,7 +214,7 @@ export interface SealedStreamOptions {
      * reader has gone; that is the point of the drain. It must not throw.
      */
     onReceipt: (r: StreamReceipt) => void
-    /** Unsealed named events (anything but `zs`, `zs-receipt`, `zs-settle-group`). Dropped without it. */
+    /** Unsealed named events (anything but `zs`, `zs-receipt`, `zs-settle-group`), which a relay can write. Dropped without it. */
     onEvent?: (event: string, data: string) => void
     /** Error the stream if it ends without a receipt. Go tolerates that; the default does too. */
     requireReceipt?: boolean

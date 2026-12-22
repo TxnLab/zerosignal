@@ -23,6 +23,7 @@ package ticket_test
 import (
 	"bytes"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -136,6 +137,93 @@ type ephemeralV2VectorEntry struct {
 	SigDigestHex      string                        `json:"sig_digest_hex"`
 }
 
+// signedDetailsVector pins a signed /v1/zs/details answer end to end: the
+// layout, the digest, and a signature by the key of the 32-byte seed.
+type signedDetailsVector struct {
+	OperatorID        uint64               `json:"operator_id"`
+	NodeID            uint64               `json:"node_id"`
+	Deployment        ticket.DeploymentID  `json:"deployment"`
+	RawQuery          string               `json:"raw_query"`
+	SeedHex           string               `json:"seed_hex"`
+	PubkeyHex         string               `json:"pubkey_hex"`
+	Value             ticket.SignedDetails `json:"value"`
+	CanonicalBytesHex string               `json:"canonical_bytes_hex"`
+	SigDigestHex      string               `json:"sig_digest_hex"`
+}
+
+func buildSignedDetailsVector(dep ticket.DeploymentID) signedDetailsVector {
+	seed := bytes.Repeat([]byte{0x42}, ed25519.SeedSize)
+	key := ed25519.NewKeyFromSeed(seed)
+	// Characters JSON escapes, a two-byte rune and one outside the BMP: the
+	// signature covers the text's UTF-8, which each language must recover from
+	// the JSON string alike.
+	details := []byte("{\"operator_id\":42,\"models\":[{\"id\":\"Qwen/Qwen2.5-7B\",\"note\":\"<\\\"é𝄞\\\">\"}]}\n")
+	rawQuery := "expand=digest&model=Qwen%2FQwen2.5-7B&nonce=" + strings.Repeat("0f", 32)
+	digest := ticket.DetailsSigDigest(dep, 42, 7, rawQuery, details)
+	return signedDetailsVector{
+		OperatorID: 42,
+		NodeID:     7,
+		Deployment: dep,
+		RawQuery:   rawQuery,
+		SeedHex:    hex.EncodeToString(seed),
+		PubkeyHex:  hex.EncodeToString(key.Public().(ed25519.PublicKey)),
+		Value: ticket.SignedDetails{
+			Details: string(details),
+			Sig:     base64.StdEncoding.EncodeToString(ed25519.Sign(key, digest[:])),
+		},
+		CanonicalBytesHex: hex.EncodeToString(ticket.DetailsCanonicalBytes(dep, 42, 7, rawQuery, details)),
+		SigDigestHex:      hex.EncodeToString(digest[:]),
+	}
+}
+
+// nodeErrorVector pins a signed error answer end to end, as signedDetailsVector
+// does the details. The bodies are strings here, UTF-8 on the wire.
+type nodeErrorVector struct {
+	OperatorID        uint64              `json:"operator_id"`
+	NodeID            uint64              `json:"node_id"`
+	Deployment        ticket.DeploymentID `json:"deployment"`
+	SeedHex           string              `json:"seed_hex"`
+	PubkeyHex         string              `json:"pubkey_hex"`
+	Method            string              `json:"method"`
+	Path              string              `json:"path"`
+	RawQuery          string              `json:"raw_query"`
+	ContentType       string              `json:"content_type"`
+	RequestBody       string              `json:"request_body"`
+	Status            int                 `json:"status"`
+	RetryAfter        string              `json:"retry_after"`
+	Body              string              `json:"body"`
+	CanonicalBytesHex string              `json:"canonical_bytes_hex"`
+	SigDigestHex      string              `json:"sig_digest_hex"`
+	Sig               string              `json:"sig"`
+}
+
+func buildNodeErrorVector(dep ticket.DeploymentID) nodeErrorVector {
+	seed := bytes.Repeat([]byte{0x42}, ed25519.SeedSize)
+	key := ed25519.NewKeyFromSeed(seed)
+	v := nodeErrorVector{
+		OperatorID: 42, NodeID: 7, Deployment: dep,
+		SeedHex:   hex.EncodeToString(seed),
+		PubkeyHex: hex.EncodeToString(key.Public().(ed25519.PublicKey)),
+		// Every field is filled, though no one request has them all, so that a
+		// port dropping one moves the digest.
+		Method: "POST", Path: "/v1/zs/reserve", RawQuery: "nonce=0f",
+		ContentType: "application/vnd.zs-reserve+json",
+		RequestBody: "sealed é𝄞",
+		Status:      403, RetryAfter: "3600",
+		Body: "{\"error\":{\"message\":\"<\\\"é𝄞\\\">\",\"type\":\"permission_error\",\"code\":\"free_quota_exhausted\"}}\n",
+	}
+	e := ticket.NodeError{
+		Method: v.Method, Path: v.Path, RawQuery: v.RawQuery, ContentType: v.ContentType,
+		RequestHash: sha256.Sum256([]byte(v.RequestBody)),
+		Status:      v.Status, RetryAfter: v.RetryAfter, Body: []byte(v.Body),
+	}
+	digest := e.SigDigest(dep, v.OperatorID, v.NodeID)
+	v.CanonicalBytesHex = hex.EncodeToString(e.CanonicalBytes(dep, v.OperatorID, v.NodeID))
+	v.SigDigestHex = hex.EncodeToString(digest[:])
+	v.Sig = base64.StdEncoding.EncodeToString(ed25519.Sign(key, digest[:]))
+	return v
+}
+
 type algorandAddressVector struct {
 	PubkeyHex       string `json:"pubkey_hex"`
 	ExpectedAddress string `json:"expected_address"`
@@ -167,6 +255,8 @@ type vectorsFile struct {
 	ReceiptV3          receiptVectorEntry     `json:"receipt_v3"`
 	ReserveV2          reserveVectorEntry     `json:"reserve_request_v2"`
 	EphemeralV2        ephemeralV2VectorEntry `json:"ephemeral_advertisement_v2"`
+	SignedDetails      signedDetailsVector    `json:"signed_details"`
+	NodeError          nodeErrorVector        `json:"node_error"`
 	// DeploymentMalformed are wire values both languages refuse in a ticket,
 	// receipt or reserve's "deployment" field. The empty string is among them:
 	// unbound is spelled by omitting the field.
@@ -499,6 +589,8 @@ func buildVectors() *vectorsFile {
 			CanonicalBytesHex: hex.EncodeToString(advV2.CanonicalBytesV2(42, 7)),
 			SigDigestHex:      hex.EncodeToString(advV2Digest[:]),
 		},
+		SignedDetails:       buildSignedDetailsVector(depAlgo),
+		NodeError:           buildNodeErrorVector(depAlgo),
 		DeploymentMalformed: deploymentMalformed,
 	}
 }

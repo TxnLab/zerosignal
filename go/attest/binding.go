@@ -70,22 +70,85 @@ func ReportDataB64(nodePubkey string, operatorID uint64) string {
 }
 
 // ---------------------------------------------------------------------------
-// Aux binding — the UPPER 32 bytes of report_data (proto 9.9, posture 9.10)
+// Aux binding — the UPPER 32 bytes of report_data (proto 9.9, posture 9.10,
+// upstream block 9.15)
 //
 // ReportData above is the lower half. The upper half commits to the node id,
-// the model catalog the node advertises, the node's dataflow posture, and an
-// optional caller nonce.
+// the model catalog the node advertises, the node's dataflow posture, its
+// upstream_attestation block, and an optional caller nonce.
 // ---------------------------------------------------------------------------
 
 // Domain tags for the digests. Each ends in NUL and contains no other NUL, so
-// no tag is a prefix of another. The aux tag moved to v2 when H_posture joined
-// the preimage: a v1 binding is then a mismatch rather than a digest that
-// happens to verify over a shorter input.
+// no tag is a prefix of another. The aux tag moves whenever its preimage does
+// (v2 with H_posture, v3 with H_upstream): an older binding is then a mismatch
+// rather than a digest that happens to verify over a shorter input.
 const (
-	auxBindingTag = "zs-aux-v2\x00"
+	auxBindingTag = "zs-aux-v3\x00"
 	hAppTag       = "zs-happ-v1\x00"
-	hPostureTag   = "zs-posture-v1\x00"
+	hPostureTag   = "zs-posture-v2\x00"
+	hUpstreamTag  = "zs-upstream-v1\x00"
 )
+
+// UpstreamAttestation aliases the wire type for the same reason ModelEntry does.
+type UpstreamAttestation = inject.UpstreamAttestation
+
+// ErrMalformedUpstream: an upstream_attestation string is not valid UTF-8, so
+// no verifier could reproduce its digest. The node refuses to mint.
+var ErrMalformedUpstream = errors.New("attest: malformed upstream attestation")
+
+// HUpstream is the measurement of the bundle's upstream_attestation block:
+//
+//	H_upstream = SHA-256( "zs-upstream-v1\x00" || u8(0) )                  absent
+//	H_upstream = SHA-256( "zs-upstream-v1\x00" || u8(1) ||
+//	                      lenStr(protocol) || lenStr(base_url) ||
+//	                      lenStr(report_url) || lenStr(keyset_digest) ||
+//	                      be32(len(enclaves)) || enclave... ||
+//	                      be32(len(carve_outs)) || lenStr(carve_out)... )  present
+//	enclave    = lenStr(model) || lenStr(host) || lenStr(keyset_digest)
+//
+// Before 9.15 the block was unsigned, so a relay could rename its protocol or
+// strip its carve_outs, and a payer could route on neither. Hashed here, they
+// are what the measured node's own appraisal produced.
+//
+// Lists are hashed in the order published. The node hashes and publishes one
+// value, so a reordered list is an edited one.
+//
+// verified_at and lease_expires_at are the only fields left out. They move on
+// every re-appraisal, so binding them would cost a new quote each time, and
+// editing them gains nothing: the node itself stops forwarding when its lease
+// lapses. TestHUpstreamCoversEveryField names both.
+func HUpstream(u *UpstreamAttestation) ([32]byte, error) {
+	b := make([]byte, 0, 256)
+	b = append(b, hUpstreamTag...)
+	if u == nil {
+		b = append(b, 0)
+		return sha256.Sum256(b), nil
+	}
+	valid := true
+	str := func(s string) {
+		valid = valid && utf8.ValidString(s)
+		b = appendLenStr(b, s)
+	}
+	b = append(b, 1)
+	str(u.Protocol)
+	str(u.BaseURL)
+	str(u.ReportURL)
+	str(u.KeysetDigest)
+	b = appendU32(b, uint32(len(u.Enclaves)))
+	for _, e := range u.Enclaves {
+		str(e.Model)
+		str(e.Host)
+		str(e.KeysetDigest)
+	}
+	b = appendU32(b, uint32(len(u.CarveOuts)))
+	for _, c := range u.CarveOuts {
+		str(c)
+	}
+	if !valid {
+		return [32]byte{}, ErrMalformedUpstream
+	}
+	return sha256.Sum256(b), nil
+}
 
 // TEEPosture aliases the wire type for the same reason ModelEntry does.
 type TEEPosture = inject.TEEPosture
@@ -97,11 +160,12 @@ var ErrMalformedPosture = errors.New("attest: malformed posture")
 
 // HPosture is the measurement of the node's dataflow posture:
 //
-//	H_posture = SHA-256( "zs-posture-v1\x00" || u8(0) )                   absent
-//	H_posture = SHA-256( "zs-posture-v1\x00" || u8(1) ||
+//	H_posture = SHA-256( "zs-posture-v2\x00" || u8(0) )                   absent
+//	H_posture = SHA-256( "zs-posture-v2\x00" || u8(1) ||
 //	                     lenStr(plaintext_terminates) ||
 //	                     lenStr(upstream_base_url) || u8(zero_retention) ||
-//	                     u8(upstream_attested) )                            present
+//	                     u8(upstream_attested) ||
+//	                     lenStr(image_upstream_base_url) )                  present
 //
 // Before 9.10 the posture block was a self-report bound to nothing: the
 // measured image computed it honestly, but anything between the enclave and
@@ -125,13 +189,15 @@ func HPosture(p *TEEPosture) ([32]byte, error) {
 		b = append(b, 0)
 		return sha256.Sum256(b), nil
 	}
-	if p.Malformed() || !utf8.ValidString(p.PlaintextTerminates) || !utf8.ValidString(p.UpstreamBaseURL) {
+	if p.Malformed() || !utf8.ValidString(p.PlaintextTerminates) || !utf8.ValidString(p.UpstreamBaseURL) ||
+		!utf8.ValidString(p.ImageUpstreamBaseURL) {
 		return [32]byte{}, ErrMalformedPosture
 	}
 	b = append(b, 1)
 	b = appendLenStr(b, p.PlaintextTerminates)
 	b = appendLenStr(b, p.UpstreamBaseURL)
 	b = append(b, boolByte(p.ZeroRetention), boolByte(p.UpstreamAttested))
+	b = appendLenStr(b, p.ImageUpstreamBaseURL)
 	return sha256.Sum256(b), nil
 }
 
@@ -266,7 +332,8 @@ func HAppPending() [32]byte {
 
 // AuxBinding is the upper 32 bytes of report_data:
 //
-//	aux_binding = SHA-256( "zs-aux-v2\x00" || be64(node_id) || H_app || H_posture || nonce )
+//	aux_binding = SHA-256( "zs-aux-v3\x00" || be64(node_id) || H_app || H_posture ||
+//	                       H_upstream || nonce )
 //
 // node_id is here so a node cannot present a sibling node's bundle; see
 // ReportData. It is be64, like operator_id in ReportData: a decimal string
@@ -274,12 +341,13 @@ func HAppPending() [32]byte {
 //
 // A nil nonce hashes as 32 zero bytes, as does an explicit all-zero nonce.
 // The type is *[32]byte, so a wrong-length nonce does not compile.
-func AuxBinding(nodeID uint64, hApp, hPosture [32]byte, nonce *[32]byte) [32]byte {
-	b := make([]byte, 0, len(auxBindingTag)+8+32+32+32)
+func AuxBinding(nodeID uint64, hApp, hPosture, hUpstream [32]byte, nonce *[32]byte) [32]byte {
+	b := make([]byte, 0, len(auxBindingTag)+8+32+32+32+32)
 	b = append(b, auxBindingTag...)
 	b = appendU64(b, nodeID)
 	b = append(b, hApp[:]...)
 	b = append(b, hPosture[:]...)
+	b = append(b, hUpstream[:]...)
 	if nonce != nil {
 		b = append(b, nonce[:]...)
 	} else {
@@ -291,14 +359,15 @@ func AuxBinding(nodeID uint64, hApp, hPosture [32]byte, nonce *[32]byte) [32]byt
 
 var (
 	// ErrAuxBindingMismatch: the signed aux binding is not
-	// AuxBinding(nodeID, HApp(entries), HPosture(posture), nonce). The
-	// catalog, the posture, the node id or the nonce differs from what the
-	// hardware signed; the digest cannot say which.
-	ErrAuxBindingMismatch = errors.New("attest: aux binding does not match node id, catalog, posture and nonce")
+	// AuxBinding(nodeID, HApp(entries), HPosture(posture),
+	// HUpstream(upstream), nonce). The catalog, the posture, the upstream
+	// block, the node id or the nonce differs from what the hardware signed;
+	// the digest cannot say which. A node older than 9.15 lands here too.
+	ErrAuxBindingMismatch = errors.New("attest: aux binding does not match node id, catalog, posture, upstream block and nonce")
 	// ErrHAppPreimageMissing: the bundle lists no models, and the signed aux
-	// binding is not the empty-catalog value for this node, posture and
-	// nonce. The node signed some other catalog without publishing it, or
-	// the node id, posture or nonce differs.
+	// binding is not the empty-catalog value for this node, posture, upstream
+	// block and nonce. The node signed some other catalog without publishing
+	// it, or one of the other inputs differs.
 	ErrHAppPreimageMissing = errors.New("attest: bundle lists no models but the quote does not commit to an empty catalog")
 	// ErrNonceMismatch: the verifier sent a challenge and the bundle's
 	// nonce is absent, malformed, or a different value. The bundle was not
@@ -326,9 +395,10 @@ var (
 // nodeID MUST be the chain-resolved id. The bundle does not carry one.
 //
 // entries is the bundle's app_models as decoded (nil if the field was
-// absent). posture is the bundle's posture as decoded (nil if absent). A
-// verifier MUST judge the same posture value it passed here — a copy read
-// from anywhere else is unbound again.
+// absent). posture and upstream are the bundle's posture and
+// upstream_attestation as decoded (nil if absent). A verifier MUST judge the
+// same two values it passed here — a copy read from anywhere else is unbound
+// again.
 //
 // echoed is the bundle's nonce field ("" if absent). challenge is the nonce
 // this verifier sent with ?nonce=, or nil if it sent none:
@@ -346,9 +416,11 @@ var (
 //  1. ErrZeroChallenge, then ErrNonceMismatch or ErrMalformedNonce.
 //  2. An error from HApp.
 //  3. ErrMalformedPosture.
-//  4. ErrHAppPreimageMissing if entries is empty and the binding differs,
+//  4. ErrMalformedUpstream, which only a block built in Go can cause: a
+//     decoded bundle is valid UTF-8.
+//  5. ErrHAppPreimageMissing if entries is empty and the binding differs,
 //     otherwise ErrAuxBindingMismatch.
-func (h ReportDataHalves) VerifyAux(nodeID uint64, entries []ModelEntry, posture *TEEPosture, echoed string, challenge *[32]byte) error {
+func (h ReportDataHalves) VerifyAux(nodeID uint64, entries []ModelEntry, posture *TEEPosture, upstream *UpstreamAttestation, echoed string, challenge *[32]byte) error {
 	nonce, err := resolveNonce(echoed, challenge)
 	if err != nil {
 		return err
@@ -361,7 +433,11 @@ func (h ReportDataHalves) VerifyAux(nodeID uint64, entries []ModelEntry, posture
 	if err != nil {
 		return err
 	}
-	if h.AuxBinding != AuxBinding(nodeID, hApp, hPosture, nonce) {
+	hUpstream, err := HUpstream(upstream)
+	if err != nil {
+		return err
+	}
+	if h.AuxBinding != AuxBinding(nodeID, hApp, hPosture, hUpstream, nonce) {
 		if len(entries) == 0 {
 			return ErrHAppPreimageMissing
 		}

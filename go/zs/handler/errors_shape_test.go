@@ -60,6 +60,7 @@ func TestErrorShapes(t *testing.T) {
 		"build_request":                   {502, "proxy_error"},
 		"upstream_unreachable":            {502, "proxy_error"},
 		"read_upstream":                   {502, "proxy_error"},
+		"unverified_response":             {502, "proxy_error"},
 		"response_handler":                {502, "proxy_error"},
 		"stream_setup":                    {502, "proxy_error"},
 		"operator_unsealed_response":      {502, "proxy_error"},

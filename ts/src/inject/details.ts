@@ -155,9 +155,9 @@ export interface OperatorDetails {
   node_id?: number
   owner_addr?: string
   signing_addr?: string
-  /** The base64 escrow deployment id the node issues tickets for. Unsigned. */
+  /** The base64 escrow deployment id the node issues tickets for. */
   deployment?: string
-  /** The base64 Ed25519 keys of the free-credit issuers the node trusts. Unsigned; absent when it trusts none. */
+  /** The base64 Ed25519 keys of the free-credit issuers the node trusts. Absent when it trusts none. */
   free_credit_issuers?: string[]
   /** A seal target needs all four ephemeral fields; any missing means none. */
   ephemeral_age_pubkey?: string

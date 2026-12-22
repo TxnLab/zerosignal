@@ -55,6 +55,7 @@ import {
     extractComposeSkeleton,
     hApp,
     hPosture,
+    hUpstream,
     parseEventLog,
     quoteRTMR,
     replayRTMR3,
@@ -187,22 +188,23 @@ function quoteBoundTo(
     nodeId: bigint = NODE_ID,
     nonce: Uint8Array | null = null,
     posture: unknown = undefined,
+    block: UpstreamAttestation | undefined = undefined,
 ): Uint8Array {
     const q = Uint8Array.from(quote)
     q.fill(0, REPORT_DATA_OFF, REPORT_DATA_OFF + 64)
     q.set(reportData(pubkey, id), REPORT_DATA_OFF)
-    q.set(auxBinding(nodeId, hApp(models), hPosture(posture), nonce), REPORT_DATA_OFF + 32)
+    q.set(auxBinding(nodeId, hApp(models), hPosture(posture), hUpstream(block), nonce), REPORT_DATA_OFF + 32)
     return q
 }
 
 /**
  * A bundle in the decoder's shape: Go zero values for everything absent. The
- * quote commits to over.posture, as a genuine node's would to the posture it
- * publishes, so a posture case reaches the posture step rather than dying on
- * the aux binding.
+ * quote commits to over.posture and over.upstream_attestation, as a genuine
+ * node's would to what it publishes, so a posture case reaches the posture
+ * step rather than dying on the aux binding.
  */
 function bundle(over: Partial<TEEEvidenceBundle> = {}): TEEEvidenceBundle {
-    const q = quoteBoundTo(NODE_PUBKEY, OPERATOR_ID, capturedModels(), NODE_ID, null, over.posture)
+    const q = quoteBoundTo(NODE_PUBKEY, OPERATOR_ID, capturedModels(), NODE_ID, null, over.posture, over.upstream_attestation)
     return {
         mode: TEE_MODE_DSTACK_TDX,
         cpu_report: b64(q),
@@ -1061,7 +1063,7 @@ describe('BundleVerifier: dstack platform checks', () => {
         // with the aux binding spliced in so the quote clears the 9.9 shape
         // check. The self-report is ours, so only the signed value catches it.
         const q = Uint8Array.from(quote)
-        q.set(auxBinding(NODE_ID, hApp(capturedModels()), hPosture(undefined), null), REPORT_DATA_OFF + 32)
+        q.set(auxBinding(NODE_ID, hApp(capturedModels()), hPosture(undefined), hUpstream(undefined), null), REPORT_DATA_OFF + 32)
         const v = await verify(bundle({ cpu_report: b64(q) }))
         expect(v.failureTag).toBe('key_binding_mismatch')
         // ...and it got far enough to have done the real work first.
@@ -1786,14 +1788,13 @@ describe('checkPosture', () => {
         expect(checkPosture({}, false)).toBe('advertisement_mismatch')
     })
 
-    // Only the BOUND bit, and only true, may refuse an in_enclave node. The
-    // unbound block and a false/null bit (which hash as absent) are things a
-    // relay can add.
+    // Only the posture's bit, and only true, refuses an in_enclave node. A
+    // false or null bit hashes as absent, so a relay can add one.
     it('does not let relay-addable values refuse an honest in_enclave node', async () => {
         expect(checkPosture({ plaintext_terminates: PLAINTEXT_IN_ENCLAVE }, true)).toBe('')
         const honest = bundle({ posture: { plaintext_terminates: PLAINTEXT_IN_ENCLAVE } })
         const withBlock = await verify({ ...honest, upstream_attestation: upstream() })
-        expect(withBlock.pass).toBe(true)
+        expect(withBlock.failureTag).toBe('aux_binding_mismatch')
         for (const bit of [false, null]) {
             const got = await verify({
                 ...honest,
@@ -1856,28 +1857,27 @@ describe('checkPosture', () => {
             upstream_base_url: 'https://gateway.example/v1',
             upstream_attested: true,
         }
-        const signed = bundle({ posture })
-        const cases: [unknown, boolean][] = [
+        const cases: [UpstreamAttestation | undefined, boolean][] = [
             [upstream({ base_url: 'https://gateway.example/v1' }), true],
             [undefined, false],
-            // Unbound, so presence is all a relay has to forge: it must name a
-            // protocol this build recognizes.
-            [{}, false],
+            [upstream({ protocol: '' }), false],
             [upstream({ protocol: 'aci/2' }), false],
             [upstream({ protocol: 'tinfoil/v3' }), true],
             [upstream({ protocol: 'tinfoil-gateway/v1' }), true],
             [upstream({ protocol: 'tinfoil/v2' }), false],
-            [true, false],
-            [[upstream()], false],
         ]
         for (const [block, admitted] of cases) {
-            const b = { ...signed } as TEEEvidenceBundle
-            if (block === undefined) delete b.upstream_attestation
-            else b.upstream_attestation = block as UpstreamAttestation
-            const v = await verify(b)
+            const v = await verify(bundle({ posture, ...(block !== undefined && { upstream_attestation: block }) }))
             const label = JSON.stringify(block) ?? 'absent'
             expect(v.pass, label).toBe(admitted)
             if (!admitted) expect(v.failureTag, label).toBe('posture_upstream_unverifiable')
+        }
+        // Decoding refuses these; handed to the verifier raw they are refused
+        // too, not thrown.
+        const honest = bundle({ posture, upstream_attestation: upstream() })
+        for (const block of [{}, true, [upstream()]]) {
+            const v = await verify({ ...honest, upstream_attestation: block as unknown as UpstreamAttestation })
+            expect(v.pass, JSON.stringify(block)).toBe(false)
         }
         // A relay setting the bit on a node that signed it clear breaks the binding.
         const unset = bundle({ posture: { ...posture, upstream_attested: undefined } })

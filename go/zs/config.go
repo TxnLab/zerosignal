@@ -243,11 +243,11 @@ type Config struct {
 	AllowPrivacyOverride bool
 	// RequireTEEModels route only to attested nodes.
 	RequireTEEModels []string
-	// RequireEnclaveModels route only to attested nodes that answer in their
-	// own enclave, with no upstream on the inference route
-	// (Operator.IsTEEEnclaveOnly). A model in both lists routes on this, the
-	// stricter level. An egress tool a request lists still sends what it
-	// sends (SPEC § 3e).
+	// RequireEnclaveModels route only to attested nodes on whose inference
+	// route only attested enclaves read the prompt: the node's own, or model
+	// enclaves it seals to (Operator.IsTEEEnclaveOnly). A model in both lists
+	// routes on this, the stricter level. An egress tool a request lists still
+	// sends what it sends (SPEC § 3e).
 	RequireEnclaveModels []string
 	// TEEVerifier checks the attestation evidence nodes publish, in the
 	// discovery New builds. Nil uses tee.DefaultVerifier, which fetches each

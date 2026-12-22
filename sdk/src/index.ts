@@ -87,6 +87,7 @@ export { DEFAULT_STREAM_IDLE, type StreamIdle, type StreamIdlePhase, StreamIdleT
 export * from './privateip.js'
 export * from './mbr.js'
 export * from './network.js'
+export type { ErrorSigner } from './node-error.js'
 export * from './nofit.js'
 export * from './operator.js'
 export * from './pacing.js'

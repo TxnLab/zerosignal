@@ -105,6 +105,7 @@ var errorShapes = map[string]errorShape{
 	"build_request":                  {http.StatusBadGateway, "proxy_error"},
 	"upstream_unreachable":           {http.StatusBadGateway, "proxy_error"},
 	"read_upstream":                  {http.StatusBadGateway, "proxy_error"},
+	"unverified_response":            {http.StatusBadGateway, "proxy_error"},
 	"response_handler":               {http.StatusBadGateway, "proxy_error"},
 	"stream_setup":                   {http.StatusBadGateway, "proxy_error"},
 	"operator_unsealed_response":     {http.StatusBadGateway, "proxy_error"},

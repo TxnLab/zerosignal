@@ -8,6 +8,7 @@
 // to open escrow against, short of the ticket's signature and price. Retrying
 // a refusal is the caller's: Go's lives in its dispatcher, not in Reserve.
 
+import { RelayErrorCode } from '@txnlab/zs-proto/relay'
 import { retryableBusyCode } from '@txnlab/zs-proto/transient'
 import {
     type BytesSigner,
@@ -29,6 +30,7 @@ import {
 } from '@txnlab/zs-proto/wire'
 
 import { openAIError, readLimited } from './http.js'
+import { type ErrorSigner, type SentRequest, judgeError, sentTo } from './node-error.js'
 import type { Clock, Fetch } from './ports.js'
 import { type RelayHop, applyRelay } from './routing/relay.js'
 import { verifyCommitK } from './verify.js'
@@ -56,6 +58,10 @@ export class ReserveResponseError extends Error {
         this.name = 'ReserveResponseError'
     }
 }
+
+// A 200 not sealed to the recipient this reserve named. Only the node learned
+// it, so through a relay the body isn't known to be the node's.
+class ReserveSealError extends ReserveResponseError {}
 
 export interface OpenReserveOptions {
     nowMs: number
@@ -107,7 +113,7 @@ export async function openReserve(
     try {
         plaintext = await openReserveResponse(sealed, identity)
     } catch (err) {
-        throw new ReserveResponseError(`open reserve response: ${message(err)}`, err)
+        throw new ReserveSealError(`open reserve response: ${message(err)}`, err)
     }
     let parsed
     try {
@@ -300,7 +306,11 @@ export class NoEphemeralError extends Error {
  */
 export class ReserveHTTPError extends Error {
     readonly status: number
-    /** The node's error.code; '' when the body had none, as a gateway's page. */
+    /**
+     * The error.code to judge the failure by; '' when the body had none, as a
+     * gateway's page. On an answer a relay brought it is relayedCode's, which
+     * can be a code nobody sent.
+     */
     readonly code: string
     /** The node's error.message; '' when it gave none. */
     readonly nodeMessage: string
@@ -361,6 +371,12 @@ export interface ReserveTarget {
      * mandatory), so a node without one isn't reserved against at all.
      */
     sealRecipient: string
+    /**
+     * What a refusal brought by a relay is checked against, so that a relay
+     * can't write one for the node (SPEC § 10 "Signed errors"). Absent, a
+     * relayed refusal is taken as it stands.
+     */
+    errorSigner?: ErrorSigner
 }
 
 export interface ReserveCall {
@@ -486,7 +502,7 @@ export async function reserve(call: ReserveCall): Promise<Reservation> {
 
     const attempt = async (
         issuedAt: number,
-    ): Promise<{ body: Uint8Array; refusal?: undefined } | { body?: undefined; refusal: Error }> => {
+    ): Promise<{ resp: Response; body: Uint8Array; refusal?: undefined } | { refusal: Error }> => {
         const sealed = await seal(issuedAt)
         const url = target.baseUrl.replace(/\/+$/, '') + RESERVE_PATH
         const req = applyRelay(
@@ -510,15 +526,33 @@ export async function reserve(call: ReserveCall): Promise<Reservation> {
         } catch (err) {
             throw new ReserveHTTPError({ status: 0, aborted: signal.aborted }, err)
         }
+        let body: Uint8Array
         try {
-            if (resp.status === 200) return { body: await readLimited(resp) }
-            return { refusal: await refusal(resp) }
+            body = await readLimited(resp)
         } catch (err) {
-            // The body didn't arrive whole, our own abort included. Left
-            // unclassified, as Go leaves it: a response did arrive, so it is no
-            // transport failure to charge a relay for, and no refusal to read a
-            // code from. A dispatcher reads it as a hard refusal.
+            // Cut short, and not by our own abort: the relay may have done it.
+            if (hop !== null && !signal.aborted) throw unproven(resp, `read reserve response: ${message(err)}`, err)
+            // Otherwise left unclassified, as Go leaves it: a response did
+            // arrive, so it is no transport failure to charge a relay for, and
+            // no refusal to read a code from. A dispatcher reads it as a hard
+            // refusal.
             throw new Error(`read reserve response: ${message(err)}`, { cause: err })
+        }
+        if (resp.status === 200) return { resp, body }
+        const { operatorId, nodeId, errorSigner } = target
+        return {
+            refusal: refusal(
+                sentTo(
+                    { op: Number(operatorId), node: Number(nodeId) },
+                    errorSigner ?? { signingKey: new Uint8Array(), protoVersion: '', deployment: undefined },
+                    RESERVE_PATH,
+                    SEALED_RESERVE_CONTENT_TYPE,
+                    sealed,
+                ),
+                hop,
+                resp,
+                body,
+            ),
         }
     }
 
@@ -529,24 +563,48 @@ export async function reserve(call: ReserveCall): Promise<Reservation> {
     if (got.refusal) {
         throw got.refusal instanceof PayerSigSkew ? got.refusal.asHTTPError : got.refusal
     }
-    const checked = await openReserve(
-        got.body,
-        identity,
-        {
-            model: request.model,
-            maxOutputCount: request.max_output_count,
-            stream: request.stream,
-            operatorId: target.operatorId,
-            nodeId: target.nodeId,
-            ticketId: request.ticket_id,
-        },
-        {
-            nowMs: clock(),
-            requirePresignedOpen: call.requirePresignedOpen ?? false,
-            ...(call.minTtlSeconds !== undefined ? { minTtlSeconds: call.minTtlSeconds } : {}),
-        },
-    )
+    let checked: ReservedTicket
+    try {
+        checked = await openReserve(
+            got.body,
+            identity,
+            {
+                model: request.model,
+                maxOutputCount: request.max_output_count,
+                stream: request.stream,
+                operatorId: target.operatorId,
+                nodeId: target.nodeId,
+                ticketId: request.ticket_id,
+            },
+            {
+                nowMs: clock(),
+                requirePresignedOpen: call.requirePresignedOpen ?? false,
+                ...(call.minTtlSeconds !== undefined ? { minTtlSeconds: call.minTtlSeconds } : {}),
+            },
+        )
+    } catch (err) {
+        if (hop !== null && err instanceof ReserveSealError) throw unproven(got.resp, err.message, err)
+        throw err
+    }
     return { ...checked, identity }
+}
+
+// Whether the relay's own handler produced or forwarded resp. Present and
+// non-empty, as Go's Header.Get(...) != "".
+const hopMarked = (resp: Response): boolean => !!resp.headers.get(RELAY_HOP_HEADER)
+
+// A relayed answer that isn't known to be the node's reads as the relay's claim
+// about the node, so another relay is asked.
+function unproven(resp: Response, why: string, cause: unknown): ReserveHTTPError {
+    return new ReserveHTTPError(
+        {
+            status: resp.status,
+            code: RelayErrorCode.UpstreamUnreachable,
+            body: truncate(why, 256),
+            relayHopMarked: hopMarked(resp),
+        },
+        cause,
+    )
 }
 
 // A 401 invalid_payer_sig carrying the node's clock: our payer_issued_at fell
@@ -561,20 +619,20 @@ class PayerSigSkew extends Error {
     }
 }
 
-// refusal reads a non-200 into the error that says what to do about it. A
-// body that won't read throws: classified on its status alone, a node's coded
-// refusal cut short would pass for a gateway's code-less one, which is retried.
-async function refusal(resp: Response): Promise<Error> {
-    const text = new TextDecoder().decode(await readLimited(resp))
-    const { code, nodeMessage } = openAIError(text)
+// refusal reads a non-200 answer to sent into the error that says what to do
+// about it. One a relay brought without the node's signature is only the
+// relay's claim: it keeps the code judgeError gives it, and drops the
+// Retry-After, which would let a relay hold up the retry through another.
+function refusal(sent: SentRequest, hop: RelayHop | null, resp: Response, body: Uint8Array): Error {
+    const text = new TextDecoder().decode(body)
+    const { code, believed } = judgeError(sent, hop, resp, body)
+    const shared = { status: resp.status, code, body: truncate(text, 256), relayHopMarked: hopMarked(resp) }
+    if (!believed) return new ReserveHTTPError(shared)
+    const { nodeMessage } = openAIError(text)
     const err = reserveRefusal({
-        status: resp.status,
-        code,
+        ...shared,
         nodeMessage,
-        body: truncate(text, 256),
         retryAfterMs: parseRetryAfter(resp.headers.get('Retry-After')),
-        // Present and non-empty, as Go's Header.Get(...) != "".
-        relayHopMarked: !!resp.headers.get(RELAY_HOP_HEADER),
     })
     if (err instanceof ReserveHTTPError && err.status === 401 && code === 'invalid_payer_sig') {
         const nodeTime = parseNodeTime(nodeMessage)

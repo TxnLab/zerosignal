@@ -92,12 +92,10 @@ There is exactly one encryption recipient — the ephemeral — and selection is
    `issued_at` not future-dated; and `now ≤ expiry + skew`. Pass → **seal to the
    ephemeral**. Fail → **refuse the operator** and fall through to another; there
    is **no anchor and no downgrade path**.
-4. **Soft check** (relay attribution, not a gate): if `now − issued_at >
-   FreshnessTarget` *and the path used a relay*, the relay is serving a staler
-   block than the node should have → record a relay-staleness fault and prefer a
-   fresher path (`RecordRelayStaleEphemeral`). The block is still *used* if it's
-   the only hard-valid one (it's decryptable and forward-secret); the user is
-   never failed for a relay's staleness.
+4. **No replay.** The whole document is signed over a fresh nonce the caller sent
+   (SPEC §3c "Signed details"), so a relay cannot serve an older, still valid
+   block. One past `FreshnessTarget` means the node is late rotating; it is still
+   used, since it is decryptable and forward-secret.
 
 The signature attests *only* "this operator controls this short-lived recipient
 over `[issued_at, expiry]`" — no prices, capabilities, or scope ride in it.

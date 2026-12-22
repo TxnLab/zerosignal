@@ -261,8 +261,18 @@ func (n *Node) details(w http.ResponseWriter, r *http.Request) {
 		ProtoVersion:      wire.ProtoVersion,
 		FreeCreditIssuers: []string{base64.StdEncoding.EncodeToString(n.issuer.Key())},
 	}
+	body, err := json.Marshal(d)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", err.Error())
+		return
+	}
+	signed, err := ticket.SignDetails(r.Context(), keySigner(n.signing), n.signingAddr(), n.deployment, n.operatorID, n.nodeID, r.URL.RawQuery, body)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", err.Error())
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(d)
+	_ = json.NewEncoder(w).Encode(signed)
 }
 
 func rates() (in, out uint64) {

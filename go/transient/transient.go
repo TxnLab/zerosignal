@@ -161,6 +161,56 @@ func Classify(status int, code string) Verdict {
 	return Verdict{}
 }
 
+// The node's refusals of a sealed request it has already taken: a reserve, and
+// an inference request, whose ticket the first one used. A payer sends each once.
+const (
+	codeReserveReplayed = "reserve_replayed"
+	codeTicketUsed      = "ticket_used"
+)
+
+// codeNotTheRelays replaces a relay code the target signed. Any code Classify
+// does not know would do: the answer is the target's, so it is terminal and
+// charges no relay.
+const codeNotTheRelays = "relay_code_from_target"
+
+// RelayedCode is the error.code to judge a relayed error response by, given
+// whether the target's signature over it verified (SPEC.md § 10 "Signed
+// errors"). Callers pass its answer to Classify in place of the body's code.
+// It is for a target that signs its errors (wire.SignsErrors); an older one's
+// unsigned error is judged by the body's code as it stands.
+//
+// Unsigned, the response is the relay's word and nothing more:
+//
+//   - A relay_* code is the relay speaking for itself, or claiming the target
+//     was unreachable, and is judged as that.
+//   - Any other code was not the target's to a payer's knowledge, so it is
+//     dropped. A transient-shaped status is then what it would be with no code:
+//     a gateway's, or the relay's front door.
+//   - Any other status, a refusal among them, would be terminal with no code,
+//     which would let a relay end the turn with one it made up. It is judged as
+//     the relay's claim that the target was unreachable, so another relay is
+//     asked.
+//
+// Signed, the code is the target's, with two exceptions. A relay_* code says
+// nothing about the relay when the target wrote it. And reserve_replayed or
+// ticket_used means the relay sent the target one sealed request twice, keeping
+// the first answer, since a payer sends each once.
+func RelayedCode(status int, code string, signed bool) string {
+	fromRelay := relay.IsHopErrorCode(code) || code == relay.CodeUpstreamUnreachable
+	switch {
+	case signed && fromRelay:
+		return codeNotTheRelays
+	case signed && (code == codeReserveReplayed || code == codeTicketUsed):
+		return relay.CodeUpstreamUnreachable
+	case signed || fromRelay:
+		return code
+	case retryableStatuses[status]:
+		return ""
+	default:
+		return relay.CodeUpstreamUnreachable
+	}
+}
+
 // RelayEvidence is what a caller knows about the hop a failed response came
 // back through, beyond the (status, code) pair Classify already saw. Every
 // field is a fact the CALLER holds — which route it chose, what the response

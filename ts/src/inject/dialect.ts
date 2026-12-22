@@ -15,6 +15,8 @@
 // host with no escapes, and no control byte or malformed escape anywhere — and
 // call everything else generic.
 
+import type { UpstreamAttestation } from './tee.js'
+
 export type Dialect = 'generic' | 'openai' | 'xai' | 'moonshot' | 'zai' | 'openrouter'
 
 export const DialectGeneric: Dialect = 'generic'
@@ -95,7 +97,7 @@ export function httpsUpstreamHost(baseURL: string): string | null {
  *
  * posture is the bundle's posture as parsed, and MUST be the value the aux
  * binding verified. attested is upstreamAttested of the bundle's
- * upstream_attestation value, which is unsigned; the posture's bound
+ * upstream_attestation value, bound beside it since 9.15; the posture's
  * upstream_attested bit must also be set.
  */
 export function namedUpstreamAdmissible(posture: unknown, attested: boolean): boolean {
@@ -104,8 +106,8 @@ export function namedUpstreamAdmissible(posture: unknown, attested: boolean): bo
   if (p['plaintext_terminates'] !== 'named_upstream') return false
   const url = p['upstream_base_url']
   if (typeof url !== 'string' || httpsUpstreamHost(url) === null) return false
-  // Both: the bound bit stops a relay adding a block, the block's absence
-  // means the node's own appraisal of the upstream has lapsed.
+  // Both: the bit is the node's configuration, and the block's absence means
+  // its appraisal of the upstream has lapsed.
   if (p['upstream_attested'] === true && attested) return true
   return p['zero_retention'] === true && inferDialect(url) === DialectXAI
 }
@@ -130,6 +132,26 @@ export function upstreamAttested(block: unknown): boolean {
     protocol === UPSTREAM_PROTOCOL_ACI1 ||
     protocol === UPSTREAM_PROTOCOL_TINFOIL_V3 ||
     protocol === UPSTREAM_PROTOCOL_TINFOIL_GATEWAY_V1
+  )
+}
+
+/**
+ * Whether every prompt the node forwards goes, sealed, to a model enclave the
+ * node itself appraised, with no policy rule waived. Mirrors Go's
+ * inject.SealedToModelEnclaves, whose godoc says why only tinfoil-gateway/v1
+ * qualifies and why an image upstream disqualifies. Meaningful only on the
+ * posture and block verifyAux passed.
+ */
+export function sealedToModelEnclaves(posture: unknown, block: UpstreamAttestation | null | undefined): boolean {
+  if (!block || !namedUpstreamAdmissible(posture, true)) return false
+  const p = posture as Record<string, unknown>
+  return (
+    p['upstream_attested'] === true &&
+    (p['image_upstream_base_url'] ?? '') === '' &&
+    block.protocol === UPSTREAM_PROTOCOL_TINFOIL_GATEWAY_V1 &&
+    block.base_url === p['upstream_base_url'] &&
+    block.enclaves.length > 0 &&
+    block.carve_outs.length === 0
   )
 }
 

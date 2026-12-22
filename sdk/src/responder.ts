@@ -33,6 +33,7 @@ import type { FeeUnit, Rail } from './network.js'
 import { goJSON } from './gojson.js'
 import { goDecodeRune, goDecodeUTF8, goQuote } from './gotext.js'
 import { openAIError } from './http.js'
+import { UnopenedReplyError } from './node-error.js'
 import { type Operator, refOf } from './operator.js'
 import type { Reserved } from './parts.js'
 import type { LogAttrs, Logger } from './ports.js'
@@ -162,8 +163,10 @@ export function bufferedResponder(deps: ResponderDeps, call: SealedCall, slot?: 
                     ...relayAttrs(hop),
                     upstream_status: status,
                 })
-                em.fail(newError('operator_unsealed_response', 'operator returned a response without sealing it'))
-                return
+                throw new UnopenedReplyError(
+                    newError('operator_unsealed_response', 'operator returned a response without sealing it'),
+                    'no response key on a success',
+                )
             }
             const msg = streamErrorMessage(body)
             if (msg === null) {
@@ -221,13 +224,16 @@ export function bufferedResponder(deps: ResponderDeps, call: SealedCall, slot?: 
                 ...relayAttrs(hop),
                 content_type: ct,
             })
-            em.fail(newError('operator_inconsistent_response', 'operator returned a response key but did not seal the body'))
-            return
+            throw new UnopenedReplyError(
+                newError('operator_inconsistent_response', 'operator returned a response key but did not seal the body'),
+                'a response key on a body that is not sealed',
+            )
         }
 
         // Throws on a key that won't unwrap or doesn't match commit_k, which
-        // the forwarder reports.
-        const responseKey = await openCommittedKey(wrappedKey, reserved)
+        // finishReply reports.
+        const unopened = newError('response_handler', 'operator response could not be processed')
+        const responseKey = await openCommittedKey(wrappedKey, reserved, unopened)
         // One opener binds the body and both sealed headers to one (txId, ticketId).
         const opener = new ResponseOpener(responseKey, txId, ticket.ticket_id)
         const meta: MetaContext = { ticket, op, hop, log, rail: deps.rail }
@@ -238,7 +244,7 @@ export function bufferedResponder(deps: ResponderDeps, call: SealedCall, slot?: 
             try {
                 plaintext = opener.openBody(body)
             } catch (err) {
-                throw new Error(`decrypt body: ${errText(err)}`, { cause: err })
+                throw new UnopenedReplyError(unopened, `decrypt body: ${errText(err)}`, { cause: err })
             }
             receiptHdr = openSealedResponseMeta(meta, opener, h.get(RECEIPT_HEADER) ?? '', SEALED_HEADER_RECEIPT)
             settleGroupHdr = openSealedResponseMeta(meta, opener, h.get(SETTLE_GROUP_HEADER) ?? '', SEALED_HEADER_SETTLE_GROUP)
@@ -338,11 +344,13 @@ export function bufferedResponder(deps: ResponderDeps, call: SealedCall, slot?: 
  * against the ticket's commit_k. It throws on either failure, prefixed as Go's
  * responders do.
  */
-export async function openCommittedKey(wrappedKey: string, reserved: Reserved): Promise<Uint8Array> {
+export async function openCommittedKey(wrappedKey: string, reserved: Reserved, direct: ZsError): Promise<Uint8Array> {
     try {
         return await openResponseKey(wrappedKey, reserved.identity, reserved.ticket)
     } catch (err) {
-        if (err instanceof ResponseKeyUnwrapError) throw new Error(`unwrap response key: ${err.message}`, { cause: err })
+        if (err instanceof ResponseKeyUnwrapError) {
+            throw new UnopenedReplyError(direct, `unwrap response key: ${err.message}`, { cause: err })
+        }
         throw err
     }
 }

@@ -30,7 +30,7 @@ import (
 //
 // What each generation changed — and why it was a major or a minor — is in
 // proto/CHANGELOG.md. Add an entry there when you bump this.
-const ProtoVersion = "9.14"
+const ProtoVersion = "9.15"
 
 // LegacyProtoVersion is the value substituted for a missing
 // proto_version field on the wire (nodes that predate the field). With
@@ -276,6 +276,18 @@ const RailNeutralNamesMinVersion = "9.13"
 // node reads.
 func UsesRailNeutralNames(protoVersion string) bool {
 	return ProtoVersionAtLeast(protoVersion, RailNeutralNamesMinVersion)
+}
+
+// SignedErrorsMinVersion is the first ProtoVersion at which a node signs the
+// plaintext errors it answers a payer with (ErrorSigHeader).
+const SignedErrorsMinVersion = "9.15"
+
+// SignsErrors reports whether a target advertising protoVersion signs its
+// plaintext errors, so an unsigned one a relay brings is not evidence of what
+// the target said. The version comes from the node's signed details, so a relay
+// cannot lower it to have its own errors believed.
+func SignsErrors(protoVersion string) bool {
+	return ProtoVersionAtLeast(protoVersion, SignedErrorsMinVersion)
 }
 
 // AppComposeMinVersion is the first ProtoVersion at which a dstack-tdx

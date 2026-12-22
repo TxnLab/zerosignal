@@ -584,7 +584,7 @@ func TestForwardRawStream_DisconnectAfterGenerationStillReachesTail(t *testing.T
 			return outFrame{frame: f}, nil
 		}, nil
 	}
-	s.forwardRawStream(clientCtx, &recEmitter{}, upstream.URL, "", []byte("{}"), "application/json", nil, nil,
+	s.forwardRawStream(clientCtx, &recEmitter{}, upstream.URL, "", []byte("{}"), "application/json", nil, nil, sentRequest{},
 		factory, func(emitter, *http.Response, []byte) error { return nil }, &genComplete, nil)
 
 	if !sawTail.Load() {
@@ -606,7 +606,7 @@ func TestForwardRawNonStream_Posts(t *testing.T) {
 
 	s := &Client{log: slog.New(slog.NewTextHandler(io.Discard, nil)), httpClient: &http.Client{}}
 	s.forwardRawNonStream(context.Background(), &recEmitter{}, upstream.URL, "", []byte("{}"),
-		"application/json", nil, nil, func(emitter, *http.Response, []byte) error { return nil })
+		"application/json", nil, nil, sentRequest{}, func(emitter, *http.Response, []byte) error { return nil })
 	if method != http.MethodPost {
 		t.Errorf("forward used method %q, want POST", method)
 	}

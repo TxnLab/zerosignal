@@ -86,7 +86,7 @@ ones. From there:
 
 - **Attacker** — receives the completion in cleartext, and recovers `K_response` itself from the
   wrapped-key header, at zero on-chain cost.
-- **Legitimate payer** — gets `402 ticket_invalid` on their own request, and their escrow is
+- **Legitimate payer** — gets `402 ticket_used` on their own request, and their escrow is
   debited for work they never requested.
 - **Operator** — pays real upstream API cost and signs a receipt for a request indistinguishable
   from a legitimate one.
@@ -182,11 +182,12 @@ The tag's security value is entirely in *when* it is checked. The admission path
 unwrapRequest                        400 bad_envelope
   ticket_id present?                 402 ticket_required
   refuseIfDrained                    503 node_draining
-  ticketStore.Peek                   402 ticket_invalid       ← non-destructive
+  ticketStore.Peek                   402 ticket_invalid, or ticket_used once consumed
+                                                              ← non-destructive
   refuseEnvelope
       verifyAdmissionTag             402 admission_tag_invalid ┐ pre-Consume: a bad
       verifyReplyTo                  402 reply_to_mismatch     ┘ envelope must not
-  ticketStore.Consume                402 ticket_invalid          burn the ticket
+  ticketStore.Consume                the same two codes          burn the ticket
   verifyPaymentGroup                 402 payment_verification_failed
   verifyRequestModel                 400 model_mismatch          sealed + zero-cost receipt
   checkInitialInputBudget            4xx                         sealed + zero-cost receipt

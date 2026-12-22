@@ -189,11 +189,19 @@ type TEEPosture struct {
 	// UpstreamAttested is true when the node is configured to appraise
 	// the enclave behind its named upstream that receives the prompt
 	// (tee.upstream_attestation): the upstream's own, or under
-	// tinfoil-gateway/v1 the model enclaves the gateway relays to. The
-	// bundle's upstream_attestation block is unsigned, so this bound bit
-	// is what stops a relay from adding one to a node that never
-	// verified its upstream: NamedUpstreamAdmissible requires both.
+	// tinfoil-gateway/v1 the model enclaves the gateway relays to. It is
+	// the configuration; the bundle's upstream_attestation block says
+	// whether the appraisal currently holds. NamedUpstreamAdmissible
+	// requires both.
 	UpstreamAttested bool `json:"upstream_attested,omitempty"`
+
+	// ImageUpstreamBaseURL names the hosted API the node's image route
+	// (image_llm) sends prompts to, a second upstream beside
+	// UpstreamBaseURL; empty when the node serves no images or renders them
+	// inside the enclave. The node confirms that API's zero retention per
+	// response, but no enclave stands behind it, so SealedToModelEnclaves
+	// refuses a posture that sets this (since 9.15).
+	ImageUpstreamBaseURL string `json:"image_upstream_base_url,omitempty"`
 
 	// malformed marks a posture the bundle carried with a wrong type,
 	// which TypeScript's hPosture refuses rather than hashes; see
@@ -218,13 +226,13 @@ func (p *TEEPosture) Malformed() bool { return p != nil && p.malformed }
 // a Tinfoil router, or the model enclaves behind Tinfoil's gateway) and the
 // bundle carries that appraisal.
 //
-// The attested branch takes two inputs because only one is signed. The posture's
-// UpstreamAttested bit is bound; upstreamAttested (UpstreamAttested of the
-// bundle's block) is not, so a relay could add a block but cannot set the
-// bit. The block is still required: the node drops it while its appraisal of
-// the upstream has lapsed, and admitting on the bit alone would route to a
-// node that is refusing requests for exactly that reason. This does not
-// verify the block's contents; a payer who wants that fetches report_url.
+// The attested branch takes two inputs, both bound since 9.15: the posture's
+// UpstreamAttested bit says the node is configured to appraise its upstream,
+// and upstreamAttested (UpstreamAttested of the bundle's block) says the
+// appraisal held when the quote was minted. The node drops the block while the
+// appraisal has lapsed, and admitting on the bit alone would route to a node
+// that is refusing requests for exactly that reason. This does not repeat the
+// appraisal; a payer who wants that fetches report_url.
 //
 // Every input the decision rests on is bound, so this repeats the node's
 // boot validation as defense in depth: a bug in either one alone does not
@@ -240,6 +248,32 @@ func NamedUpstreamAdmissible(p *TEEPosture, upstreamAttested bool) bool {
 		return true
 	}
 	return p.ZeroRetention && InferDialect(p.UpstreamBaseURL) == DialectXAI
+}
+
+// SealedToModelEnclaves reports whether every prompt the node forwards goes,
+// sealed, to a model enclave the node itself appraised, with no policy rule
+// waived. It is what lets a node that forwards meet the enclave routing level
+// (zs.TEEStatus.EnclaveOnly). Meaningful only on the posture and block the aux
+// binding verified: before 9.15 the block was unsigned, and a relay could have
+// renamed the protocol or stripped the carve-outs.
+//
+// Only tinfoil-gateway/v1 qualifies. Under aci/1 and tinfoil/v3 the node
+// appraises the upstream's front enclave and seals nothing past it; the model
+// enclave behind is the upstream's own appraisal, under its own policy.
+//
+// An image upstream disqualifies the node whatever the text route does, since
+// a request for an image model would go to an API no enclave stands behind.
+//
+// The block must name the posture's upstream and at least one enclave. The
+// measured node always publishes both, so this only refuses a block that
+// describes some other route or none.
+func SealedToModelEnclaves(p *TEEPosture, ua *UpstreamAttestation) bool {
+	return p != nil && ua != nil &&
+		p.UpstreamAttested && NamedUpstreamAdmissible(p, true) &&
+		p.ImageUpstreamBaseURL == "" &&
+		ua.Protocol == UpstreamProtocolTinfoilGatewayV1 &&
+		ua.BaseURL == p.UpstreamBaseURL &&
+		len(ua.Enclaves) > 0 && len(ua.CarveOuts) == 0
 }
 
 // TEEEvidenceBundle is the body of GET /v1/zs/attestation. It
@@ -380,6 +414,8 @@ type TEEEvidenceBundle struct {
 	//     report_data[32:64] == attest.AuxBinding(
 	//         node_id,                    // chain-resolved, never from the bundle
 	//         attest.HApp(app_models),    // this field, as received
+	//         attest.HPosture(posture),
+	//         attest.HUpstream(upstream_attestation),
 	//         nonce,                      // see Nonce
 	//     )
 	//
@@ -989,7 +1025,7 @@ func (b *TEEEvidenceBundle) UnmarshalJSON(data []byte) error {
 }
 
 // postureWellTyped reports whether v has the shape TypeScript's hPosture
-// hashes rather than refuses: null, or an object whose four fields are each
+// hashes rather than refuses: null, or an object whose five fields are each
 // absent, null, or of their type. Other keys are ignored on both sides.
 func postureWellTyped(v json.RawMessage) bool {
 	if jsonKindIs(v, 'n') {
@@ -1000,10 +1036,11 @@ func postureWellTyped(v json.RawMessage) bool {
 		return false
 	}
 	for key, kinds := range map[string][]byte{
-		"plaintext_terminates": {'"', 'n'},
-		"upstream_base_url":    {'"', 'n'},
-		"zero_retention":       {'t', 'f', 'n'},
-		"upstream_attested":    {'t', 'f', 'n'},
+		"plaintext_terminates":    {'"', 'n'},
+		"upstream_base_url":       {'"', 'n'},
+		"zero_retention":          {'t', 'f', 'n'},
+		"upstream_attested":       {'t', 'f', 'n'},
+		"image_upstream_base_url": {'"', 'n'},
 	} {
 		if f, ok := fields[key]; ok && !jsonKindIs(f, kinds...) {
 			return false

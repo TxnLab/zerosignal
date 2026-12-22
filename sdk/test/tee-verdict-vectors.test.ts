@@ -99,6 +99,8 @@ interface Expected {
     upstream_appraised?: true
     /** Absent unless a passing dstack verdict carried a bound in_enclave posture. */
     plaintext_in_enclave?: true
+    /** Absent unless the bound posture and block meet sealedToModelEnclaves. */
+    sealed_to_model_enclaves?: true
 }
 
 interface VerdictVectors {
@@ -249,6 +251,7 @@ async function replay(c: VerdictCase): Promise<Expected> {
         ...(verdict.upstreamCarveOuts !== undefined && { upstream_carve_outs: verdict.upstreamCarveOuts }),
         ...(verdict.upstreamAppraised !== undefined && { upstream_appraised: verdict.upstreamAppraised }),
         ...(verdict.plaintextInEnclave !== undefined && { plaintext_in_enclave: verdict.plaintextInEnclave }),
+        ...(verdict.sealedToModelEnclaves !== undefined && { sealed_to_model_enclaves: verdict.sealedToModelEnclaves }),
     }
 }
 

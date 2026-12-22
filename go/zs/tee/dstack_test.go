@@ -211,6 +211,13 @@ func capturedModels() []inject.ModelEntry {
 // field attest actually reads, which a second literal here would not.
 func withAuxBinding(t *testing.T, quote []byte, nodeID uint64, entries []inject.ModelEntry, posture *inject.TEEPosture, nonce *[32]byte) []byte {
 	t.Helper()
+	return withAuxBindingUpstream(t, quote, nodeID, entries, posture, nil, nonce)
+}
+
+// withAuxBindingUpstream is withAuxBinding for a bundle carrying an
+// upstream_attestation block.
+func withAuxBindingUpstream(t *testing.T, quote []byte, nodeID uint64, entries []inject.ModelEntry, posture *inject.TEEPosture, upstream *inject.UpstreamAttestation, nonce *[32]byte) []byte {
+	t.Helper()
 	hApp, err := attest.HApp(entries)
 	if err != nil {
 		t.Fatalf("HApp over the fixture catalog: %v", err)
@@ -219,7 +226,11 @@ func withAuxBinding(t *testing.T, quote []byte, nodeID uint64, entries []inject.
 	if err != nil {
 		t.Fatalf("HPosture over the fixture posture: %v", err)
 	}
-	aux := attest.AuxBinding(nodeID, hApp, hPosture, nonce)
+	hUpstream, err := attest.HUpstream(upstream)
+	if err != nil {
+		t.Fatalf("HUpstream over the fixture block: %v", err)
+	}
+	aux := attest.AuxBinding(nodeID, hApp, hPosture, hUpstream, nonce)
 	const upperHalf = quoteReportDataOffset + 32
 	out := make([]byte, len(quote))
 	copy(out, quote)
@@ -870,9 +881,8 @@ func TestDstackVerifier_Posture(t *testing.T) {
 			wantTag: FailureAdvertisementMismatch,
 		},
 		{
-			// The block is unbound, so a relay can add it: it must never be
-			// what refuses an honest in_enclave node.
-			name:     "in_enclave with a relay-added upstream_attestation block",
+			// in_enclave is the claim judged; a block beside it adds nothing.
+			name:     "in_enclave with an upstream_attestation block",
 			posture:  &inject.TEEPosture{PlaintextTerminates: inject.PlaintextInEnclave},
 			attested: true,
 		},
@@ -881,6 +891,14 @@ func TestDstackVerifier_Posture(t *testing.T) {
 			posture: &inject.TEEPosture{
 				PlaintextTerminates: inject.PlaintextInEnclave,
 				UpstreamAttested:    true,
+			},
+			wantTag: FailureAdvertisementMismatch,
+		},
+		{
+			name: "in_enclave naming an image upstream is self-contradictory",
+			posture: &inject.TEEPosture{
+				PlaintextTerminates:  inject.PlaintextInEnclave,
+				ImageUpstreamBaseURL: "https://api.x.ai/v1",
 			},
 			wantTag: FailureAdvertisementMismatch,
 		},
@@ -925,8 +943,9 @@ func TestDstackVerifier_Posture(t *testing.T) {
 			wantTag: FailurePostureUpstreamUnverifiable,
 		},
 		{
-			// The block is unsigned; the bound bit is what a relay cannot add.
-			name:     "block injected for a node that never signed upstream_attested",
+			// The bit is the node's configuration, so a block without it is not
+			// an appraisal the node was set up to make.
+			name:     "block from a node that never signed upstream_attested",
 			posture:  named("https://gateway.example/v1", false),
 			attested: true,
 			wantTag:  FailurePostureUpstreamUnverifiable,
@@ -971,8 +990,6 @@ func TestDstackVerifier_Posture(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			v, op, bundle := dstackFixture(t)
 			quote, _ := loadDstackVectors(t)
-			bundle.CPUReport = base64.StdEncoding.EncodeToString(
-				withAuxBinding(t, quote, capturedNodeID, capturedModels(), tc.posture, nil))
 			bundle.Posture = tc.posture
 			if tc.attested {
 				bundle.UpstreamAttestation = tc.attestation
@@ -980,6 +997,8 @@ func TestDstackVerifier_Posture(t *testing.T) {
 					bundle.UpstreamAttestation = &inject.UpstreamAttestation{Protocol: inject.UpstreamProtocolACI1}
 				}
 			}
+			bundle.CPUReport = base64.StdEncoding.EncodeToString(
+				withAuxBindingUpstream(t, quote, capturedNodeID, capturedModels(), tc.posture, bundle.UpstreamAttestation, nil))
 
 			verdict := v.Verify(context.Background(), dstackAdvertisement(), bundle, op)
 			if want := tc.wantTag == ""; verdict.Pass != want {

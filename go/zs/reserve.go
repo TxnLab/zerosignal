@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -20,6 +21,7 @@ import (
 
 	"filippo.io/age"
 
+	protorelay "github.com/TxnLab/zerosignal/go/relay"
 	"github.com/TxnLab/zerosignal/go/ticket"
 	"github.com/TxnLab/zerosignal/go/transient"
 	"github.com/TxnLab/zerosignal/go/wire"
@@ -130,8 +132,11 @@ func IsBusy(err error) bool {
 // Status is transient.TransportFailureStatus (0) when no response arrived; Err
 // then holds the underlying transport error and is exposed via Unwrap.
 type ReserveHTTPError struct {
-	Status     int           // HTTP status, or 0 for a transport failure
-	Code       string        // OpenAI-shaped error.code; empty for an HTML / empty / unparseable body
+	Status int // HTTP status, or 0 for a transport failure
+	// Code is the error.code to judge the failure by; empty for an HTML, empty
+	// or unparseable body. On an answer a relay brought it is
+	// transient.RelayedCode's, which can be a code nobody sent.
+	Code       string
 	RetryAfter time.Duration // server hint, zero when absent
 	Message    string        // truncated body or transport error text — logs only, never surfaced verbatim
 	Err        error         // underlying transport error; nil when an HTTP response arrived
@@ -656,9 +661,40 @@ func (c *HTTPReserveClient) reserveAttempt(
 	}
 	defer resp.Body.Close()
 
+	// unproven is a relayed answer nothing shows to be the node's, judged by
+	// code rather than by what it says, so another relay is asked and no
+	// Retry-After the relay may have written holds that up.
+	unproven := func(code, message string, err error) error {
+		return &ReserveHTTPError{
+			Status:         resp.StatusCode,
+			Code:           code,
+			Message:        truncate(message, 256),
+			Err:            err,
+			RelayHopMarked: resp.Header.Get(wire.RelayHopHeader) != "",
+		}
+	}
+
 	respBody, err := io.ReadAll(io.LimitReader(resp.Body, maxOperatorResponseBytes))
 	if err != nil {
-		return nil, fmt.Errorf("read reserve response: %w", err)
+		err = fmt.Errorf("read reserve response: %w", err)
+		// Our own deadline or cancel mid-body is a slow or abandoned read.
+		// Anything else may be the relay cutting the answer short.
+		var nerr net.Error
+		if hop != nil && ctx.Err() == nil && !(errors.As(err, &nerr) && nerr.Timeout()) {
+			return nil, unproven(protorelay.CodeUpstreamUnreachable, err.Error(), err)
+		}
+		return nil, err
+	}
+
+	code := ""
+	if resp.StatusCode != http.StatusOK {
+		// Before any refusal below is read: a relay that could write one would
+		// end the turn with a payer refusal, or skip a node that was free.
+		var believed bool
+		code, believed = sentTo(op, c.Deployment, reservePath, wire.SealedReserveContentType, sealed).judge(hop, resp, respBody)
+		if !believed {
+			return nil, unproven(code, "not signed by the node: "+string(respBody), nil)
+		}
 	}
 
 	if resp.StatusCode == http.StatusTooManyRequests {
@@ -666,7 +702,7 @@ func (c *HTTPReserveClient) reserveAttempt(
 		// re-askable 429 from the three that must not be re-asked. See BusyError.
 		return nil, &BusyError{
 			RetryAfter: parseRetryAfter(resp.Header.Get("Retry-After")),
-			Code:       openAIErrorCode(respBody),
+			Code:       code,
 		}
 	}
 	if resp.StatusCode == http.StatusBadRequest {
@@ -727,7 +763,7 @@ func (c *HTTPReserveClient) reserveAttempt(
 	if resp.StatusCode != http.StatusOK {
 		return nil, &ReserveHTTPError{
 			Status:     resp.StatusCode,
-			Code:       openAIErrorCode(respBody),
+			Code:       code,
 			RetryAfter: parseRetryAfter(resp.Header.Get("Retry-After")),
 			Message:    truncate(string(respBody), 256),
 			// Whether the relay's own handler produced this. On a code-less
@@ -743,7 +779,13 @@ func (c *HTTPReserveClient) reserveAttempt(
 	// forwarded opaque bytes and never read presigned_open_txn's payer address.
 	plaintextResp, err := wire.OpenReserveResponse(respBody, ephemeral)
 	if err != nil {
-		return nil, fmt.Errorf("open reserve response: %w", err)
+		err = fmt.Errorf("open reserve response: %w", err)
+		if hop != nil {
+			// Only the node learned that recipient, so a body not sealed to it
+			// may be the relay's.
+			return nil, unproven(protorelay.CodeUpstreamUnreachable, err.Error(), err)
+		}
+		return nil, err
 	}
 	var parsed ticket.ReserveResponse
 	if err := json.Unmarshal(plaintextResp, &parsed); err != nil {
@@ -813,16 +855,16 @@ func openAIErrorCodeIs(body []byte, want string) bool {
 // — which is itself the signal that an intermediary (CDN / ingress / LB), not
 // the node, wrote the response. transient.Classify keys on exactly that
 // distinction, so the empty return is meaningful, not merely a parse failure.
+//
+// Maps rather than a struct, whose keys encoding/json matches without regard to
+// case: the TS twin reads `error.code` exactly.
 func openAIErrorCode(body []byte) string {
-	var env struct {
-		Error struct {
-			Code string `json:"code"`
-		} `json:"error"`
-	}
-	if err := json.Unmarshal(body, &env); err != nil {
+	var top, errObj map[string]json.RawMessage
+	if json.Unmarshal(body, &top) != nil || json.Unmarshal(top["error"], &errObj) != nil {
 		return ""
 	}
-	return env.Error.Code
+	code, _ := jsonStringField(errObj, "code")
+	return code
 }
 
 // validateTicketShape checks that the ticket's fields reflect what we

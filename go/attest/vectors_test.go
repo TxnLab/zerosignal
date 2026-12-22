@@ -17,6 +17,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/TxnLab/zerosignal/go/inject"
 )
 
 // Cross-implementation vectors for the measurement arithmetic, written
@@ -189,6 +192,8 @@ type auxBindingVector struct {
 
 	HAppHex     string `json:"h_app_hex"`
 	HPostureHex string `json:"h_posture_hex"`
+	// HUpstreamHex is H_upstream of the bundle's upstream_attestation.
+	HUpstreamHex string `json:"h_upstream_hex"`
 	// NonceHex empty means ABSENT (Go nil, TS null) — distinct from the
 	// all-zero nonce case below it, which is spelled out in full and must
 	// produce the identical digest.
@@ -222,6 +227,9 @@ type auxVerifyVector struct {
 	// PostureJSON is the bundle's posture as JSON text; "" means the field
 	// is absent.
 	PostureJSON string `json:"posture_json"`
+	// UpstreamJSON is the bundle's upstream_attestation as JSON text; ""
+	// means the field is absent.
+	UpstreamJSON string `json:"upstream_json"`
 	// EchoedNonce is the bundle's nonce field; "" means absent.
 	EchoedNonce string `json:"echoed_nonce"`
 	// ChallengeHex is the nonce the verifier sent; "" means it sent none.
@@ -247,7 +255,18 @@ type vectorsFile struct {
 	HAppJSONVectors   []hAppJSONVector   `json:"h_app_json"`
 	AuxVerifyVectors  []auxVerifyVector  `json:"aux_verify"`
 	HPostureVectors   []hPostureVector   `json:"h_posture"`
+	HUpstreamVectors  []hUpstreamVector  `json:"h_upstream"`
 	Hostile           []hostileCase      `json:"hostile"`
+}
+
+// hUpstreamVector pins H_upstream over a block given as raw JSON text, decoded
+// by each implementation's own bundle decoder as a verifier decodes it.
+type hUpstreamVector struct {
+	Name string `json:"name"`
+	Why  string `json:"why"`
+	// UpstreamJSON "" means the field is absent from the bundle.
+	UpstreamJSON string `json:"upstream_json"`
+	ExpectedHex  string `json:"expected_hex"`
 }
 
 // hPostureVector pins H_posture over a posture given as raw JSON text, which
@@ -467,6 +486,8 @@ func buildAuxBindingVectors(t *testing.T) []auxBindingVector {
 		UpstreamBaseURL:     "https://api.x.ai/v1",
 		ZeroRetention:       true,
 	})
+	noUpstream := mustHUpstream(t, nil)
+	gatewayUpstream := mustHUpstream(t, &UpstreamAttestation{Protocol: "tinfoil-gateway/v1", BaseURL: "https://gateway.example/v1"})
 
 	cases := []struct {
 		name, why string
@@ -474,27 +495,30 @@ func buildAuxBindingVectors(t *testing.T) []auxBindingVector {
 		hApp      [32]byte
 		hPosture  [32]byte
 		nonce     *[32]byte
+		hUpstream [32]byte
 	}{
-		{"node id zero, pending catalog", "A little-endian implementation agrees with a big-endian one on id 0 and on nothing else, so this case alone cannot tell them apart — it is here to pair with the ones below.", 0, pending, noPosture, nil},
-		{"small node id", "The ordinary case.", 42, populated, noPosture, nil},
-		{"node id above 32 bits", "Catches a 32-bit truncation that every small id hides.", 1 << 33, populated, noPosture, nil},
-		{"max uint64 node id", "The boundary that forces node_id to ride as a decimal string rather than a JSON number.", ^uint64(0), populated, noPosture, nil},
-		{"absent nonce", "Paired with the next case.", 7, populated, noPosture, nil},
-		{"explicit all-zero nonce", "THE PAIR: it must produce the IDENTICAL digest to an absent nonce, because absent IS 32 zero bytes. That is why 'I supplied a nonce and got zeros back' cannot be detected here and must be a verifier-side failure — this function cannot see what was asked for.", 7, populated, noPosture, &zeroNonce},
-		{"a real nonce", "The on-demand ?nonce= path. Different digest for the same catalog and node, which is the whole point of liveness.", 7, populated, noPosture, &nonce},
-		{"a named-upstream posture", "H_posture sits between H_app and the nonce; swapping the two 32-byte fields must change the digest, which only a case with both non-trivial can show.", 7, populated, xaiPosture, &nonce},
+		{"node id zero, pending catalog", "A little-endian implementation agrees with a big-endian one on id 0 and on nothing else, so this case alone cannot tell them apart — it is here to pair with the ones below.", 0, pending, noPosture, nil, noUpstream},
+		{"small node id", "The ordinary case.", 42, populated, noPosture, nil, noUpstream},
+		{"node id above 32 bits", "Catches a 32-bit truncation that every small id hides.", 1 << 33, populated, noPosture, nil, noUpstream},
+		{"max uint64 node id", "The boundary that forces node_id to ride as a decimal string rather than a JSON number.", ^uint64(0), populated, noPosture, nil, noUpstream},
+		{"absent nonce", "Paired with the next case.", 7, populated, noPosture, nil, noUpstream},
+		{"explicit all-zero nonce", "THE PAIR: it must produce the IDENTICAL digest to an absent nonce, because absent IS 32 zero bytes. That is why 'I supplied a nonce and got zeros back' cannot be detected here and must be a verifier-side failure — this function cannot see what was asked for.", 7, populated, noPosture, &zeroNonce, noUpstream},
+		{"a real nonce", "The on-demand ?nonce= path. Different digest for the same catalog and node, which is the whole point of liveness.", 7, populated, noPosture, &nonce, noUpstream},
+		{"a named-upstream posture", "H_posture sits between H_app and H_upstream; swapping two 32-byte fields must change the digest, which only a case with both non-trivial can show.", 7, populated, xaiPosture, &nonce, noUpstream},
+		{"an upstream block", "H_upstream sits between H_posture and the nonce, for the same reason.", 7, populated, xaiPosture, &nonce, gatewayUpstream},
 	}
 
 	out := make([]auxBindingVector, 0, len(cases))
 	for _, c := range cases {
-		got := AuxBinding(c.nodeID, c.hApp, c.hPosture, c.nonce)
+		got := AuxBinding(c.nodeID, c.hApp, c.hPosture, c.hUpstream, c.nonce)
 		v := auxBindingVector{
-			Name:        c.name,
-			Why:         c.why,
-			NodeID:      strconv.FormatUint(c.nodeID, 10),
-			HAppHex:     hex.EncodeToString(c.hApp[:]),
-			HPostureHex: hex.EncodeToString(c.hPosture[:]),
-			ExpectedHex: hex.EncodeToString(got[:]),
+			Name:         c.name,
+			Why:          c.why,
+			NodeID:       strconv.FormatUint(c.nodeID, 10),
+			HAppHex:      hex.EncodeToString(c.hApp[:]),
+			HPostureHex:  hex.EncodeToString(c.hPosture[:]),
+			HUpstreamHex: hex.EncodeToString(c.hUpstream[:]),
+			ExpectedHex:  hex.EncodeToString(got[:]),
 		}
 		if c.nonce != nil {
 			v.NonceHex = hex.EncodeToString(c.nonce[:])
@@ -511,6 +535,76 @@ func mustHPosture(t *testing.T, p *TEEPosture) [32]byte {
 		t.Fatalf("HPosture(%+v): %v", p, err)
 	}
 	return h
+}
+
+func mustHUpstream(t *testing.T, u *UpstreamAttestation) [32]byte {
+	t.Helper()
+	h, err := HUpstream(u)
+	if err != nil {
+		t.Fatalf("HUpstream(%+v): %v", u, err)
+	}
+	return h
+}
+
+// decodeUpstreamJSON is decodePostureJSON for the upstream_attestation field.
+func decodeUpstreamJSON(t *testing.T, s string) *UpstreamAttestation {
+	t.Helper()
+	if s == "" {
+		return nil
+	}
+	var b inject.TEEEvidenceBundle
+	if err := json.Unmarshal([]byte(`{"upstream_attestation":`+s+`}`), &b); err != nil {
+		t.Fatalf("upstream_attestation %s does not decode: %v", s, err)
+	}
+	return b.UpstreamAttestation
+}
+
+// buildHUpstreamVectors records what Go does for each block shape.
+func buildHUpstreamVectors(t *testing.T) []hUpstreamVector {
+	t.Helper()
+	const enclaves = `[{"model":"a","host":"h1","keyset_digest":"sha256:01"},{"model":"b","host":"h2","keyset_digest":"sha256:02"}]`
+	block := func(enclaves, carveOuts string) string {
+		return `{"protocol":"tinfoil-gateway/v1","base_url":"https://gw.example/v1","report_url":"https://gw.example/attest",` +
+			`"keyset_digest":"sha256:aa","enclaves":` + enclaves + `,"carve_outs":` + carveOuts + `}`
+	}
+	cases := []struct{ name, why, upstream string }{
+		{"absent", "No block. Committed as absent, so a relay cannot add one.", ""},
+		{"null", "The same claim as absent, and the same digest.", "null"},
+		{"empty object", "Present but empty is NOT absent: the presence byte differs.", `{}`},
+		{"full", "Every bound field set.", block(enclaves, `["r:a","r:b"]`)},
+		{"times are not bound", "verified_at and lease_expires_at move on every re-appraisal, so the digest leaves them out and equals the full case's.",
+			strings.TrimSuffix(block(enclaves, `["r:a","r:b"]`), "}") + `,"verified_at":"2026-12-01T00:00:00Z","lease_expires_at":"2026-12-02T00:00:00Z"}`},
+		{"carve-outs stripped", "The edit the binding exists to stop: hiding what the appraisal waived.", block(enclaves, `[]`)},
+		{"protocol renamed", "The other: claiming the node checked the model enclaves itself.",
+			strings.Replace(block(enclaves, `["r:a","r:b"]`), "tinfoil-gateway/v1", "aci/1", 1)},
+		{"enclaves reordered", "Lists are hashed as published.",
+			block(`[{"model":"b","host":"h2","keyset_digest":"sha256:02"},{"model":"a","host":"h1","keyset_digest":"sha256:01"}]`, `["r:a","r:b"]`)},
+		{"enclave dropped", "A shorter list.", block(`[{"model":"a","host":"h1","keyset_digest":"sha256:01"}]`, `["r:a","r:b"]`)},
+		{"enclave field boundary", "Moving a byte between two fields of an entry must change the digest.",
+			block(`[{"model":"ah","host":"1","keyset_digest":"sha256:01"},{"model":"b","host":"h2","keyset_digest":"sha256:02"}]`, `["r:a","r:b"]`)},
+		{"one carve-out holding both", "The list count is hashed, so joining two entries changes the digest.", block(enclaves, `["r:ar:b"]`)},
+		{"nulls inside", "Null strings, lists and entries read as their zero value in both decoders.",
+			`{"protocol":"aci/1","base_url":null,"enclaves":[null],"carve_outs":[null]}`},
+		{"zero values inside", "What the null case must equal.",
+			`{"protocol":"aci/1","base_url":"","enclaves":[{"model":"","host":"","keyset_digest":""}],"carve_outs":[""]}`},
+		{"non-ASCII", "Lengths are UTF-8 byte counts.", `{"protocol":"aci/1","base_url":"https://exämple.test/𝄞"}`},
+	}
+	out := make([]hUpstreamVector, 0, len(cases))
+	for _, c := range cases {
+		h := mustHUpstream(t, decodeUpstreamJSON(t, c.upstream))
+		out = append(out, hUpstreamVector{Name: c.name, Why: c.why, UpstreamJSON: c.upstream, ExpectedHex: hex.EncodeToString(h[:])})
+	}
+	// Exactly these pairs share a digest; see buildHPostureVectors.
+	same := map[string]string{"null": "absent", "times are not bound": "full", "nulls inside": "zero values inside"}
+	for i, a := range out {
+		for _, b := range out[i+1:] {
+			wantEqual := same[a.Name] == b.Name || same[b.Name] == a.Name
+			if got := a.ExpectedHex == b.ExpectedHex; got != wantEqual {
+				t.Errorf("h_upstream %q vs %q: equal=%v, want %v", a.Name, b.Name, got, wantEqual)
+			}
+		}
+	}
+	return out
 }
 
 // decodePostureJSON decodes a posture the way a verifier decoding a bundle
@@ -557,6 +651,8 @@ func buildHPostureVectors(t *testing.T) []hPostureVector {
 			`{"plaintext_terminates":"named_upstream","upstream_base_url":"https://gateway.example/v1","upstream_attested":true}`},
 		{"bool order", "zero_retention and upstream_attested swapped: the two flag bytes are positional.",
 			`{"plaintext_terminates":"named_upstream","upstream_base_url":"https://api.x.ai/v1","upstream_attested":true}`},
+		{"image upstream", "A second upstream for image requests, beside an attested gateway for text.",
+			`{"plaintext_terminates":"named_upstream","upstream_base_url":"https://gateway.example/v1","upstream_attested":true,"image_upstream_base_url":"https://api.x.ai/v1"}`},
 	}
 	out := make([]hPostureVector, 0, len(cases))
 	for _, c := range cases {
@@ -789,13 +885,21 @@ func buildAuxVerifyVectors(t *testing.T) []auxVerifyVector {
 	const gateway = `{"plaintext_terminates":"named_upstream","upstream_base_url":"https://gateway.example/v1"}`
 	const gatewayAttested = `{"plaintext_terminates":"named_upstream","upstream_base_url":"https://gateway.example/v1","upstream_attested":true}`
 
-	mintP := func(id uint64, entries, posture string, nonce *[32]byte) string {
+	const enclave = `"enclaves":[{"model":"m","host":"h","keyset_digest":"sha256:01"}]`
+	const gatewayBlock = `{"protocol":"tinfoil-gateway/v1","base_url":"https://gateway.example/v1",` + enclave + `,"carve_outs":["r:a"]}`
+	const gatewayBlockStripped = `{"protocol":"tinfoil-gateway/v1","base_url":"https://gateway.example/v1",` + enclave + `}`
+	const gatewayBlockLater = `{"protocol":"tinfoil-gateway/v1","base_url":"https://gateway.example/v1",` + enclave + `,"carve_outs":["r:a"],"verified_at":"2026-12-01T00:00:00Z"}`
+
+	mintU := func(id uint64, entries, posture, upstream string, nonce *[32]byte) string {
 		h, err := HApp(decodeEntriesJSON(t, entries))
 		if err != nil {
 			t.Fatalf("mint over %s: %v", entries, err)
 		}
-		aux := AuxBinding(id, h, mustHPosture(t, decodePostureJSON(t, posture)), nonce)
+		aux := AuxBinding(id, h, mustHPosture(t, decodePostureJSON(t, posture)), mustHUpstream(t, decodeUpstreamJSON(t, upstream)), nonce)
 		return hex.EncodeToString(aux[:])
+	}
+	mintP := func(id uint64, entries, posture string, nonce *[32]byte) string {
+		return mintU(id, entries, posture, "", nonce)
 	}
 	mint := func(id uint64, entries string, nonce *[32]byte) string {
 		return mintP(id, entries, "", nonce)
@@ -804,7 +908,7 @@ func buildAuxVerifyVectors(t *testing.T) []auxVerifyVector {
 	// The pre-posture cases carry no posture field and mint over an absent
 	// one; the posture cases below add the seventh field.
 	type auxCase struct {
-		name, why, entries, echoed, challenge, aux, posture string
+		name, why, entries, echoed, challenge, aux, posture, upstream string
 	}
 	base := []struct {
 		name, why                       string
@@ -869,9 +973,27 @@ func buildAuxVerifyVectors(t *testing.T) []auxVerifyVector {
 	}
 	cases := make([]auxCase, 0, len(base)+8)
 	for _, c := range base {
-		cases = append(cases, auxCase{c.name, c.why, c.entries, c.echoed, c.challenge, c.aux, ""})
+		cases = append(cases, auxCase{c.name, c.why, c.entries, c.echoed, c.challenge, c.aux, "", ""})
 	}
-	cases = append(cases, []auxCase{
+	for _, c := range []struct {
+		name, why, aux, upstream string
+	}{
+		{"upstream block honest", "The published block is the one the quote commits to.",
+			mintU(node, catalog, gatewayAttested, gatewayBlock, nil), gatewayBlock},
+		{"upstream block re-dated", "Only the unbound times differ, as after a re-appraisal. Verifies.",
+			mintU(node, catalog, gatewayAttested, gatewayBlock, nil), gatewayBlockLater},
+		{"carve-outs stripped in transit", "A relay hiding what the appraisal waived. Refused.",
+			mintU(node, catalog, gatewayAttested, gatewayBlock, nil), gatewayBlockStripped},
+		{"upstream block stripped", "The quote commits to a block the bundle no longer carries.",
+			mintU(node, catalog, gatewayAttested, gatewayBlock, nil), ""},
+		{"upstream block added", "The quote commits to no block; the bundle carries one.",
+			mintP(node, catalog, gatewayAttested, nil), gatewayBlock},
+	} {
+		cases = append(cases, auxCase{c.name, c.why, catalog, "", "", c.aux, gatewayAttested, c.upstream})
+	}
+	for _, c := range []struct {
+		name, why, entries, echoed, challenge, aux, posture string
+	}{
 		// Posture. The hardware signs what the measured binary derived; a
 		// bundle whose posture differs from it in any field must not verify.
 		{"posture honest", "The attested_passthrough case: the published posture is the one the quote commits to.",
@@ -892,7 +1014,9 @@ func buildAuxVerifyVectors(t *testing.T) []auxVerifyVector {
 			"", "", "", mintP(node, "", xai, nil), ""},
 		{"upstream_attested set in transit", "A relay claiming the node appraises its upstream, to pair with an injected upstream_attestation block. Refused.",
 			catalog, "", "", mintP(node, catalog, gateway, nil), gatewayAttested},
-	}...)
+	} {
+		cases = append(cases, auxCase{c.name, c.why, c.entries, c.echoed, c.challenge, c.aux, c.posture, ""})
+	}
 
 	out := make([]auxVerifyVector, 0, len(cases))
 	for _, c := range cases {
@@ -908,13 +1032,14 @@ func buildAuxVerifyVectors(t *testing.T) []auxVerifyVector {
 			}
 			challenge = &ch
 		}
-		err := ReportDataHalves{AuxBinding: aux}.VerifyAux(node, decodeEntriesJSON(t, c.entries), decodePostureJSON(t, c.posture), c.echoed, challenge)
+		err := ReportDataHalves{AuxBinding: aux}.VerifyAux(node, decodeEntriesJSON(t, c.entries), decodePostureJSON(t, c.posture), decodeUpstreamJSON(t, c.upstream), c.echoed, challenge)
 		v := auxVerifyVector{
 			Name:         c.name,
 			Why:          c.why,
 			NodeID:       strconv.FormatUint(node, 10),
 			EntriesJSON:  c.entries,
 			PostureJSON:  c.posture,
+			UpstreamJSON: c.upstream,
 			EchoedNonce:  c.echoed,
 			ChallengeHex: c.challenge,
 			AuxHex:       c.aux,
@@ -1358,6 +1483,7 @@ func buildVectors(t *testing.T) *vectorsFile {
 		HAppJSONVectors:   buildHAppJSONVectors(t),
 		AuxVerifyVectors:  buildAuxVerifyVectors(t),
 		HPostureVectors:   buildHPostureVectors(t),
+		HUpstreamVectors:  buildHUpstreamVectors(t),
 		Hostile:           buildHostileCases(t),
 	}
 }
@@ -1460,9 +1586,10 @@ func TestQuoteBindingIsSelfDescribing(t *testing.T) {
 // is the byte 1):
 //
 //	H_app       = SHA-256("zs-happ-v1\0" || be32(n) || lenStr(id) || lenStr(src) || lenStr(digest) || u8(state))
-//	H_posture   = SHA-256("zs-posture-v1\0" || u8(0))   absent, or
-//	            = SHA-256("zs-posture-v1\0" || u8(1) || lenStr(terminates) || lenStr(url) || u8(zero_retention) || u8(upstream_attested))
-//	aux_binding = SHA-256("zs-aux-v2\0"  || be64(node_id) || H_app || H_posture || nonce)
+//	H_posture   = SHA-256("zs-posture-v2\0" || u8(0))   absent, or
+//	            = SHA-256("zs-posture-v2\0" || u8(1) || lenStr(terminates) || lenStr(url) || u8(zero_retention) || u8(upstream_attested) || lenStr(image_url))
+//	H_upstream  = SHA-256("zs-upstream-v1\0" || u8(0))  absent, or the layout in SPEC.md "Upstream measurement"
+//	aux_binding = SHA-256("zs-aux-v3\0"  || be64(node_id) || H_app || H_posture || H_upstream || nonce)
 //
 // If one fails, re-derive it by hand to find which side moved. Copying the
 // new value from Go makes the test check nothing.
@@ -1484,13 +1611,13 @@ func TestAuxPreimagesArePinnedFromOutside(t *testing.T) {
 		t.Errorf("HAppPending() = %s, want %s", got, wantPending)
 	}
 
-	const wantNoPosture = "f60e38bb5e542d1c5f6af42de0784e8ddb9ba689b881e80c3b60731954affd32"
+	const wantNoPosture = "2f529a4baf6d276d5f2b4c697f1e9835cd34b233b579760f50ce7c183912ff59"
 	noPosture := mustHPosture(t, nil)
 	if got := hex.EncodeToString(noPosture[:]); got != wantNoPosture {
 		t.Errorf("HPosture(nil) = %s, want %s", got, wantNoPosture)
 	}
 
-	const wantXAIPosture = "dc63cd7878a74bb255c412a3546d96fa4eb4e78db6e974cf57afd0ab234281cf"
+	const wantXAIPosture = "3f3b278dac7bfb8e0fa693c63d3556bd7528817a254256ff5285c5e29b494a0b"
 	xai := mustHPosture(t, &TEEPosture{
 		PlaintextTerminates: "named_upstream",
 		UpstreamBaseURL:     "https://api.x.ai/v1",
@@ -1500,7 +1627,7 @@ func TestAuxPreimagesArePinnedFromOutside(t *testing.T) {
 		t.Errorf("HPosture(named_upstream xAI) = %s, want %s", got, wantXAIPosture)
 	}
 
-	const wantGatewayPosture = "2b38a4eed61958279fbf96a6c6d5e4ca2a362293bc0f87538432c1ce5a2323e9"
+	const wantGatewayPosture = "18317160e25ff4f3c5e9c372550dc73ae360ccdaf018d6948da23a99d7222aff"
 	gw := mustHPosture(t, &TEEPosture{
 		PlaintextTerminates: "named_upstream",
 		UpstreamBaseURL:     "https://gateway.example/v1",
@@ -1510,16 +1637,91 @@ func TestAuxPreimagesArePinnedFromOutside(t *testing.T) {
 		t.Errorf("HPosture(named_upstream attested gateway) = %s, want %s", got, wantGatewayPosture)
 	}
 
-	const wantAux = "86647ca311415a2c6e9f2346ef0f93b50d02a226861b62cb169d0b621a7bbf7d"
-	aux := AuxBinding(1, pending, noPosture, nil)
+	const wantAux = "190fc2136580b98935efca5795ce3b514c4ce89ea212417d46bb8704914873e3"
+	noUpstream := mustHUpstream(t, nil)
+	aux := AuxBinding(1, pending, noPosture, noUpstream, nil)
 	if got := hex.EncodeToString(aux[:]); got != wantAux {
-		t.Errorf("AuxBinding(1, HAppPending(), HPosture(nil), nil) = %s, want %s", got, wantAux)
+		t.Errorf("AuxBinding(1, HAppPending(), HPosture(nil), HUpstream(nil), nil) = %s, want %s", got, wantAux)
 	}
 
-	const wantAuxXAI = "9247f69124626755ebdc86e3cb5fae4aaf179193b5650cac5d64cb99704806c0"
-	auxXAI := AuxBinding(1, pending, xai, nil)
+	const wantAuxXAI = "8c6b4a9488f0227b2d3273b6a4bbae7d1d46fa08e01277fe9e4b613463bb9305"
+	auxXAI := AuxBinding(1, pending, xai, noUpstream, nil)
 	if got := hex.EncodeToString(auxXAI[:]); got != wantAuxXAI {
-		t.Errorf("AuxBinding(1, HAppPending(), HPosture(xAI), nil) = %s, want %s", got, wantAuxXAI)
+		t.Errorf("AuxBinding(1, HAppPending(), HPosture(xAI), HUpstream(nil), nil) = %s, want %s", got, wantAuxXAI)
+	}
+
+	const wantUpstream = "f26d1382f8f7ae169e89153160944f19e0c6f83313a54900f84a358b2b616c7e"
+	upstream := mustHUpstream(t, &UpstreamAttestation{
+		Protocol:     "tinfoil-gateway/v1",
+		BaseURL:      "https://gateway.example/v1",
+		ReportURL:    "https://gateway.example/attest",
+		KeysetDigest: "sha256:aa",
+		Enclaves:     []inject.UpstreamEnclave{{Model: "m", Host: "h", KeysetDigest: "sha256:01"}},
+		CarveOuts:    []string{"r:a"},
+	})
+	if got := hex.EncodeToString(upstream[:]); got != wantUpstream {
+		t.Errorf("HUpstream(gateway block) = %s, want %s", got, wantUpstream)
+	}
+}
+
+// TestHUpstreamCoversEveryField is TestHPostureCoversEveryField for the
+// upstream_attestation block and its enclave entries. The two times are the
+// only fields left out, and this is where that is written down as intended.
+func TestHUpstreamCoversEveryField(t *testing.T) {
+	base := UpstreamAttestation{
+		Protocol: "tinfoil-gateway/v1", BaseURL: "u", ReportURL: "r", KeysetDigest: "k",
+		Enclaves: []inject.UpstreamEnclave{{Model: "m", Host: "h", KeysetDigest: "d"}}, CarveOuts: []string{"c"},
+	}
+	h0 := mustHUpstream(t, &base)
+	for name, tc := range map[string]struct {
+		mut   func(*UpstreamAttestation)
+		bound bool
+	}{
+		"protocol":         {func(u *UpstreamAttestation) { u.Protocol = "aci/1" }, true},
+		"base_url":         {func(u *UpstreamAttestation) { u.BaseURL = "x" }, true},
+		"report_url":       {func(u *UpstreamAttestation) { u.ReportURL = "x" }, true},
+		"keyset_digest":    {func(u *UpstreamAttestation) { u.KeysetDigest = "x" }, true},
+		"carve_outs":       {func(u *UpstreamAttestation) { u.CarveOuts = nil }, true},
+		"enclaves":         {func(u *UpstreamAttestation) { u.Enclaves = nil }, true},
+		"verified_at":      {func(u *UpstreamAttestation) { u.VerifiedAt = time.Unix(1, 0) }, false},
+		"lease_expires_at": {func(u *UpstreamAttestation) { u.LeaseExpiresAt = time.Unix(1, 0) }, false},
+	} {
+		u := base
+		tc.mut(&u)
+		if moved := mustHUpstream(t, &u) != h0; moved != tc.bound {
+			t.Errorf("changing %s moved H_upstream = %v, want %v", name, moved, tc.bound)
+		}
+	}
+	for name, e := range map[string]inject.UpstreamEnclave{
+		"model":         {Model: "x", Host: "h", KeysetDigest: "d"},
+		"host":          {Model: "m", Host: "x", KeysetDigest: "d"},
+		"keyset_digest": {Model: "m", Host: "h", KeysetDigest: "x"},
+	} {
+		u := base
+		u.Enclaves = []inject.UpstreamEnclave{e}
+		if mustHUpstream(t, &u) == h0 {
+			t.Errorf("changing an enclave's %s left H_upstream unchanged", name)
+		}
+	}
+	const blockFields, enclaveFields = 8, 3
+	if n := reflect.TypeFor[UpstreamAttestation]().NumField(); n != blockFields {
+		t.Errorf("UpstreamAttestation has %d fields, this test covers %d: add the new one to HUpstream (and bump "+
+			"the zs-upstream tag), in Go, TypeScript and proto/SPEC.md, or say above why it is unbound", n, blockFields)
+	}
+	if n := reflect.TypeFor[inject.UpstreamEnclave]().NumField(); n != enclaveFields {
+		t.Errorf("UpstreamEnclave has %d fields, this test covers %d", n, enclaveFields)
+	}
+	for name, u := range map[string]*UpstreamAttestation{
+		"protocol":  {Protocol: "\xff"},
+		"enclave":   {Enclaves: []inject.UpstreamEnclave{{Host: "\xff"}}},
+		"carve-out": {CarveOuts: []string{"\xff"}},
+	} {
+		if _, err := HUpstream(u); !errors.Is(err, ErrMalformedUpstream) {
+			t.Errorf("invalid UTF-8 in the %s returned %v, want ErrMalformedUpstream", name, err)
+		}
+	}
+	if err := (ReportDataHalves{}).VerifyAux(1, nil, nil, &UpstreamAttestation{Protocol: "\xff"}, "", nil); !errors.Is(err, ErrMalformedUpstream) {
+		t.Errorf("VerifyAux over a malformed block returned %v, want ErrMalformedUpstream", err)
 	}
 }
 
@@ -1529,7 +1731,7 @@ func TestAuxPreimagesArePinnedFromOutside(t *testing.T) {
 // exactly the gap H_posture was added to close.
 func TestHPostureCoversEveryField(t *testing.T) {
 	// Wire fields only: the unexported malformed mark never travels.
-	const hashed = 4 // plaintext_terminates, upstream_base_url, zero_retention, upstream_attested
+	const hashed = 5 // plaintext_terminates, upstream_base_url, zero_retention, upstream_attested, image_upstream_base_url
 	n := 0
 	for f := range reflect.TypeFor[TEEPosture]().Fields() {
 		if f.Tag.Get("json") != "" {
@@ -1543,10 +1745,11 @@ func TestHPostureCoversEveryField(t *testing.T) {
 	base := TEEPosture{PlaintextTerminates: "named_upstream", UpstreamBaseURL: "https://api.x.ai/v1", ZeroRetention: true}
 	h0 := mustHPosture(t, &base)
 	for name, mut := range map[string]func(*TEEPosture){
-		"plaintext_terminates": func(p *TEEPosture) { p.PlaintextTerminates = "in_enclave" },
-		"upstream_base_url":    func(p *TEEPosture) { p.UpstreamBaseURL = "https://api.x.ai.attacker.example/v1" },
-		"zero_retention":       func(p *TEEPosture) { p.ZeroRetention = false },
-		"upstream_attested":    func(p *TEEPosture) { p.UpstreamAttested = true },
+		"plaintext_terminates":    func(p *TEEPosture) { p.PlaintextTerminates = "in_enclave" },
+		"upstream_base_url":       func(p *TEEPosture) { p.UpstreamBaseURL = "https://api.x.ai.attacker.example/v1" },
+		"zero_retention":          func(p *TEEPosture) { p.ZeroRetention = false },
+		"upstream_attested":       func(p *TEEPosture) { p.UpstreamAttested = true },
+		"image_upstream_base_url": func(p *TEEPosture) { p.ImageUpstreamBaseURL = "https://api.x.ai/v1" },
 	} {
 		p := base
 		mut(&p)
@@ -1559,6 +1762,9 @@ func TestHPostureCoversEveryField(t *testing.T) {
 	}
 	if _, err := HPosture(&TEEPosture{UpstreamBaseURL: "https://\xff/v1"}); !errors.Is(err, ErrMalformedPosture) {
 		t.Errorf("invalid UTF-8 in the URL returned %v, want ErrMalformedPosture", err)
+	}
+	if _, err := HPosture(&TEEPosture{ImageUpstreamBaseURL: "https://\xff/v1"}); !errors.Is(err, ErrMalformedPosture) {
+		t.Errorf("invalid UTF-8 in the image URL returned %v, want ErrMalformedPosture", err)
 	}
 	if got := AuxFailureTag(ErrMalformedPosture); got != TagPosturePreimageInvalid {
 		t.Errorf("AuxFailureTag(ErrMalformedPosture) = %q, want %q", got, TagPosturePreimageInvalid)
@@ -1591,7 +1797,7 @@ func TestHAppPendingIsNotZero(t *testing.T) {
 	// The aux binding built over it must not be zero either. A verifier
 	// checking only H_app would miss a tag or node-id change collapsing the
 	// outer digest.
-	if AuxBinding(0, pending, mustHPosture(t, nil), nil) == zero {
+	if AuxBinding(0, pending, mustHPosture(t, nil), mustHUpstream(t, nil), nil) == zero {
 		t.Fatal("AuxBinding over the pending value is 32 zero bytes")
 	}
 }
@@ -1661,9 +1867,10 @@ func TestVerifyAuxIsTheGate(t *testing.T) {
 	nonce := [32]byte{1, 2, 3}
 	nonceHex := hex.EncodeToString(nonce[:])
 	posture := &TEEPosture{PlaintextTerminates: "named_upstream", UpstreamBaseURL: "https://api.x.ai/v1", ZeroRetention: true}
-	good := ReportDataHalves{AuxBinding: AuxBinding(nodeID, hApp, mustHPosture(t, posture), &nonce)}
+	upstream := &UpstreamAttestation{Protocol: "aci/1", BaseURL: "https://api.x.ai/v1", CarveOuts: []string{"r:a"}}
+	good := ReportDataHalves{AuxBinding: AuxBinding(nodeID, hApp, mustHPosture(t, posture), mustHUpstream(t, upstream), &nonce)}
 
-	if err := good.VerifyAux(nodeID, entries, posture, nonceHex, &nonce); err != nil {
+	if err := good.VerifyAux(nodeID, entries, posture, upstream, nonceHex, &nonce); err != nil {
 		t.Fatalf("VerifyAux rejected the binding its own inputs produce: %v", err)
 	}
 	lookalike := *posture
@@ -1691,15 +1898,23 @@ func TestVerifyAuxIsTheGate(t *testing.T) {
 		{"the echo dropped", nodeID, entries, posture, "", ErrNonceMismatch},
 		{"the catalog dropped", nodeID, nil, posture, nonceHex, ErrHAppPreimageMissing},
 	} {
-		if err := good.VerifyAux(tc.nodeID, tc.entries, tc.posture, tc.echoed, &nonce); !errors.Is(err, tc.want) {
+		if err := good.VerifyAux(tc.nodeID, tc.entries, tc.posture, upstream, tc.echoed, &nonce); !errors.Is(err, tc.want) {
 			t.Errorf("%s: got %v, want %v", tc.name, err, tc.want)
+		}
+	}
+	for name, u := range map[string]*UpstreamAttestation{
+		"the upstream block dropped": nil,
+		"its carve-outs dropped":     {Protocol: upstream.Protocol, BaseURL: upstream.BaseURL},
+	} {
+		if err := good.VerifyAux(nodeID, entries, posture, u, nonceHex, &nonce); !errors.Is(err, ErrAuxBindingMismatch) {
+			t.Errorf("%s: got %v, want ErrAuxBindingMismatch", name, err)
 		}
 	}
 
 	// An HApp error reaches the caller unchanged, so it is tagged
 	// happ_preimage_invalid rather than aux_binding_mismatch.
 	dup := []ModelEntry{entries[0], entries[0]}
-	if err := good.VerifyAux(nodeID, dup, posture, nonceHex, &nonce); !errors.Is(err, ErrDuplicateModelID) {
+	if err := good.VerifyAux(nodeID, dup, posture, upstream, nonceHex, &nonce); !errors.Is(err, ErrDuplicateModelID) {
 		t.Errorf("a duplicate-id catalog returned %v, want ErrDuplicateModelID", err)
 	}
 }
@@ -1711,7 +1926,8 @@ func TestAuxBindingNilAndZeroNonceAgree(t *testing.T) {
 	h := HAppPending()
 	p := mustHPosture(t, nil)
 	var zero [32]byte
-	if AuxBinding(7, h, p, nil) != AuxBinding(7, h, p, &zero) {
+	u := mustHUpstream(t, nil)
+	if AuxBinding(7, h, p, u, nil) != AuxBinding(7, h, p, u, &zero) {
 		t.Fatal("an absent nonce and an all-zero nonce produce different bindings — " +
 			"absent IS 32 zero bytes, and a verifier recomputing the zero case would " +
 			"reject a cached bundle")

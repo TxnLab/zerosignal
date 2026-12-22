@@ -187,6 +187,7 @@ describe('routableIgnoringSize', () => {
         ['TEE required and the pass matched no published release', { tee: { ...attested, composeReleaseChecked: false } }, { requireTee: 'attested' }, false],
         ['enclave required and the operator forwards outside an enclave', { tee: attested }, { requireTee: 'enclave' }, false],
         ['enclave required and the operator is enclave-only', { tee: inEnclave }, { requireTee: 'enclave' }, true],
+        ['enclave required and the operator seals to model enclaves', { tee: { ...appraised, sealedToModelEnclaves: true } }, { requireTee: 'enclave' }, true],
         ['signing account one microAlgo below the routing floor', { signerSpendableMicroAlgos: MIN_SIGNER_SPENDABLE_MICROALGOS - 1 }, {}, false],
         ['signing account exactly at the routing floor', { signerSpendableMicroAlgos: MIN_SIGNER_SPENDABLE_MICROALGOS }, {}, true],
         ["caller's provider.ignore excludes it", {}, { prefs: { ignore: [ref(7)] } }, false],

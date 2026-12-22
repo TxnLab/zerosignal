@@ -12,8 +12,8 @@
 //
 // response.ts's openSealedStream is the standalone primitive; this is the
 // Client's, and keeps Go's choices where that one departs (it reads past
-// [DONE] to the end, passes every unsealed frame on, and only a terminal
-// frame arms the drain).
+// [DONE] to the end, drops an unsealed data frame rather than yield it marked
+// as plain, and only a terminal frame arms the drain).
 
 import { parseReceiptJSON } from '@txnlab/zs-proto/ticket'
 import { extractResponseIDFromFrame, extractStreamToolCallIDs } from '@txnlab/zs-proto/selection'
@@ -34,18 +34,24 @@ import { newError } from './codes.js'
 import { nativeUsd } from './fees.js'
 import { goDecodeUTF8 } from './gotext.js'
 import { type IdleWatchdog, type StreamIdleTimeoutError, readReply } from './idle.js'
+import { UnopenedReplyError } from './node-error.js'
 import { type Operator, refOf } from './operator.js'
 import type { Clock, LogAttrs } from './ports.js'
 import { type ReceiptCheckDeps, type SettleSlot, checkTurnReceipt } from './receipt-check.js'
 import { type ResponderDeps, type UsageReport, openCommittedKey, openSealedResponseMeta, settleGroupOf } from './responder.js'
 import { DRAIN_TAIL_TIMEOUT_MS } from './response.js'
 import { type RelayHop, relayRef } from './routing/relay.js'
+import type { RelayReputationStore } from './routing/reputation.js'
 import {
     type BufferedResponder,
     type Outbound,
     type SealedCall,
     type SealedDeps,
     attributeRelayHop,
+    claimUnreachable,
+    failReply,
+    finishReply,
+    isPlaintextError,
     logForwardFailure,
     readUpstreamError,
 } from './sealed.js'
@@ -70,6 +76,8 @@ export interface StreamFrame {
 export interface OutFrame {
     frame?: StreamFrame
     usage?: UsageReport
+    /** The frame opened under the response key, whatever became of what it held. */
+    opened?: boolean
 }
 
 /**
@@ -358,6 +366,70 @@ function withHeader(h: Record<string, string>, name: string, value: string): Rec
     return out
 }
 
+const streamSetupError = () => newError('stream_setup', 'stream could not be initialized')
+
+/**
+ * judgeStream wraps a relayed stream's frame hook to record what the stream says
+ * about the relay, as finishReply does for a whole answer: Go's judgeStream. The
+ * first frame that opens is the node's, so the relay did its job, and a drop
+ * after it isn't cleanly the relay's. A content frame that doesn't open first,
+ * or an end before anything did, is judged as an answer that doesn't open. The
+ * response key proves nothing on its own: a relay can put frames of its own
+ * under it, or none.
+ *
+ * The caller runs ended once the stream reaches a clean end. It throws, to break
+ * the stream, when nothing opened. [DONE] does so at once, since a client reads
+ * no further and would take the turn for finished.
+ */
+function judgeStream(store: RelayReputationStore | undefined, hop: RelayHop, next: FrameTransform): { judged: FrameTransform; ended: () => void } {
+    let done = false
+    const ended = () => {
+        if (done) return
+        done = true
+        claimUnreachable(store, hop)
+        throw new Error('the stream ended before anything the node sealed')
+    }
+    const judged: FrameTransform = async (f) => {
+        let out: OutFrame
+        try {
+            out = await next(f)
+        } catch (err) {
+            if (!done) claimUnreachable(store, hop)
+            done = true
+            throw err
+        }
+        if (done) return out
+        if (out.opened) {
+            done = true
+            store?.recordRelayOutcome(relayRef(hop), true)
+        } else if (out.frame !== undefined && out.frame.data.length > 0) {
+            ended()
+        }
+        return out
+    }
+    return { judged, ended }
+}
+
+/** Stands in for the text of every comment in a sealed stream, Go's keepaliveComment. */
+const KEEPALIVE_COMMENT = 'zs-keepalive'
+
+/**
+ * clearFrame is what may pass of a frame the node did not seal, Go's
+ * clearFrame: the [DONE] sentinel and a comment, which is all a node sends in
+ * the clear (SPEC § 5.3) and neither of which a caller reads content from. A
+ * relay can write any other frame, and an OpenAI client would take it as the
+ * model's words or a tool call.
+ *
+ * A comment passes to keep the caller's connection alive, and not its text,
+ * which could hold a frame: the pump ends a line only at LF, while an SSE client
+ * ends one at a lone CR too.
+ */
+function clearFrame(f: StreamFrame): StreamFrame {
+    const clean = { ...emptyFrame(), comment: f.comment === '' ? '' : KEEPALIVE_COMMENT }
+    if (f.event === '' && dec.decode(f.data) === '[DONE]') clean.data = f.data
+    return clean
+}
+
 /**
  * forwardStream sends out and pumps the node's SSE answer through the frame
  * hook to em, Go's forwardRawStream. A node that answers with a plain body
@@ -414,7 +486,7 @@ export async function forwardStream(
         } catch (err) {
             // The request rode the detached signal, which a caller leaving
             // reaches only through onEarlyLeave.
-            attributeRelayHop(deps.relayReputation, hop, upstream.signal, TRANSPORT_FAILURE_STATUS, null, null)
+            attributeRelayHop(deps.relayReputation, hop, upstream.signal, TRANSPORT_FAILURE_STATUS, null, '')
             logForwardFailure(log, 'error', upstream.signal, 'upstream request failed', endpoint, hop, err)
             em.fail(newError('upstream_unreachable', errText(err)))
             return
@@ -423,7 +495,7 @@ export async function forwardStream(
         }
 
         const ct = resp.headers.get('Content-Type') ?? ''
-        if (!ct.startsWith('text/event-stream')) {
+        if (!ct.startsWith('text/event-stream') || isPlaintextError(resp)) {
             let body: Uint8Array
             try {
                 body = await readReply(resp, deps.streamIdle, deps.maxReplyBytes)
@@ -432,25 +504,14 @@ export async function forwardStream(
                 em.fail(readUpstreamError(err))
                 return
             }
-            attributeRelayHop(deps.relayReputation, hop, upstream.signal, resp.status, resp.headers, body)
-            try {
-                await fallback(em, resp, body)
-            } catch (err) {
-                log.error('non-stream fallback failed', { endpoint, err: errText(err) })
-                em.fail(newError('response_handler', 'upstream response could not be processed'))
-            }
+            await finishReply(deps, em, hop, upstream.signal, out.sent, resp, body, fallback)
             return
         }
-
-        // A forwarded event stream is the relay doing its job. A drop after
-        // this point isn't cleanly the relay's, so nothing later charges it.
-        if (hop !== null) deps.relayReputation?.recordRelayOutcome(relayRef(hop), true)
 
         try {
             frameFn = await factory(resp)
         } catch (err) {
-            log.error('frame transform setup failed', { endpoint, err: errText(err) })
-            em.fail(newError('stream_setup', 'stream could not be initialized'))
+            failReply(deps, em, hop, out.sent, resp.status, err, streamSetupError())
             return
         }
 
@@ -493,7 +554,8 @@ export async function forwardStream(
             upstream.abort(err)
         })
         // The hook settles a receipt inline, reading nothing meanwhile.
-        const hook = frameFn
+        const relayed = hop === null ? undefined : judgeStream(deps.relayReputation, hop, frameFn)
+        const hook = relayed?.judged ?? frameFn
         const timedFn: FrameTransform =
             idle === undefined
                 ? hook
@@ -509,6 +571,7 @@ export async function forwardStream(
         let failed = false
         try {
             await pumpSSE(upstream.signal, (o) => em.frame(o), resp.body, timedFn, tally, idle && (() => idle.chunk()))
+            relayed?.ended()
         } catch (err) {
             failed = true
             pumpErr = err
@@ -571,11 +634,11 @@ export function frameFactory(
         if (wrappedKey === '') {
             // Plaintext through an admitted ticket: there is no such path.
             log.warn('operator opened SSE stream without sealed key — protocol violation', { ...opAttrs(op), ...relayAttrs(hop) })
-            throw new Error('operator did not seal the SSE stream')
+            throw new UnopenedReplyError(streamSetupError(), 'operator did not seal the SSE stream')
         }
         // A key that doesn't match commit_k would open the frames fine: the
         // check is what makes key substitution visible on a stream.
-        const responseKey = await openCommittedKey(wrappedKey, reserved)
+        const responseKey = await openCommittedKey(wrappedKey, reserved, streamSetupError())
         // One opener owns the frame counter: openNextFrame advances it,
         // openHeader doesn't, and a failed open doesn't.
         const opener = new ResponseOpener(responseKey, txId, ticketId)
@@ -594,6 +657,8 @@ export function frameFactory(
         // usage chunk, a late provider error) after its receipt, and failing a
         // settled turn for them would invite a paid retry.
         let tailOpened = false
+        // A relay can write any number of frames to drop.
+        let dropLogged = false
 
         const transform: FrameTransform = async (f) => {
             switch (f.event) {
@@ -649,7 +714,7 @@ export function frameFactory(
                     // The hash keeps its own copy of the node's original bytes:
                     // an emitter's reshape of the frame must not reach it.
                     contentFrames.push(pt.slice())
-                    return { frame: { ...emptyFrame(), data: pt, sealed: true } }
+                    return { frame: { ...emptyFrame(), data: pt, sealed: true }, opened: true }
                 }
 
                 case STREAM_EVENT_SETTLE_GROUP: {
@@ -657,7 +722,7 @@ export function frameFactory(
                     const sg = openSealedResponseMeta(meta, opener, dec.decode(f.data), SEALED_HEADER_SETTLE_GROUP)
                     if (sg !== '') tailOpened = true
                     settleGroup = settleGroupOf(meta, sg)
-                    return {}
+                    return { opened: sg !== '' }
                 }
 
                 case STREAM_EVENT_RECEIPT: {
@@ -684,7 +749,7 @@ export function frameFactory(
                             ticket_id: ticketId,
                             err: errText(err),
                         })
-                        return {}
+                        return { opened: true }
                     }
                     if (receiptSeen) {
                         log.warn('operator emitted more than one zs-receipt frame; ignoring the extra', {
@@ -692,7 +757,7 @@ export function frameFactory(
                             ...relayAttrs(hop),
                             ticket_id: ticketId,
                         })
-                        return {}
+                        return { opened: true }
                     }
                     receiptSeen = true
                     const { submit, check } = await checkTurnReceipt(deps, {
@@ -721,6 +786,7 @@ export function frameFactory(
                     }
                     const feeBps = deps.feeRate()
                     return {
+                        opened: true,
                         usage: {
                             receipt,
                             ticket,
@@ -736,9 +802,18 @@ export function frameFactory(
                     }
                 }
 
-                default:
-                    // Unsealed (the [DONE] sentinel, keepalives): passed through.
-                    return { frame: f }
+                default: {
+                    const clean = clearFrame(f)
+                    if (isEmptyFrame(clean) && !dropLogged) {
+                        dropLogged = true
+                        log.warn('dropped a stream frame the node did not seal', {
+                            ...opAttrs(op),
+                            ...relayAttrs(hop),
+                            ticket_id: ticketId,
+                        })
+                    }
+                    return { frame: clean }
+                }
             }
         }
         // SPEC § 3: no per-request key outlives the response. The opener

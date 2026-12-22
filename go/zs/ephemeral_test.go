@@ -134,7 +134,7 @@ func newEphemeralEnrichFixture(t *testing.T, operatorID uint64, signFn func(sign
 		adv = signFn(signingAddr, priv)
 	}
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(signsDetails(operatorID, testEnrichNodeID, priv, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/zs/details" {
 			http.NotFound(w, r)
 			return
@@ -305,18 +305,10 @@ func TestEnrich_ExpiredEphemeralIgnoredSilently(t *testing.T) {
 	}
 }
 
-// TestApplyEphemeral_RelayStalenessDownranks confirms the soft relay-staleness
-// attribution (SPEC § 3f): a hard-valid but stale block fetched VIA A RELAY is
-// still stored (it's decryptable, forward-secret) but records a fault against
-// the relay; after steering.RelayDownrankThreshold such blocks the relay is downranked,
-// and a single fresh block over the same relay resets the streak.
-//
-// Critically, each iteration first fires RecordRelayOutcome(relayID, true) — the
-// forward-failure-streak credit probeDetailsWithRetry emits on every successful
-// forward, immediately before applyEphemeralAdvertisement runs. The staleness
-// streak MUST survive that same-cycle credit; if the two shared one streak the
-// credit would reset it every cycle and the relay would never downrank.
-func TestApplyEphemeral_RelayStalenessDownranks(t *testing.T) {
+// An old but valid block fetched through a relay is used and costs the relay
+// nothing: the node signed it into its answer to this probe's nonce, so the
+// relay cannot have replayed it.
+func TestApplyEphemeral_AStaleBlockIsNotTheRelaysFault(t *testing.T) {
 	signingAddr, pub, priv, err := ticket.GenerateAlgorandKeypair()
 	if err != nil {
 		t.Fatal(err)
@@ -350,38 +342,15 @@ func TestApplyEphemeral_RelayStalenessDownranks(t *testing.T) {
 	const relayID = uint64(99)
 	hop := &RelayHop{RelayID: relayID}
 
-	for i := 0; i < steering.RelayDownrankThreshold; i++ {
-		// Mirror the real enrich flow: the discovery probe credits this relay's
-		// forward-failure streak on every successful forward, immediately before
-		// applyEphemeralAdvertisement. The staleness signal must survive it.
-		s.RecordRelayOutcome(NodeRef{Op: relayID}, true)
+	for i := 0; i < steering.RelayDownrankThreshold+1; i++ {
 		o := op
 		s.applyEphemeralAdvertisement(&o, staleResp, hop, discardLogger())
 		if o.EphemeralRecipient == nil {
 			t.Fatalf("iteration %d: a stale-but-valid block must still be stored (it is decryptable + forward-secret)", i)
 		}
 	}
-	if !s.RelayDownranked(NodeRef{Op: relayID}) {
-		t.Errorf("relay serving only stale ephemerals should be downranked after %d (the probe-success credit must not reset the staleness streak)", steering.RelayDownrankThreshold)
-	}
-
-	// A directly-fetched stale block (no relay) must NOT attribute to anyone —
-	// an honest current key legitimately ages toward advTTL.
-	s2 := &ChainOperatorSource{Deployment: harnessDeployment, Log: discardLogger()}
-	o2 := op
-	for i := 0; i < steering.RelayDownrankThreshold+1; i++ {
-		s2.applyEphemeralAdvertisement(&o2, staleResp, nil, discardLogger())
-	}
-	if s2.RelayDownranked(NodeRef{Op: relayID}) {
-		t.Error("a directly-fetched (no relay) stale block must not downrank any relay")
-	}
-
-	// A fresh block over the same relay credits it, resetting the streak.
-	freshResp := signAdv(now.Unix(), now.Add(25*time.Minute).Unix())
-	o3 := op
-	s.applyEphemeralAdvertisement(&o3, freshResp, hop, discardLogger())
 	if s.RelayDownranked(NodeRef{Op: relayID}) {
-		t.Error("a fresh block over the relay must reset the staleness streak")
+		t.Error("an honest relay was downranked for a node that is late rotating")
 	}
 }
 
