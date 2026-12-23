@@ -103,8 +103,8 @@
         {
           "name": "payer_ata",
           "docs": [
-            "settle; finalize requires the payer's ATA and decides whether it can",
-            "take the refund."
+            "settle; finalize requires the payer's ATA, or a grant ticket's grant's,",
+            "and decides whether it can take the refund."
           ],
           "writable": true
         },
@@ -122,7 +122,8 @@
         {
           "name": "treasury_usdc",
           "docs": [
-            "The treasury's USDC ATA, which takes a refund the payer's ATA can't.",
+            "The treasury's USDC ATA, which takes a refund the payer's ATA (a grant",
+            "ticket's: the grant's) can't.",
             "Optional, so the common settle carries no extra key, and never",
             "required writable here: it is one account for the whole protocol, and",
             "a write lock on it in every settle would serialize them all. The",
@@ -154,6 +155,76 @@
           "type": {
             "defined": {
               "name": "RefundBumps"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "add_grant_key",
+      "discriminator": [
+        30,
+        5,
+        229,
+        70,
+        104,
+        95,
+        155,
+        120
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "grant"
+          ]
+        },
+        {
+          "name": "grant",
+          "writable": true
+        },
+        {
+          "name": "grant_key",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  107,
+                  101,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "grant"
+              },
+              {
+                "kind": "arg",
+                "path": "agent"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "agent",
+          "type": "pubkey"
+        },
+        {
+          "name": "limits",
+          "type": {
+            "defined": {
+              "name": "GrantKeyLimits"
             }
           }
         }
@@ -294,8 +365,8 @@
         {
           "name": "payer_ata",
           "docs": [
-            "settle; finalize requires the payer's ATA and decides whether it can",
-            "take the refund."
+            "settle; finalize requires the payer's ATA, or a grant ticket's grant's,",
+            "and decides whether it can take the refund."
           ],
           "writable": true
         },
@@ -313,7 +384,8 @@
         {
           "name": "treasury_usdc",
           "docs": [
-            "The treasury's USDC ATA, which takes a refund the payer's ATA can't.",
+            "The treasury's USDC ATA, which takes a refund the payer's ATA (a grant",
+            "ticket's: the grant's) can't.",
             "Optional, so the common settle carries no extra key, and never",
             "required writable here: it is one account for the whole protocol, and",
             "a write lock on it in every settle would serialize them all. The",
@@ -349,6 +421,67 @@
           }
         }
       ]
+    },
+    {
+      "name": "close_grant",
+      "discriminator": [
+        70,
+        22,
+        221,
+        111,
+        171,
+        253,
+        39,
+        217
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "grant"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "grant",
+          "writable": true
+        },
+        {
+          "name": "grant_usdc",
+          "writable": true
+        },
+        {
+          "name": "owner_usdc",
+          "writable": true
+        },
+        {
+          "name": "usdc_mint"
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": []
     },
     {
       "name": "close_rent_pool",
@@ -391,6 +524,97 @@
         }
       ],
       "args": []
+    },
+    {
+      "name": "create_grant",
+      "discriminator": [
+        19,
+        119,
+        176,
+        223,
+        45,
+        142,
+        225,
+        156
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "grant",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  114,
+                  97,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              },
+              {
+                "kind": "arg",
+                "path": "id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "id",
+          "type": "u64"
+        },
+        {
+          "name": "expires_at",
+          "type": "i64"
+        },
+        {
+          "name": "daily_limit",
+          "type": "u64"
+        },
+        {
+          "name": "operators",
+          "type": {
+            "array": [
+              "u64",
+              8
+            ]
+          }
+        }
+      ]
     },
     {
       "name": "create_node",
@@ -631,6 +855,60 @@
         {
           "name": "system_program",
           "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "delete_grant_key",
+      "discriminator": [
+        45,
+        57,
+        139,
+        96,
+        39,
+        175,
+        104,
+        93
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "grant"
+          ]
+        },
+        {
+          "name": "grant",
+          "writable": true
+        },
+        {
+          "name": "grant_key",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  107,
+                  101,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "grant"
+              },
+              {
+                "kind": "account",
+                "path": "grant_key.agent",
+                "account": "GrantKey"
+              }
+            ]
+          }
         }
       ],
       "args": []
@@ -1079,6 +1357,156 @@
       ]
     },
     {
+      "name": "open_from_grant",
+      "discriminator": [
+        228,
+        230,
+        185,
+        155,
+        76,
+        152,
+        118,
+        86
+      ],
+      "accounts": [
+        {
+          "name": "node_signer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "agent",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "operator"
+        },
+        {
+          "name": "node",
+          "writable": true
+        },
+        {
+          "name": "vault",
+          "writable": true
+        },
+        {
+          "name": "ticket",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "node"
+              },
+              {
+                "kind": "arg",
+                "path": "ticket_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "grant",
+          "writable": true
+        },
+        {
+          "name": "grant_key",
+          "docs": [
+            "The seeds bind the key to this grant and to the agent that signs, so",
+            "no agent spends under another's limits."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  107,
+                  101,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "grant"
+              },
+              {
+                "kind": "account",
+                "path": "agent"
+              }
+            ]
+          }
+        },
+        {
+          "name": "grant_usdc",
+          "writable": true
+        },
+        {
+          "name": "usdc_mint"
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "instructions",
+          "address": "Sysvar1nstructions1111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "ticket_id",
+          "type": {
+            "array": [
+              "u8",
+              16
+            ]
+          }
+        },
+        {
+          "name": "max_price",
+          "type": "u64"
+        },
+        {
+          "name": "expires_at",
+          "type": "i64"
+        },
+        {
+          "name": "grace",
+          "type": "u32"
+        }
+      ]
+    },
+    {
       "name": "propose_admin",
       "discriminator": [
         121,
@@ -1265,8 +1693,8 @@
         {
           "name": "payer_ata",
           "docs": [
-            "settle; finalize requires the payer's ATA and decides whether it can",
-            "take the refund."
+            "settle; finalize requires the payer's ATA, or a grant ticket's grant's,",
+            "and decides whether it can take the refund."
           ],
           "writable": true
         },
@@ -1284,7 +1712,8 @@
         {
           "name": "treasury_usdc",
           "docs": [
-            "The treasury's USDC ATA, which takes a refund the payer's ATA can't.",
+            "The treasury's USDC ATA, which takes a refund the payer's ATA (a grant",
+            "ticket's: the grant's) can't.",
             "Optional, so the common settle carries no extra key, and never",
             "required writable here: it is one account for the whole protocol, and",
             "a write lock on it in every settle would serialize them all. The",
@@ -1415,8 +1844,8 @@
         {
           "name": "payer_ata",
           "docs": [
-            "settle; finalize requires the payer's ATA and decides whether it can",
-            "take the refund."
+            "settle; finalize requires the payer's ATA, or a grant ticket's grant's,",
+            "and decides whether it can take the refund."
           ],
           "writable": true
         },
@@ -1434,7 +1863,8 @@
         {
           "name": "treasury_usdc",
           "docs": [
-            "The treasury's USDC ATA, which takes a refund the payer's ATA can't.",
+            "The treasury's USDC ATA, which takes a refund the payer's ATA (a grant",
+            "ticket's: the grant's) can't.",
             "Optional, so the common settle carries no extra key, and never",
             "required writable here: it is one account for the whole protocol, and",
             "a write lock on it in every settle would serialize them all. The",
@@ -1470,6 +1900,82 @@
           }
         }
       ]
+    },
+    {
+      "name": "revoke_grant",
+      "discriminator": [
+        134,
+        180,
+        57,
+        39,
+        152,
+        7,
+        154,
+        98
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "signer": true,
+          "relations": [
+            "grant"
+          ]
+        },
+        {
+          "name": "grant",
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "revoke_grant_key",
+      "discriminator": [
+        123,
+        62,
+        107,
+        227,
+        252,
+        164,
+        238,
+        135
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "signer": true
+        },
+        {
+          "name": "grant"
+        },
+        {
+          "name": "grant_key",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  107,
+                  101,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "grant"
+              },
+              {
+                "kind": "account",
+                "path": "grant_key.agent",
+                "account": "GrantKey"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
     },
     {
       "name": "set_config",
@@ -1644,8 +2150,8 @@
         {
           "name": "payer_ata",
           "docs": [
-            "settle; finalize requires the payer's ATA and decides whether it can",
-            "take the refund."
+            "settle; finalize requires the payer's ATA, or a grant ticket's grant's,",
+            "and decides whether it can take the refund."
           ],
           "writable": true
         },
@@ -1663,7 +2169,8 @@
         {
           "name": "treasury_usdc",
           "docs": [
-            "The treasury's USDC ATA, which takes a refund the payer's ATA can't.",
+            "The treasury's USDC ATA, which takes a refund the payer's ATA (a grant",
+            "ticket's: the grant's) can't.",
             "Optional, so the common settle carries no extra key, and never",
             "required writable here: it is one account for the whole protocol, and",
             "a write lock on it in every settle would serialize them all. The",
@@ -1757,8 +2264,8 @@
         {
           "name": "payer_ata",
           "docs": [
-            "settle; finalize requires the payer's ATA and decides whether it can",
-            "take the refund."
+            "settle; finalize requires the payer's ATA, or a grant ticket's grant's,",
+            "and decides whether it can take the refund."
           ],
           "writable": true
         },
@@ -1776,7 +2283,8 @@
         {
           "name": "treasury_usdc",
           "docs": [
-            "The treasury's USDC ATA, which takes a refund the payer's ATA can't.",
+            "The treasury's USDC ATA, which takes a refund the payer's ATA (a grant",
+            "ticket's: the grant's) can't.",
             "Optional, so the common settle carries no extra key, and never",
             "required writable here: it is one account for the whole protocol, and",
             "a write lock on it in every settle would serialize them all. The",
@@ -2021,6 +2529,114 @@
       "args": []
     },
     {
+      "name": "update_grant",
+      "discriminator": [
+        182,
+        221,
+        48,
+        175,
+        27,
+        156,
+        166,
+        93
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "signer": true,
+          "relations": [
+            "grant"
+          ]
+        },
+        {
+          "name": "grant",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "expires_at",
+          "type": "i64"
+        },
+        {
+          "name": "daily_limit",
+          "type": "u64"
+        },
+        {
+          "name": "operators",
+          "type": {
+            "array": [
+              "u64",
+              8
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "update_grant_key",
+      "discriminator": [
+        225,
+        222,
+        63,
+        92,
+        76,
+        34,
+        169,
+        45
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "grant"
+          ]
+        },
+        {
+          "name": "grant",
+          "writable": true
+        },
+        {
+          "name": "grant_key",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  107,
+                  101,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "grant"
+              },
+              {
+                "kind": "account",
+                "path": "grant_key.agent",
+                "account": "GrantKey"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "limits",
+          "type": {
+            "defined": {
+              "name": "GrantKeyLimits"
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "update_node",
       "discriminator": [
         13,
@@ -2189,6 +2805,76 @@
       ]
     },
     {
+      "name": "withdraw_grant",
+      "discriminator": [
+        42,
+        199,
+        55,
+        60,
+        2,
+        191,
+        159,
+        198
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "grant"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "grant",
+          "writable": true
+        },
+        {
+          "name": "grant_usdc",
+          "writable": true
+        },
+        {
+          "name": "owner_usdc",
+          "writable": true
+        },
+        {
+          "name": "usdc_mint"
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": [
+        {
+          "name": "usdc_amount",
+          "type": "u64"
+        },
+        {
+          "name": "lamports",
+          "type": "u64"
+        }
+      ]
+    },
+    {
       "name": "withdraw_payout",
       "discriminator": [
         114,
@@ -2307,6 +2993,32 @@
         250,
         204,
         130
+      ]
+    },
+    {
+      "name": "Grant",
+      "discriminator": [
+        161,
+        166,
+        11,
+        205,
+        204,
+        135,
+        205,
+        54
+      ]
+    },
+    {
+      "name": "GrantKey",
+      "discriminator": [
+        84,
+        95,
+        1,
+        165,
+        165,
+        24,
+        206,
+        171
       ]
     },
     {
@@ -2732,6 +3444,111 @@
       "code": 6057,
       "name": "TicketInUse",
       "msg": "The ticket id is already in use by a live ticket"
+    },
+    {
+      "code": 6058,
+      "name": "NotGrantOwner",
+      "msg": "Signer is not the grant's owner"
+    },
+    {
+      "code": 6059,
+      "name": "GrantRevoked",
+      "msg": "The grant is revoked"
+    },
+    {
+      "code": 6060,
+      "name": "GrantExpired",
+      "msg": "The grant has expired"
+    },
+    {
+      "code": 6061,
+      "name": "GrantKeyRevoked",
+      "msg": "The agent key is revoked"
+    },
+    {
+      "code": 6062,
+      "name": "GrantKeyExpired",
+      "msg": "The agent key has expired"
+    },
+    {
+      "code": 6063,
+      "name": "OverKeyPerTicket",
+      "msg": "max_price is over the key's per-ticket limit"
+    },
+    {
+      "code": 6064,
+      "name": "OperatorNotApproved",
+      "msg": "The grant does not approve this operator"
+    },
+    {
+      "code": 6065,
+      "name": "OverGrantDailyLimit",
+      "msg": "Over the grant's daily limit"
+    },
+    {
+      "code": 6066,
+      "name": "OverKeyDailyLimit",
+      "msg": "Over the key's daily limit"
+    },
+    {
+      "code": 6067,
+      "name": "OverKeyTotalLimit",
+      "msg": "Over the key's total limit"
+    },
+    {
+      "code": 6068,
+      "name": "KeyTooManyOpen",
+      "msg": "The key has too many open tickets"
+    },
+    {
+      "code": 6069,
+      "name": "GrantBalanceTooLow",
+      "msg": "The grant's USDC balance is too low"
+    },
+    {
+      "code": 6070,
+      "name": "ZeroKeyLimit",
+      "msg": "Every key limit must be positive"
+    },
+    {
+      "code": 6071,
+      "name": "ZeroGrantLimit",
+      "msg": "A grant's daily limit must be positive"
+    },
+    {
+      "code": 6072,
+      "name": "NotOwnerOrAgent",
+      "msg": "Signer is neither the grant's owner nor the key's agent"
+    },
+    {
+      "code": 6073,
+      "name": "GrantHasOpenTickets",
+      "msg": "The grant still has open tickets"
+    },
+    {
+      "code": 6074,
+      "name": "GrantHasKeys",
+      "msg": "The grant still has keys"
+    },
+    {
+      "code": 6075,
+      "name": "KeyHasOpenTickets",
+      "msg": "The key still has open tickets"
+    },
+    {
+      "code": 6076,
+      "name": "GrantKeyMissing",
+      "msg": "A grant ticket's ending needs its agent key account after the named accounts"
+    },
+    {
+      "code": 6077,
+      "name": "WrongGrantAccount",
+      "msg": "The account is not the grant's associated token account"
+    },
+    {
+      "code": 6078,
+      "name": "GrantTicketTooLong",
+      "msg": "A grant ticket's expiry plus grace must be within 24 hours"
     }
   ],
   "types": [
@@ -2958,6 +3775,237 @@
                 64
               ]
             }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Grant",
+      "docs": [
+        "Algorand's GrantRecord. An owner's money for tickets its agent keys",
+        "approve: the USDC in the grant's associated token account, which only",
+        "this program signs for, and the lamports above its own rent, which fund",
+        "its tickets' rent as a payer's rent pool does. Both balances are the",
+        "accounts' own, so the grant keeps no copy of either."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "version",
+            "type": "u8"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "status",
+            "type": {
+              "defined": {
+                "name": "GrantStatus"
+              }
+            }
+          },
+          {
+            "name": "owner",
+            "type": "pubkey"
+          },
+          {
+            "name": "id",
+            "docs": [
+              "The owner's choice, which with the owner seeds the address."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "open_tickets",
+            "docs": [
+              "Live tickets this grant funded. close_grant waits for 0, so no",
+              "ending returns rent or USDC to a closed grant."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "key_count",
+            "type": "u64"
+          },
+          {
+            "name": "expires_at",
+            "docs": [
+              "No new tickets at or after this unix second."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "daily_limit",
+            "docs": [
+              "Most micro-USDC all keys together may commit in one window."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "window_start",
+            "type": "i64"
+          },
+          {
+            "name": "window_spent",
+            "type": "u64"
+          },
+          {
+            "name": "operators",
+            "docs": [
+              "Approved operator ids, 0 for an empty slot; all zeros allows any."
+            ],
+            "type": {
+              "array": [
+                "u64",
+                8
+              ]
+            }
+          },
+          {
+            "name": "_reserve",
+            "type": {
+              "array": [
+                "u8",
+                64
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "GrantKey",
+      "docs": [
+        "Algorand's GrantKeyRecord: one agent's limits on one grant. The agent",
+        "needs no lamports and no USDC; it signs the opens the node pays for."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "version",
+            "type": "u8"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "status",
+            "type": {
+              "defined": {
+                "name": "GrantStatus"
+              }
+            }
+          },
+          {
+            "name": "grant",
+            "type": "pubkey"
+          },
+          {
+            "name": "agent",
+            "type": "pubkey"
+          },
+          {
+            "name": "expires_at",
+            "type": "i64"
+          },
+          {
+            "name": "max_per_ticket",
+            "type": "u64"
+          },
+          {
+            "name": "daily_limit",
+            "type": "u64"
+          },
+          {
+            "name": "window_start",
+            "type": "i64"
+          },
+          {
+            "name": "window_spent",
+            "type": "u64"
+          },
+          {
+            "name": "total_limit",
+            "type": "u64"
+          },
+          {
+            "name": "total_spent",
+            "type": "u64"
+          },
+          {
+            "name": "max_open_tickets",
+            "type": "u64"
+          },
+          {
+            "name": "open_tickets",
+            "type": "u64"
+          },
+          {
+            "name": "_reserve",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "GrantKeyLimits",
+      "docs": [
+        "A key's limits, every one explicit: 0 would read as either \"nothing\" or",
+        "\"no limit\", so it is refused, and an owner who wants no cap passes",
+        "u64::MAX."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "expires_at",
+            "docs": [
+              "No new tickets at or after this unix second."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "max_per_ticket",
+            "type": "u64"
+          },
+          {
+            "name": "daily_limit",
+            "type": "u64"
+          },
+          {
+            "name": "total_limit",
+            "type": "u64"
+          },
+          {
+            "name": "max_open_tickets",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "GrantStatus",
+      "docs": [
+        "Variants are appended, never reordered: the account stores the index."
+      ],
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Active"
+          },
+          {
+            "name": "Revoked"
           }
         ]
       }
@@ -3805,7 +4853,8 @@
           {
             "name": "refund_forfeited",
             "docs": [
-              "The payer's ATA couldn't take the refund, so it went to the treasury."
+              "The payer's ATA (a grant ticket's: the grant's) couldn't take the",
+              "refund, so it went to the treasury."
             ],
             "type": "bool"
           }
@@ -3843,6 +4892,25 @@
       "name": "CONFIG_SEED",
       "type": "bytes",
       "value": "[99, 111, 110, 102, 105, 103]"
+    },
+    {
+      "name": "GRANT_KEY_SEED",
+      "docs": [
+        "One key per (grant, agent), so open finds an agent's limits from the",
+        "agent that signs, and no agent can spend under another's."
+      ],
+      "type": "bytes",
+      "value": "[103, 107, 101, 121]"
+    },
+    {
+      "name": "GRANT_SEED",
+      "docs": [
+        "A spending grant, seeded by its owner and an id the owner picks, so",
+        "creating one writes no shared account. Its USDC sits in the grant's own",
+        "associated token account."
+      ],
+      "type": "bytes",
+      "value": "[103, 114, 97, 110, 116]"
     },
     {
       "name": "NODE_SEED",

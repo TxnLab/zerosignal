@@ -21,7 +21,7 @@ import type { UsageReceipt } from '../../ticket/receipt.js'
 import { TOKEN_PROGRAM_ID, type PublicKey } from '../key.js'
 import type { Instruction } from '../message.js'
 import { TOKEN_TRANSFER_CHECKED, transferChecked } from '../token.js'
-import type { Deployment } from './instructions.js'
+import type { Deployment, OpenArgs } from './instructions.js'
 import { discriminator } from './program.js'
 import { type Fail, hasPrefix, matchEnding, payerMessage, receiptClaim, sameInstruction } from './signed.js'
 
@@ -43,6 +43,14 @@ export interface OpenOfferSpec {
     operatorId: bigint
     nodeId: bigint
     payer: PublicKey
+    /**
+     * The spending grant the payer agreed to pay from, absent for its own
+     * USDC. It comes from the payer's config, never from the node: a node that
+     * named another grant this key is on would spend that one's money. Set,
+     * the offer is an open_from_grant with no transfer and no fold, and
+     * payerUsdc, decimals and fold are not read.
+     */
+    grant?: PublicKey
     /** The payer's token account the transfer draws from. */
     payerUsdc: PublicKey
     /** The mint's, Config.usdc_decimals. */
@@ -79,6 +87,7 @@ export interface FoldSpec {
 export { claimFromReceipt } from './signed.js'
 
 const OPEN = discriminator('global', 'open')
+const OPEN_FROM_GRANT = discriminator('global', 'open_from_grant')
 const SETTLE_COOPERATIVE = discriminator('global', 'settle_cooperative')
 
 const offerFail: Fail = (field, detail) => {
@@ -98,6 +107,8 @@ export function verifyOpenOffer(d: Deployment, message: Uint8Array, spec: OpenOf
     const feePayer = (k: PublicKey): void => {
         if (k !== spec.nodeSigning) fail('header.feePayer', `fee payer ${k}, want the node's signing key ${spec.nodeSigning}`)
     }
+    const args = { ticketId: spec.ticketId, payer: spec.payer, maxPrice: spec.maxPrice, expiresAt: spec.expiresAt, grace: 0 }
+    if (spec.grant) return verifyGrantOffer(d, message, spec, feePayer, args, spec.grant)
     const kind = (i: number, ix: Instruction): string => {
         if (ix.programId === TOKEN_PROGRAM_ID) {
             if (ix.data[0] !== TOKEN_TRANSFER_CHECKED) fail('token.instruction', `instruction ${i}: a token instruction other than TransferChecked`)
@@ -120,9 +131,22 @@ export function verifyOpenOffer(d: Deployment, message: Uint8Array, spec: OpenOf
 
     const node = d.node(spec.operatorId, spec.nodeId)
     sameInstruction(transfer, transferChecked(spec.payerUsdc, d.mint, d.vault(node), spec.payer, spec.maxPrice, spec.decimals), 'transfer', fail)
-    const want = d.open(spec.nodeSigning, spec.operatorId, spec.nodeId, { ticketId: spec.ticketId, payer: spec.payer, maxPrice: spec.maxPrice, expiresAt: spec.expiresAt, grace: 0 })
-    sameInstruction(open, want, 'open', fail)
+    sameInstruction(open, d.open(spec.nodeSigning, spec.operatorId, spec.nodeId, args), 'open', fail)
     if (fold) verifyFold(d, fold, spec)
+}
+
+// One open_from_grant and nothing else: an agent key can hold money of its
+// own, so any instruction beside it is refused as in a wallet's offer.
+function verifyGrantOffer(d: Deployment, message: Uint8Array, spec: OpenOfferSpec, feePayer: (k: PublicKey) => void, args: OpenArgs, grant: PublicKey): void {
+    const fail = offerFail
+    const kind = (i: number, ix: Instruction): string => {
+        if (ix.programId !== d.program) return fail('instruction.program', `instruction ${i}: program ${ix.programId}, outside compute budget and the escrow`)
+        if (!hasPrefix(ix.data, OPEN_FROM_GRANT)) return fail('escrow.instruction', `instruction ${i}: an escrow instruction other than open_from_grant`)
+        return 'open'
+    }
+    const { ixs, rest } = payerMessage(message, spec.payer, fail, feePayer, kind)
+    if (rest.length !== 1) fail('instructions.shape', `${rest.length} opens after compute budget, want one`)
+    sameInstruction(ixs[ixs.length - 1]!, d.openFromGrant(spec.nodeSigning, spec.operatorId, spec.nodeId, grant, args), 'open', fail)
 }
 
 function verifyFold(d: Deployment, ix: Instruction, spec: OpenOfferSpec): void {

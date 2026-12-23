@@ -118,13 +118,13 @@ export function claimFromReceipt(r: UsageReceipt): ClaimFields {
 /**
  * Checks that ix is build's ending of e's ticket at claim. The rent payer is
  * whoever funded the ticket, which the program checks against the ticket
- * itself, so ix's own is taken. Each fallback shape is one the program may be
- * handed for the same settle; an absent treasury, or the default key, accepts
- * only the one that passes none. The treasury's USDC account passes writable
- * as well as read-only, because sameInstruction compares keys and not
- * privileges, and that must stay so: the program forfeits a refund the
- * payer's account can't take on every ending, so refusing the transaction
- * would change only which ending does it.
+ * itself, so ix's own is taken, unless e names the grant that did. Each
+ * fallback shape is one the program may be handed for the same settle; an
+ * absent treasury, or the default key, accepts only the one that passes none.
+ * The treasury's USDC account passes writable as well as read-only, because
+ * sameInstruction compares keys and not privileges, and that must stay so: the
+ * program forfeits a refund the payer's account can't take on every ending, so
+ * refusing the transaction would change only which ending does it.
  */
 export function matchEnding(field: string, ix: Instruction, build: (e: Ending, f: ClaimFields) => Instruction, e: Omit<Ending, 'rentPayer'>, claim: ClaimFields, fail: Fail): void {
     const rentPayer = ix.accounts[5]

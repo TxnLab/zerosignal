@@ -293,6 +293,11 @@ func buildSignVectors(t *testing.T) signVectors {
 		got := offer(name, "the program's "+name+", which its node signed", "fixture", payer, withEmptySlot(t, wire, solana.MustPublicKey(payer.Address)), ow.specFor(t, f, fold))
 		asRust(name, got, encode(wire))
 	}
+	agent := fixtureKey("grant_agent")
+	granted := ow.byName["open_from_grant"]
+	grantWire := wireOf(t, "solana_tx_vectors.json", "open_from_grant")
+	asRust("open_from_grant", offer("open_from_grant", "the program's open_from_grant, which its node signed, completed by the agent", "fixture", agent,
+		withEmptySlot(t, grantWire, solana.MustPublicKey(agent.Address)), ow.specFor(t, granted, nil)), encode(grantWire))
 
 	open, fixtureFold := ow.byName["open"], ow.byName["open_fold_settle"]
 	node := keys["node1_signing"]
@@ -336,6 +341,12 @@ func buildSignVectors(t *testing.T) signVectors {
 	ack("keygen24_relayed_ack", "a relayed ack for solana-keygen's 24-word phrase's account under a compute budget, which node1 signed and pays for", "built",
 		accountKey("solana-keygen 24 words"), signedBy(t, marshal(t, compileMessage(t, relayer, aw.blockhash, solana.Legacy,
 			solana.SetComputeUnitLimit(40_000), solana.SetComputeUnitPrice(1_000), keygenAck)), node), keygenSpec)
+	grantSpec := spec
+	grantSpec.Payer, grantSpec.Grant = aw.agent, aw.grant
+	grantAck := d.Ack(zsescrow.Ending{Submitter: aw.agent, OperatorID: spec.OperatorID, NodeID: spec.NodeID, TicketID: spec.TicketID,
+		Payer: aw.agent, Grant: aw.grant, Treasury: spec.Treasury}, zsescrow.ClaimFromReceipt(spec.Receipt))
+	ack("grant_relayed_ack", "a relayed ack by an agent of a ticket its grant paid for, which node1 signed and pays for", "built", agent,
+		signedBy(t, marshal(t, compileMessage(t, relayer, aw.blockhash, solana.Legacy, grantAck)), node), grantSpec)
 
 	for _, name := range []string{"ack", "protest"} {
 		f := aw.byName[name]
@@ -441,7 +452,7 @@ func TestSignVectorsMeanWhatTheySay(t *testing.T) {
 func offerSpecOf(t *testing.T, j offerSpec) zsescrow.OpenOfferSpec {
 	s := zsescrow.OpenOfferSpec{NodeSigning: solana.MustPublicKey(j.NodeSigning), OperatorID: mustUint(t, j.OperatorID), NodeID: mustUint(t, j.NodeID),
 		Payer: solana.MustPublicKey(j.Payer), PayerUSDC: solana.MustPublicKey(j.PayerUSDC), Decimals: j.Decimals,
-		TicketID: [16]byte(mustHexLen(t, j.TicketID, 16)), MaxPrice: mustUint(t, j.MaxPrice), ExpiresAt: int64(mustUint(t, j.ExpiresAt))}
+		TicketID: [16]byte(mustHexLen(t, j.TicketID, 16)), MaxPrice: mustUint(t, j.MaxPrice), ExpiresAt: int64(mustUint(t, j.ExpiresAt)), Grant: grantOf(j.Grant)}
 	if j.Fold != nil {
 		s.Fold = &zsescrow.FoldSpec{OperatorID: mustUint(t, j.Fold.OperatorID), NodeID: mustUint(t, j.Fold.NodeID),
 			TicketID: [16]byte(mustHexLen(t, j.Fold.TicketID, 16)), Receipt: receiptOf(t, j.Fold.Receipt), Treasury: solana.MustPublicKey(j.Fold.Treasury)}
@@ -450,8 +461,15 @@ func offerSpecOf(t *testing.T, j offerSpec) zsescrow.OpenOfferSpec {
 }
 
 func ackSpecOf(t *testing.T, j ackSpecJSON) zsescrow.AckSpec {
-	return zsescrow.AckSpec{Payer: solana.MustPublicKey(j.Payer), OperatorID: mustUint(t, j.OperatorID), NodeID: mustUint(t, j.NodeID),
+	return zsescrow.AckSpec{Payer: solana.MustPublicKey(j.Payer), OperatorID: mustUint(t, j.OperatorID), NodeID: mustUint(t, j.NodeID), Grant: grantOf(j.Grant),
 		TicketID: [16]byte(mustHexLen(t, j.TicketID, 16)), Receipt: receiptOf(t, j.Receipt), Treasury: solana.MustPublicKey(j.Treasury)}
+}
+
+func grantOf(j string) solana.PublicKey {
+	if j == "" {
+		return solana.PublicKey{}
+	}
+	return solana.MustPublicKey(j)
 }
 
 func receiptOf(t *testing.T, raw json.RawMessage) *ticket.UsageReceipt {

@@ -37,6 +37,8 @@ const (
 	StakeVaultSeed     = "stake"
 	TicketSeed         = "t"
 	RentPoolSeed       = "rent"
+	GrantSeed          = "grant"
+	GrantKeySeed       = "gkey"
 	EventAuthoritySeed = "__event_authority"
 )
 

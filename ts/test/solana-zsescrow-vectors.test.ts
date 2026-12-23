@@ -41,6 +41,10 @@ import {
     Deployment,
     ERR_PAST_DEADLINE,
     EVENT_IX_TAG,
+    GRANT_KEY_SIZE,
+    GRANT_SIZE,
+    type GrantKeyLimits,
+    type GrantTerms,
     NODE_SIZE,
     OPERATOR_SIZE,
     PROGRAM_ID,
@@ -55,18 +59,24 @@ import {
     claimFromReceipt,
     claimHash,
     decodeConfig,
+    decodeGrant,
+    decodeGrantKey,
     decodeNode,
     decodeOperator,
     decodeRentPool,
     decodeTicket,
     decodeTokenAccount,
     discriminator,
+    grantKeyView,
+    grantStatusName,
+    grantView,
     isEventInstruction,
     operatorStatusName,
     parseEvent,
     receiptAckDigest,
     settleOutcomeName,
     ticketDeadline,
+    ticketGrant,
     ticketStatusName,
     ticketView,
     tokenAccountStateName,
@@ -94,6 +104,8 @@ const ENUMS: Record<string, (n: number) => string> = {
     Ticket: ticketStatusName,
     TokenAccount: tokenAccountStateName,
     TicketSettled: settleOutcomeName,
+    Grant: grantStatusName,
+    GrantKey: grantStatusName,
 }
 function toFixture(type: string, v: Json): Json {
     const out: Json = {}
@@ -122,6 +134,8 @@ const decoders: Record<string, [(d: Uint8Array) => Json, number]> = {
     Ticket: [decodeTicket, TICKET_SIZE],
     RentPool: [decodeRentPool, RENT_POOL_SIZE],
     TokenAccount: [decodeTokenAccount, TOKEN_ACCOUNT_SIZE],
+    Grant: [decodeGrant, GRANT_SIZE],
+    GrantKey: [decodeGrantKey, GRANT_KEY_SIZE],
 }
 
 describe('solana_account_vectors.json', () => {
@@ -159,6 +173,16 @@ describe('solana_account_vectors.json', () => {
                     // The offset a payer's ticket listing filters on, against
                     // the program's own bytes.
                     expect(hex.encode(data.subarray(TICKET_PAYER_OFFSET, TICKET_PAYER_OFFSET + 32))).toBe(hex.encode(publicKeyBytes(v.payer)))
+                    // Only the ticket opened from the fixtures' grant names one.
+                    expect(ticketGrant(d, v as Parameters<typeof ticketGrant>[1])).toBe(
+                        a.name === 'ticket_from_grant' ? d.grant(accounts.context.keys.owner2.pubkey, 7n) : undefined,
+                    )
+                    break
+                case 'Grant':
+                    want = d.grant(v.owner, v.id)
+                    break
+                case 'GrantKey':
+                    want = d.grantKey(v.grant, v.agent)
                     break
                 case 'RentPool':
                     want = d.rentPool(v.payer)
@@ -237,6 +261,19 @@ describe('solana_instruction_vectors.json', () => {
                 return e
             }
             const big = (v: string | null) => (v === null ? null : BigInt(v))
+            const agentOf = () => find('grant_key', (k) => d.grantKey(acct.grant!, k) === acct.grant_key)
+            const grantTerms = (): GrantTerms => ({
+                expiresAt: BigInt(args.expires_at),
+                dailyLimit: BigInt(args.daily_limit),
+                operators: (args.operators as string[]).map(BigInt),
+            })
+            const keyLimits = (): GrantKeyLimits => ({
+                expiresAt: BigInt(args.limits.expires_at),
+                maxPerTicket: BigInt(args.limits.max_per_ticket),
+                dailyLimit: BigInt(args.limits.daily_limit),
+                totalLimit: BigInt(args.limits.total_limit),
+                maxOpenTickets: BigInt(args.limits.max_open_tickets),
+            })
 
             let ix: Instruction
             switch (c.instruction) {
@@ -364,6 +401,44 @@ describe('solana_instruction_vectors.json', () => {
                 case 'close_rent_pool':
                     ix = d.closeRentPool(acct.payer!)
                     break
+                case 'create_grant':
+                    ix = d.createGrant(acct.owner!, BigInt(args.id), grantTerms())
+                    break
+                case 'update_grant':
+                    ix = d.updateGrant(acct.owner!, acct.grant!, grantTerms())
+                    break
+                case 'revoke_grant':
+                    ix = d.revokeGrant(acct.owner!, acct.grant!)
+                    break
+                case 'withdraw_grant':
+                    ix = d.withdrawGrant(acct.owner!, acct.grant!, BigInt(args.usdc_amount), BigInt(args.lamports))
+                    break
+                case 'close_grant':
+                    ix = d.closeGrant(acct.owner!, acct.grant!)
+                    break
+                case 'add_grant_key':
+                    ix = d.addGrantKey(acct.owner!, acct.grant!, args.agent, keyLimits())
+                    break
+                case 'update_grant_key':
+                    ix = d.updateGrantKey(acct.owner!, acct.grant!, agentOf(), keyLimits())
+                    break
+                case 'delete_grant_key':
+                    ix = d.deleteGrantKey(acct.owner!, acct.grant!, agentOf())
+                    break
+                case 'revoke_grant_key':
+                    ix = d.revokeGrantKey(acct.signer!, acct.grant!, agentOf())
+                    break
+                case 'open_from_grant': {
+                    const [op, n] = nodeIds()
+                    ix = d.openFromGrant(acct.node_signer!, op, n, acct.grant!, {
+                        ticketId: hex.decode(args.ticket_id),
+                        payer: acct.agent!,
+                        maxPrice: BigInt(args.max_price),
+                        expiresAt: BigInt(args.expires_at),
+                        grace: args.grace,
+                    })
+                    break
+                }
                 default:
                     throw new Error(`no builder for ${c.instruction}`)
             }
@@ -377,6 +452,53 @@ describe('solana_instruction_vectors.json', () => {
     it('pins every builder the IDL lists', () => {
         for (const ix of idl.instructions as Json[]) expect(covered.has(ix.name), ix.name).toBe(true)
     })
+    // Go's fixed array rules this out, and a dropped id would read as an approval withheld.
+    it('refuses more approved operators than a grant has slots', () => {
+        const terms = { expiresAt: 1n, dailyLimit: 1n }
+        const eight = d.createGrant(d.program, 7n, { ...terms, operators: [1n, 2n, 0n, 0n, 0n, 0n, 0n, 0n] })
+        expect(hex.encode(d.createGrant(d.program, 7n, { ...terms, operators: [1n, 2n] }).data)).toBe(hex.encode(eight.data))
+        expect(() => d.createGrant(d.program, 7n, { ...terms, operators: Array.from({ length: 9 }, () => 1n) })).toThrow(RangeError)
+    })
+})
+
+// The endings of a grant ticket the program accepted, against the builders,
+// as Go's TestGrantEndingFixtures. They are transactions rather than
+// instruction fixtures because each names the agent's key after the accounts
+// the IDL lists.
+describe('the endings of a grant ticket in solana_tx_vectors.json', () => {
+    const txs = load('testdata/solana_tx_vectors.json')
+    const d = new Deployment(txs.program_id, txs.context.usdc_mint)
+    const names = ['refund_inactive_grant', 'settle_cooperative_grant']
+    const endings = (txs.transactions as Json[]).filter((t) => names.includes(t.name))
+    it('has both', () => expect(endings.map((t) => t.name).sort()).toEqual(names))
+    for (const tx of endings) {
+        it(tx.name, () => {
+            expect(tx.program).toBe('ok')
+            const got = (tx.built_instructions as Json[]).find((b) => b.program_id === d.program)
+            if (!got) throw new Error('no escrow instruction')
+            const at = (i: number): string => got.accounts[i].pubkey
+            const data = base64.decode(got.data_base64)
+            const e: Ending = {
+                submitter: at(0),
+                operatorId: 0n,
+                nodeId: 0n,
+                ticketId: new Uint8Array(16),
+                // A rent payer the builder must not read: the grant takes the rent.
+                rentPayer: txs.context.keys.attacker.pubkey,
+                payer: tx.agent,
+                grant: tx.grant,
+            }
+            for (let op = 1n; op < 8n; op++) for (let n = 1n; n < 8n; n++) if (d.node(op, n) === at(2)) [e.operatorId, e.nodeId] = [op, n]
+            for (let b = 0; b < 256; b++) if (d.ticket(at(2), new Uint8Array(16).fill(b)) === at(4)) e.ticketId = new Uint8Array(16).fill(b)
+            if (at(10) !== d.program) {
+                e.treasury = txs.context.treasury
+                e.fallback = got.accounts[10].is_writable ? 'writable' : 'readonly'
+            }
+            const want = tx.name === 'refund_inactive_grant' ? d.refundInactive(e) : d.settleCooperative(e, claimFieldsOf(data.subarray(8)))
+            expect(hex.encode(want.data)).toBe(hex.encode(data))
+            expect(want.accounts).toEqual((got.accounts as Json[]).map((a) => ({ publicKey: a.pubkey, isSigner: a.is_signer, isWritable: a.is_writable })))
+        })
+    }
 })
 
 describe('solana_event_vectors.json', () => {
@@ -412,7 +534,10 @@ describe('the ack digest in solana_tx_vectors.json', () => {
     const genesis = encodeBase58(hex.decode(txs.context.genesis_hash))
     const settleDisc = discriminator('global', 'settle_cooperative')
     const acks = (txs.transactions as Json[]).filter((t) => t.ack_digest_hex)
-    it('is carried by a transaction', () => expect(acks.length).toBeGreaterThan(0))
+    it("is carried by a wallet ticket's transaction and a grant's", () => {
+        expect(acks.some((t) => t.payer)).toBe(true)
+        expect(acks.some((t) => t.agent)).toBe(true)
+    })
     for (const tx of acks) {
         it(tx.name, () => {
             const ixs = (tx.built_instructions as Json[]).map((b) => ({ programId: b.program_id as string, accounts: b.accounts as Json[], data: base64.decode(b.data_base64) }))
@@ -425,13 +550,13 @@ describe('the ack digest in solana_tx_vectors.json', () => {
             const digest = d.ackDigest(genesis, settle.accounts[ticketAt]!.pubkey, BigInt(tx.open_seq), hash)
             expect(hex.encode(digest)).toBe(tx.ack_digest_hex)
             const { message, signer } = ed25519Message(precompile.data)
-            expect([hex.encode(message), signer]).toEqual([hex.encode(digest), tx.payer])
+            expect([hex.encode(message), signer]).toEqual([hex.encode(digest), tx.payer ?? tx.agent])
         })
     }
     // Go's [32]byte rules out any other length; here a check has to, or the
     // payer would sign a digest over a hash of the wrong size.
     it('refuses a claim hash of any length but 32', () => {
-        const ticket = acks[0]!.payer as string
+        const ticket = d.program
         for (const n of [31, 33]) {
             expect(() => d.ackDigest(genesis, ticket, 1n, new Uint8Array(n))).toThrow(RangeError)
         }
@@ -599,6 +724,23 @@ describe('solana_zsescrow_vectors.json', () => {
             })
         }
     })
+    it("maps each grant and agent key onto the limit check's view", () => {
+        expect((vectors.grant_views as Json[]).length).toBeGreaterThan(0)
+        for (const c of vectors.grant_views as Json[]) {
+            const a = (vectors.accounts_accepted as Json[]).find((a) => a.name === c.account)!
+            const data = base64.decode(a.data_base64)
+            const v = a.type === 'Grant' ? grantView(decodeGrant(data), BigInt(c.usdc), BigInt(c.free_tickets)) : grantKeyView(decodeGrantKey(data))
+            const got = Object.fromEntries(Object.entries(v).map(([k, x]) => [k[0]!.toUpperCase() + k.slice(1), plain(x)]))
+            expect(got, c.name).toEqual(c.view)
+        }
+    })
+    it("names the grant a ticket's rent payer is", () => {
+        expect((vectors.ticket_grants as Json[]).some((c) => c.grant)).toBe(true)
+        expect((vectors.ticket_grants as Json[]).some((c) => !c.grant)).toBe(true)
+        for (const c of vectors.ticket_grants as Json[]) {
+            expect(ticketGrant(d, { payer: c.payer, nodeSigning: c.node_signing, rentPayer: c.rent_payer }) ?? '', c.name).toBe(c.grant)
+        }
+    })
     for (const c of vectors.builds as Json[]) {
         it(`builds ${c.name}`, () => {
             const e: Ending = {
@@ -634,6 +776,7 @@ describe('solana_open_offer_vectors.json', () => {
         operatorId: BigInt(s.operator_id),
         nodeId: BigInt(s.node_id),
         payer: s.payer,
+        ...(s.grant ? { grant: s.grant } : {}),
         payerUsdc: s.payer_usdc,
         decimals: s.decimals,
         ticketId: hex.decode(s.ticket_id),
@@ -727,6 +870,7 @@ describe('solana_ack_vectors.json', () => {
     const receiptOf = (r: Json | null) => (r === null ? undefined : parseReceiptJSON(new TextEncoder().encode(JSON.stringify(r))))
     const specOf = (s: Json): AckSpec => ({
         payer: s.payer,
+        ...(s.grant ? { grant: s.grant } : {}),
         operatorId: BigInt(s.operator_id),
         nodeId: BigInt(s.node_id),
         ticketId: hex.decode(s.ticket_id),
@@ -828,7 +972,7 @@ describe('the IDL', () => {
         ] as [string, Json[]][]) {
             for (const e of list) expect(Array.from(discriminator(ns, e.name)), `${ns}:${e.name}`).toEqual(e.discriminator)
         }
-        expect(idl.accounts.length).toBe(5)
+        expect(idl.accounts.length).toBe(7)
         expect(idl.events.length).toBe(6)
     })
     // A code a payer branches on is the program's own: one moved by a

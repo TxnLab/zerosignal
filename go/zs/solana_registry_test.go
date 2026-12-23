@@ -258,8 +258,9 @@ func TestMinSignerSpendableLamports_IsOneOpen(t *testing.T) {
 	}
 
 	// The floor leaves out the rent because every Ticket the program opened
-	// names its payer's rent pool as rent payer. The reserve must bound an
-	// empty account at the program's own run's rate, read off those Tickets.
+	// names its payer's rent pool as rent payer, or the grant it was opened
+	// from. The reserve must bound an empty account at the program's own run's
+	// rate, read off those Tickets.
 	raw, err = os.ReadFile(solanaAccountFixturesPath)
 	if err != nil {
 		t.Fatal(err)
@@ -269,6 +270,12 @@ func TestMinSignerSpendableLamports_IsOneOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := zsescrow.Deployment{Program: solana.MustPublicKey(fx.ProgramID)}
+	grants := map[string]bool{}
+	for _, a := range fx.Accounts {
+		if a.Type == "Grant" {
+			grants[a.Address] = true
+		}
+	}
 	tickets := 0
 	for _, a := range fx.Accounts {
 		if a.Type != "Ticket" {
@@ -287,8 +294,8 @@ func TestMinSignerSpendableLamports_IsOneOpen(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", a.Name, err)
 		}
-		if tk.RentPayer != d.RentPool(tk.Payer) {
-			t.Errorf("%s: rent payer %s, not its payer's rent pool", a.Name, tk.RentPayer)
+		if tk.RentPayer != d.RentPool(tk.Payer) && !grants[tk.RentPayer.String()] {
+			t.Errorf("%s: rent payer %s, neither its payer's rent pool nor a grant", a.Name, tk.RentPayer)
 		}
 		if rate := lamports / (accountOverhead + zsescrow.TicketSize); accountOverhead*rate > solanaSignerReserveLamports {
 			t.Errorf("%s: an empty account at %d lamports a byte exceeds the reserve %d", a.Name, rate, solanaSignerReserveLamports)

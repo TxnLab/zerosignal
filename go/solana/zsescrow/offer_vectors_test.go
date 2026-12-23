@@ -50,6 +50,7 @@ type offerSpec struct {
 	OperatorID  string     `json:"operator_id"`
 	NodeID      string     `json:"node_id"`
 	Payer       string     `json:"payer"`
+	Grant       string     `json:"grant,omitempty"`
 	PayerUSDC   string     `json:"payer_usdc"`
 	Decimals    uint8      `json:"decimals"`
 	TicketID    string     `json:"ticket_id"`
@@ -87,7 +88,10 @@ type txFixture struct {
 	Message   string `json:"message_base64"`
 	Blockhash string `json:"recent_blockhash"`
 	Payer     string `json:"payer"`
-	Built     []struct {
+	// Agent and Grant are set in Payer's place on a grant ticket's.
+	Agent string           `json:"agent"`
+	Grant solana.PublicKey `json:"grant"`
+	Built []struct {
 		ProgramID solana.PublicKey `json:"program_id"`
 		Accounts  []txMeta         `json:"accounts"`
 		Data      string           `json:"data_base64"`
@@ -98,10 +102,22 @@ type txFixture struct {
 	ClaimFields   json.RawMessage `json:"claim_fields"`
 }
 
+// payerOf is the ticket's payer: the wallet, or the agent of a grant's.
+func (f txFixture) payerOf(t *testing.T) solana.PublicKey {
+	if (f.Payer == "") != (f.Agent != "" && !f.Grant.IsZero()) {
+		t.Fatalf("%s: payer %q, agent %q, grant %s; want a payer, or an agent and its grant", f.Name, f.Payer, f.Agent, f.Grant)
+	}
+	return solana.MustPublicKey(f.Payer + f.Agent)
+}
+
 // openOf is the fixture's open, which some shapes follow with another
 // instruction.
 func (f txFixture) openOf(t *testing.T) solana.Instruction {
-	disc := zsescrow.Discriminator("global", "open")
+	name := "open"
+	if !f.Grant.IsZero() {
+		name = "open_from_grant"
+	}
+	disc := zsescrow.Discriminator("global", name)
 	for _, ix := range f.instructions(t) {
 		if bytes.HasPrefix(ix.Data, disc[:]) {
 			return ix
@@ -166,18 +182,25 @@ func loadOfferWorld(t *testing.T) offerWorld {
 func (w offerWorld) specFor(t *testing.T, base txFixture, receiptFrom *txFixture) zsescrow.OpenOfferSpec {
 	open := base.openOf(t)
 	data := open.Data[8:]
+	// open names its payer between the ticket id and the price;
+	// open_from_grant's agent is an account instead, which moves the node's.
+	priceAt, nodeAt := 48, 3
+	if !base.Grant.IsZero() {
+		priceAt, nodeAt = 16, 4
+	}
 	s := zsescrow.OpenOfferSpec{
 		NodeSigning: open.Accounts[0].PublicKey,
-		Payer:       solana.MustPublicKey(base.Payer),
+		Payer:       base.payerOf(t),
+		Grant:       base.Grant,
 		Decimals:    w.decimals,
 		TicketID:    [16]byte(data[:16]),
-		MaxPrice:    binary.LittleEndian.Uint64(data[48:]),
-		ExpiresAt:   int64(binary.LittleEndian.Uint64(data[56:])),
+		MaxPrice:    binary.LittleEndian.Uint64(data[priceAt:]),
+		ExpiresAt:   int64(binary.LittleEndian.Uint64(data[priceAt+8:])),
 	}
 	s.PayerUSDC = w.d.TokenAccount(s.Payer)
 	for op := uint64(1); op < 8 && s.OperatorID == 0; op++ {
 		for n := uint64(1); n < 8; n++ {
-			if w.d.Node(op, n) == open.Accounts[3].PublicKey {
+			if w.d.Node(op, n) == open.Accounts[nodeAt].PublicKey {
 				s.OperatorID, s.NodeID = op, n
 			}
 		}
@@ -196,7 +219,7 @@ func specJSON(t *testing.T, s zsescrow.OpenOfferSpec) offerSpec {
 	j := offerSpec{
 		NodeSigning: s.NodeSigning.String(), OperatorID: strconv.FormatUint(s.OperatorID, 10), NodeID: strconv.FormatUint(s.NodeID, 10),
 		Payer: s.Payer.String(), PayerUSDC: s.PayerUSDC.String(), Decimals: s.Decimals, TicketID: hex.EncodeToString(s.TicketID[:]),
-		MaxPrice: strconv.FormatUint(s.MaxPrice, 10), ExpiresAt: strconv.FormatInt(s.ExpiresAt, 10),
+		MaxPrice: strconv.FormatUint(s.MaxPrice, 10), ExpiresAt: strconv.FormatInt(s.ExpiresAt, 10), Grant: grantJSON(s.Grant),
 	}
 	if s.Fold != nil {
 		r, err := json.Marshal(s.Fold.Receipt)
@@ -207,6 +230,14 @@ func specJSON(t *testing.T, s zsescrow.OpenOfferSpec) offerSpec {
 			TicketID: hex.EncodeToString(s.Fold.TicketID[:]), Receipt: r, Treasury: s.Fold.Treasury.String()}
 	}
 	return j
+}
+
+// grantJSON is a spec's grant, empty for a payer that pays from its own USDC.
+func grantJSON(grant solana.PublicKey) string {
+	if grant.IsZero() {
+		return ""
+	}
+	return grant.String()
 }
 
 func verdictOf(err error) string {
@@ -246,6 +277,9 @@ var fixtureVerdicts = map[string]string{
 	// doesn't carry: the offer itself is the payer's.
 	"open_no_rent_pool":    "ok",
 	"open_rent_pool_short": "ok",
+	"open_from_grant":      "ok",
+	// Likewise refused on the agent key's limits, which are not in the message.
+	"open_from_grant_over_key_limit": "ok",
 }
 
 func buildOfferVectors(t *testing.T) offerVectors {
@@ -464,6 +498,78 @@ func buildOfferVectors(t *testing.T) offerVectors {
 			compile(foldSpec.NodeSigning, foldIxs[0], foldIxs[1], d.SettleCooperative(ending, cut), foldIxs[3], foldIxs[4]),
 			withFold(func(f *zsescrow.FoldSpec) { f.Receipt = &wide }))
 	}
+
+	// Offers to an agent whose ticket a grant pays for.
+	granted := w.byName["open_from_grant"]
+	gs := w.specFor(t, granted, nil)
+	gIxs := granted.instructions(t)
+	gOpen := gIxs[len(gIxs)-1]
+	node = gs.NodeSigning
+	gOpenWith := func(f func(grant *solana.PublicKey, nodeID *uint64, a *zsescrow.OpenArgs)) solana.Instruction {
+		grant, nodeID, a := gs.Grant, gs.NodeID, zsescrow.OpenArgs{TicketID: gs.TicketID, Payer: gs.Payer, MaxPrice: gs.MaxPrice, ExpiresAt: gs.ExpiresAt}
+		f(&grant, &nodeID, &a)
+		return d.OpenFromGrant(node, gs.OperatorID, nodeID, grant, a)
+	}
+	gVault := d.Vault(d.Node(gs.OperatorID, gs.NodeID))
+	gEnding := zsescrow.Ending{Submitter: node, OperatorID: gs.OperatorID, NodeID: gs.NodeID, TicketID: gs.TicketID, Payer: gs.Payer, Grant: gs.Grant}
+
+	built("grant_from_the_builders", "the grant offer a node composes from the builders under a compute budget, as the agent rebuilds it", "ok",
+		compile(node, cbLimit, cbPrice, gOpenWith(func(*solana.PublicKey, *uint64, *zsescrow.OpenArgs) {})), gs)
+	built("grant_no_compute_budget", "open_from_grant alone", "ok", compile(node, gOpen), gs)
+	// The agent's key can be on several grants, and the program accepts each.
+	built("grant_another_grant", "open_from_grant draws on a grant other than the one the agent agreed to", "open.accounts",
+		compile(node, gOpenWith(func(g *solana.PublicKey, _ *uint64, _ *zsescrow.OpenArgs) { *g = d.Grant(w.attacker, 7) })), gs)
+	built("grant_another_agent", "the grant offer judged by an agent it does not name", "header.payer", compile(node, gOpen),
+		func() zsescrow.OpenOfferSpec { s := gs; s.Payer = w.attacker; return s }())
+	built("grant_another_ticket", "open_from_grant names a ticket id the agent did not reserve", "open.accounts",
+		compile(node, gOpenWith(func(_ *solana.PublicKey, _ *uint64, a *zsescrow.OpenArgs) { a.TicketID[0] ^= 1 })), gs)
+	built("grant_another_node", "open_from_grant opens the ticket at another node of the operator", "open.accounts",
+		compile(node, gOpenWith(func(_ *solana.PublicKey, n *uint64, _ *zsescrow.OpenArgs) { *n++ })), gs)
+	built("grant_price_raised", "open_from_grant takes one unit more than the agent reserved", "open.data",
+		compile(node, gOpenWith(func(_ *solana.PublicKey, _ *uint64, a *zsescrow.OpenArgs) { a.MaxPrice++ })), gs)
+	built("grant_another_expiry", "open_from_grant names an expiry one second past the ticket's", "open.data",
+		compile(node, gOpenWith(func(_ *solana.PublicKey, _ *uint64, a *zsescrow.OpenArgs) { a.ExpiresAt++ })), gs)
+	built("grant_grace_nonzero", "open_from_grant asks for a grace of its own", "open.data",
+		compile(node, gOpenWith(func(_ *solana.PublicKey, _ *uint64, a *zsescrow.OpenArgs) { a.Grace = 60 })), gs)
+	built("grant_fee_payer_not_the_node", "open_from_grant signed and paid for by another key", "header.feePayer",
+		compile(w.attacker, d.OpenFromGrant(w.attacker, gs.OperatorID, gs.NodeID, gs.Grant, zsescrow.OpenArgs{
+			TicketID: gs.TicketID, Payer: gs.Payer, MaxPrice: gs.MaxPrice, ExpiresAt: gs.ExpiresAt})), gs)
+	writableAgent := gOpen
+	writableAgent.Accounts = slices.Clone(gOpen.Accounts)
+	writableAgent.Accounts[1].IsWritable = true
+	built("grant_agent_writable", "the header grants the agent's own account a write lock", "header.payerWritable", compile(node, writableAgent), gs)
+	built("grant_transfer_beside", "a TransferChecked of the agent's own USDC to the node's vault beside open_from_grant", "instruction.program",
+		compile(node, solana.TransferChecked(d.TokenAccount(gs.Payer), d.Mint, gVault, gs.Payer, gs.MaxPrice, gs.Decimals), gOpen), gs)
+	built("grant_system_transfer_beside", "a System Program transfer from the node's own key beside open_from_grant", "instruction.program",
+		compile(node, gOpen, solana.SystemTransfer(node, w.attacker, 1_000_000)), gs)
+	built("grant_wallet_open_beside", "a wallet's open of another of the agent's tickets after open_from_grant", "escrow.instruction",
+		compile(node, gOpen, d.Open(node, gs.OperatorID, gs.NodeID, zsescrow.OpenArgs{TicketID: spec.TicketID, Payer: gs.Payer, MaxPrice: gs.MaxPrice, ExpiresAt: gs.ExpiresAt})), gs)
+	built("grant_settle_beside", "a folded settle of the agent's previous ticket, which a grant offer never carries", "escrow.instruction",
+		compile(node, d.SettleCooperative(gEnding, zsescrow.ClaimFields{Amount: 1}), gOpen), gs)
+	built("grant_key_revoked_beside", "the agent's own revoke_grant_key after open_from_grant", "escrow.instruction",
+		compile(node, gOpen, d.RevokeGrantKey(gs.Payer, gs.Grant, gs.Payer)), gs)
+	built("grant_escrow_no_data", "an escrow instruction with no data after open_from_grant", "escrow.instruction",
+		compile(node, gOpen, solana.Instruction{ProgramID: d.Program}), gs)
+	built("grant_open_twice", "open_from_grant, then the same for a second ticket", "instructions.shape",
+		compile(node, gOpen, gOpenWith(func(_ *solana.PublicKey, _ *uint64, a *zsescrow.OpenArgs) { a.TicketID[0] ^= 1 })), gs)
+	budgetOnly := compileMessage(t, node, w.blockhash, solana.Legacy, cbLimit)
+	spliceSigner(budgetOnly, gs.Payer)
+	built("grant_compute_budget_only", "the agent as a read-only second signer of a message with only a compute budget", "instructions.shape", marshal(t, budgetOnly), gs)
+	built("grant_compute_budget_after_open", "a compute-budget instruction after open_from_grant", "computeBudget.order", compile(node, gOpen, cbPrice), gs)
+	shortGrant := gOpen
+	shortGrant.Accounts = gOpen.Accounts[:len(gOpen.Accounts)-1]
+	built("grant_open_short", "open_from_grant without its last account", "open.accounts", compile(node, shortGrant), gs)
+	longGrant := gOpen
+	longGrant.Accounts = append(slices.Clone(gOpen.Accounts), solana.AccountMeta{PublicKey: w.attacker})
+	built("grant_open_extra_account", "open_from_grant with one more account after its last", "open.accounts", compile(node, longGrant), gs)
+	bareGrant := gOpen
+	bareGrant.Data = gOpen.Data[:8]
+	built("grant_open_discriminator_only", "open_from_grant's discriminator with no arguments", "open.data", compile(node, bareGrant), gs)
+	// Each kind of payer refuses the other's open.
+	built("grant_offer_to_a_wallet", "open_from_grant, judged by a payer that pays from its own USDC", "escrow.instruction", compile(node, gOpen),
+		func() zsescrow.OpenOfferSpec { s := gs; s.Grant = solana.PublicKey{}; return s }())
+	built("wallet_offer_to_an_agent", "a wallet's offer, judged by a payer that agreed to pay from a grant", "instruction.program", b64(t, open.Message),
+		func() zsescrow.OpenOfferSpec { s := spec; s.Grant = gs.Grant; return s }())
 	return v
 }
 
@@ -523,10 +629,19 @@ func TestOpenOfferVectorsMeanWhatTheySay(t *testing.T) {
 		ixs := f.instructions(t)
 		open := f.openOf(t)
 		s := w.specFor(t, f, nil)
-		if s.OperatorID == 0 || open.Accounts[4].PublicKey != w.d.Ticket(w.d.Node(s.OperatorID, s.NodeID), s.TicketID) {
+		ticketAt, named := 4, []byte(nil)
+		if f.Grant.IsZero() {
+			named = open.Data[8+16 : 8+48]
+		} else {
+			ticketAt, named = 6, open.Accounts[1].PublicKey[:]
+			if open.Accounts[7].PublicKey != f.Grant || s.Grant != f.Grant {
+				t.Errorf("%s: open draws on %s, the fixture names %s", name, open.Accounts[7].PublicKey, f.Grant)
+			}
+		}
+		if s.OperatorID == 0 || open.Accounts[ticketAt].PublicKey != w.d.Ticket(w.d.Node(s.OperatorID, s.NodeID), s.TicketID) {
 			t.Errorf("%s: the spec's ticket is not the one open creates", name)
 		}
-		if f.Payer == "" || !bytes.Equal(open.Data[8+16:8+48], s.Payer[:]) {
+		if !bytes.Equal(named, s.Payer[:]) {
 			t.Errorf("%s: the judged payer is not the one open names", name)
 		}
 		for _, ix := range ixs {

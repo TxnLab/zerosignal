@@ -11,6 +11,7 @@
 
 import { sha256 } from '@noble/hashes/sha2.js'
 
+import { MAX_GRANT_OPERATORS } from '../../grant/index.js'
 import { BPF_LOADER_UPGRADEABLE_PROGRAM_ID, SYSTEM_PROGRAM_ID, SYSVAR_INSTRUCTIONS_ID, TOKEN_PROGRAM_ID, type Hash, type PublicKey, decodeBase58, publicKeyBytes } from '../key.js'
 import type { AccountMeta, Instruction } from '../message.js'
 import { findProgramAddress } from '../pda.js'
@@ -64,6 +65,42 @@ export interface OpenArgs {
     maxPrice: bigint
     expiresAt: bigint
     grace: number
+}
+
+/** What the owner sets on a spending grant, and can change. */
+export interface GrantTerms {
+    expiresAt: bigint
+    dailyLimit: bigint
+    /** At most 8 approved operator ids, 0 for an empty slot; none approves every operator. */
+    operators: readonly bigint[]
+}
+
+/**
+ * What the owner sets on an agent key, and can change. The program refuses a
+ * 0, which would read as either "nothing" or "no limit": an owner who wants
+ * no cap passes the largest u64.
+ */
+export interface GrantKeyLimits {
+    expiresAt: bigint
+    maxPerTicket: bigint
+    dailyLimit: bigint
+    totalLimit: bigint
+    maxOpenTickets: bigint
+}
+
+function putGrantTerms(w: Writer, a: GrantTerms): void {
+    if (a.operators.length > MAX_GRANT_OPERATORS) throw new RangeError(`zsescrow: ${a.operators.length} approved operators, at most ${MAX_GRANT_OPERATORS}`)
+    w.i64(a.expiresAt)
+    w.u64(a.dailyLimit)
+    for (let i = 0; i < MAX_GRANT_OPERATORS; i++) w.u64(a.operators[i] ?? 0n)
+}
+
+function putGrantKeyLimits(w: Writer, l: GrantKeyLimits): void {
+    w.i64(l.expiresAt)
+    w.u64(l.maxPerTicket)
+    w.u64(l.dailyLimit)
+    w.u64(l.totalLimit)
+    w.u64(l.maxOpenTickets)
 }
 
 /** What a node claims for a ticket; the payer's ack signs their hash. */
@@ -145,6 +182,13 @@ export interface Ending {
     rentPayer: PublicKey
     /** The ticket's payer, whose token account takes the refund. */
     payer: PublicKey
+    /**
+     * The grant that paid for the ticket (ticketGrant), absent for a wallet's.
+     * Set, it takes the refund and the rent in place of payer and rentPayer,
+     * and the ending also names the agent's key on it: payer, which is the
+     * agent.
+     */
+    grant?: PublicKey | undefined
     /**
      * The Config's treasury, read only when fallback passes its USDC account;
      * set_config can move it, so it comes from the Config, not a constant.
@@ -417,6 +461,113 @@ export class Deployment extends Addresses {
         )
     }
 
+    /**
+     * open for a ticket a grant pays for. a.payer is the agent, which signs
+     * beside the node and pays nothing: the escrow and the ticket's rent both
+     * come from the grant, so no transfer rides beside it.
+     */
+    openFromGrant(nodeSigner: PublicKey, operatorId: bigint, nodeId: bigint, grant: PublicKey, a: OpenArgs): Instruction {
+        const w = new Writer()
+        w.fixed(a.ticketId, 16)
+        w.u64(a.maxPrice)
+        w.i64(a.expiresAt)
+        w.u32(a.grace)
+        const d = this
+        const node = d.node(operatorId, nodeId)
+        return this.ix(
+            'open_from_grant',
+            w.done(),
+            payer(nodeSigner),
+            signer(a.payer),
+            readonly(d.config()),
+            readonly(d.operator(operatorId)),
+            writable(node),
+            writable(d.vault(node)),
+            writable(d.ticket(node, a.ticketId)),
+            writable(grant),
+            writable(d.grantKey(grant, a.payer)),
+            writable(d.tokenAccount(grant)),
+            readonly(d.mint),
+            readonly(TOKEN_PROGRAM_ID),
+            readonly(SYSTEM_PROGRAM_ID),
+            readonly(SYSVAR_INSTRUCTIONS_ID),
+        )
+    }
+
+    /** Creates the owner's grant id, which must be unused. It holds nothing until someone sends it money. */
+    createGrant(owner: PublicKey, id: bigint, a: GrantTerms): Instruction {
+        const w = new Writer()
+        w.u64(id)
+        putGrantTerms(w, a)
+        return this.ix('create_grant', w.done(), payer(owner), readonly(this.config()), writable(this.grant(owner, id)), readonly(SYSTEM_PROGRAM_ID))
+    }
+
+    /** Changes an active grant's terms. What the current window spent still counts. */
+    updateGrant(owner: PublicKey, grant: PublicKey, a: GrantTerms): Instruction {
+        const w = new Writer()
+        putGrantTerms(w, a)
+        return this.ix('update_grant', w.done(), signer(owner), writable(grant))
+    }
+
+    /** Stops new tickets from the grant for good. It moves no money. */
+    revokeGrant(owner: PublicKey, grant: PublicKey): Instruction {
+        return this.ix('revoke_grant', new Uint8Array(), signer(owner), writable(grant))
+    }
+
+    private grantFunds(owner: PublicKey, grant: PublicKey): AccountMeta[] {
+        return [
+            payer(owner),
+            readonly(this.config()),
+            writable(grant),
+            writable(this.tokenAccount(grant)),
+            writable(this.tokenAccount(owner)),
+            readonly(this.mint),
+            readonly(TOKEN_PROGRAM_ID),
+        ]
+    }
+
+    /** Sends the owner USDC from the grant's balance, and lamports no open ticket uses. Allowed whatever the grant's status. */
+    withdrawGrant(owner: PublicKey, grant: PublicKey, usdc: bigint, lamports: bigint): Instruction {
+        const w = new Writer()
+        w.u64(usdc)
+        w.u64(lamports)
+        return this.ix('withdraw_grant', w.done(), ...this.grantFunds(owner, grant))
+    }
+
+    /** Closes a grant with no open tickets and no keys, and sends the owner everything it holds. */
+    closeGrant(owner: PublicKey, grant: PublicKey): Instruction {
+        return this.ix('close_grant', new Uint8Array(), ...this.grantFunds(owner, grant))
+    }
+
+    /** Lets agent spend from the grant within limits. The owner pays the key's rent, which deleteGrantKey returns. */
+    addGrantKey(owner: PublicKey, grant: PublicKey, agent: PublicKey, l: GrantKeyLimits): Instruction {
+        const w = new Writer()
+        w.key(agent)
+        putGrantKeyLimits(w, l)
+        return this.ix('add_grant_key', w.done(), payer(owner), writable(grant), writable(this.grantKey(grant, agent)), readonly(SYSTEM_PROGRAM_ID))
+    }
+
+    private ownGrantKey(owner: PublicKey, grant: PublicKey, agent: PublicKey): AccountMeta[] {
+        return [payer(owner), writable(grant), writable(this.grantKey(grant, agent))]
+    }
+
+    /** Changes an active key's limits. What it has spent still counts. */
+    updateGrantKey(owner: PublicKey, grant: PublicKey, agent: PublicKey, l: GrantKeyLimits): Instruction {
+        const w = new Writer()
+        putGrantKeyLimits(w, l)
+        return this.ix('update_grant_key', w.done(), ...this.ownGrantKey(owner, grant, agent))
+    }
+
+    /** Removes a key with no open tickets, in any status. */
+    deleteGrantKey(owner: PublicKey, grant: PublicKey, agent: PublicKey): Instruction {
+        return this.ix('delete_grant_key', new Uint8Array(), ...this.ownGrantKey(owner, grant, agent))
+    }
+
+    /** Stops a key opening tickets. authority is the grant's owner or the agent, so an agent that knows its key leaked can cut itself off. */
+    revokeGrantKey(authority: PublicKey, grant: PublicKey, agent: PublicKey): Instruction {
+        return this.ix('revoke_grant_key', new Uint8Array(), signer(authority), readonly(grant), writable(this.grantKey(grant, agent)))
+    }
+
     /** Funds the payer's rent pool, creating it on the first deposit, as Algorand's depositMbr. The amount must be positive. */
     depositRent(payerKey: PublicKey, amount: bigint): Instruction {
         const w = new Writer()
@@ -452,7 +603,8 @@ export class Deployment extends Addresses {
         const d = this
         const w = new Writer()
         args(w)
-        w.u8(d.refundBumps(e.payer).payerAta)
+        const refundTo = e.grant ?? e.payer
+        w.u8(d.refundBumps(refundTo).payerAta)
         const node = d.node(e.operatorId, e.nodeId)
         const fallback = e.fallback ?? 'none'
         const treasuryUsdc =
@@ -465,13 +617,16 @@ export class Deployment extends Addresses {
             writable(node),
             writable(d.vault(node)),
             writable(d.ticket(node, e.ticketId)),
-            writable(e.rentPayer),
-            writable(d.tokenAccount(e.payer)),
+            writable(e.grant ?? e.rentPayer),
+            writable(d.tokenAccount(refundTo)),
             readonly(d.mint),
             readonly(SYSVAR_INSTRUCTIONS_ID),
             readonly(TOKEN_PROGRAM_ID),
             treasuryUsdc,
             ...this.eventCpi(),
+            // After the accounts the IDL names, where the program reads it, so
+            // a wallet ticket's ending is unchanged.
+            ...(e.grant ? [writable(d.grantKey(e.grant, e.payer))] : []),
         )
     }
 

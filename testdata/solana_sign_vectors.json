@@ -93,6 +93,29 @@
       "wire_base64": "AqqB4DEUyYEs79IQfkWzZLtWyxjraMkX7+p8/o3BIZdVuJSNiW/1oK5cc9CkUJGpIn1KwlN7n7AD9Ku38gp8hgw0oAlU0AmYO1RRzulkQbFJUrUd1+UbTF+Uk/Cl979btFU1J1y/KQFNavbbnZhTBFD4rlzOZhwh+kojfecwMrMPAgEJEQvu9anmeeaj4TT+J4N7/zLHy19dROoJvLDlQrrWpMDM0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzcE/3844gZaVZqGnfWPpM9jskZyKP63dRKgYfCoSQJRHh/RcEdCuXiZ6z9azFScK3rwNRobebYW98PJOq32MoSHKc50GizyqLDaYEH4vyt9tpQCuoiPFUaOZBMCFZIAITB41vaPeEUMCabNmf67ymWV/jaT+t5U4q1qOKcHcRXr1cYZ06hbFyJqSVAQ3D512sREOSPpi4VLE4yCqxMG4+Yd/yUCws3QCYKQkHt5GD3JbrV7wcqPhSm04agaWKYr+rkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMGRm/lIRcy/+ytunLDm+e8jOW7xfcSayxDmzpAAAAABqfVFxh70WY12tQEVf3CwMEkxo8hVnWl27rLXwgAAAAG3fbh12Whk9nL4UbO63msHLSF7V9bN5E6jPWFfv8AqRvM4EfEMw4XDmTDRxgZeNc8UHkPCaOeTmZRzTIAXDRIKmVUZPKDbvscc0CTgb3sMpynb7py3vUSWHmlgqpYYR5O0y9jvzXw7u/LJfKKLh+9yHOuKDVnGwyUYPXxLkVWqFYVi53U6xzvY/QBhCoZQnWCbu/YpiWUAtS3g9DMr2Ct63pOlPTwhsaT8KrxFUOIBYhIbG1BjszbH1DT3qiPX6BCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQgUJAAUCwNQBAAkACQPoAwAAAAAAAAwNAA0HBgMFAg4KCwwQDFvTOxGm2x3ZjZBfAQAAAAAA6seocF+QqqcJycbRM8/yDUihRrHS1NHSQQ5oleul2t2kAQAAAAAAALgLAAAAAAAAsAQAAAAAAABYAgAAAAAAAAEAAAAAAAAAAAD+CwQCDgYBCgyQ0AMAAAAAAAYMCAANDwcEBQoITOTcm0fHvTwtYGBgYGBgYGBgYGBgYGBgYNBKsjJ0K7SrOhNovUYV5ObQIkq3GgFrr4UgozLJd4c3kNADAAAAAAD24rNqAAAAAAAAAAA="
     },
     {
+      "name": "open_from_grant",
+      "about": "the program's open_from_grant, which its node signed, completed by the agent",
+      "source": "fixture",
+      "signer": {
+        "fixture": "grant_agent",
+        "address": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT"
+      },
+      "offer_base64": "Arq4tX5iYv/pHdF9YsjcgEFlRGDacuqZ9iLiZf3mxvz0Qp1nPn24N+so/o8dAk5wka51j+4P9napCE2AV1X/FAoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgEIEAvu9anmeeaj4TT+J4N7/zLHy19dROoJvLDlQrrWpMDMMd6+VdN8cidosTcTHKpghwgLLgtguUvXhdFFdc+kmLwPCX4TG3lPwtQCmCsEKSuz+8L3hgNlgD0q/eubFjrulh/RcEdCuXiZ6z9azFScK3rwNRobebYW98PJOq32MoSHX4Ob8je8aokmxH0soCLXDjd3fcHiwDg07QwBZ7tYMpOi/g/s26UkQ6WJAvzup/PRWth8E7MttPDTdam8AGX4zsYZ06hbFyJqSVAQ3D512sREOSPpi4VLE4yCqxMG4+Yd/yUCws3QCYKQkHt5GD3JbrV7wcqPhSm04agaWKYr+rkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMGRm/lIRcy/+ytunLDm+e8jOW7xfcSayxDmzpAAAAABqfVFxh70WY12tQEVf3CwMEkxo8hVnWl27rLXwgAAAAG3fbh12Whk9nL4UbO63msHLSF7V9bN5E6jPWFfv8AqRvM4EfEMw4XDmTDRxgZeNc8UHkPCaOeTmZRzTIAXDRIKmVUZPKDbvscc0CTgb3sMpynb7py3vUSWHmlgqpYYR5O0y9jvzXw7u/LJfKKLh+9yHOuKDVnGwyUYPXxLkVWqFYVi53U6xzvY/QBhCoZQnWCbu/YpiWUAtS3g9DMr2CtQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkIDCQAFAmDqAAAJAAkD6AMAAAAAAAAMDgABDQ8HBgMEAgUOCwgKLOTmuZtMmHZWcHBwcHBwcHBwcHBwcHBwcJDQAwAAAAAAm+SzagAAAAAAAAAA",
+      "spec": {
+        "node_signing": "oapfTk8FG2np1vSoGANkbijWiQApHZMFAytSdCoass9",
+        "operator_id": "1",
+        "node_id": "1",
+        "payer": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT",
+        "grant": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+        "payer_usdc": "GCZnWmuxYus57F7iFHSBbGXcEFmvTfWJimEbwCVmaA2P",
+        "decimals": 6,
+        "ticket_id": "70707070707070707070707070707070",
+        "max_price": "250000",
+        "expires_at": "1790174363"
+      },
+      "wire_base64": "Arq4tX5iYv/pHdF9YsjcgEFlRGDacuqZ9iLiZf3mxvz0Qp1nPn24N+so/o8dAk5wka51j+4P9napCE2AV1X/FArZUEVl2j7NZKyrb+muz2uRBsuICH/MN03othq2T35Up2Mhvzm5B+163tw3ZBY9wmHi3LH9n6fcAY/6XTyVI+kGAgEIEAvu9anmeeaj4TT+J4N7/zLHy19dROoJvLDlQrrWpMDMMd6+VdN8cidosTcTHKpghwgLLgtguUvXhdFFdc+kmLwPCX4TG3lPwtQCmCsEKSuz+8L3hgNlgD0q/eubFjrulh/RcEdCuXiZ6z9azFScK3rwNRobebYW98PJOq32MoSHX4Ob8je8aokmxH0soCLXDjd3fcHiwDg07QwBZ7tYMpOi/g/s26UkQ6WJAvzup/PRWth8E7MttPDTdam8AGX4zsYZ06hbFyJqSVAQ3D512sREOSPpi4VLE4yCqxMG4+Yd/yUCws3QCYKQkHt5GD3JbrV7wcqPhSm04agaWKYr+rkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMGRm/lIRcy/+ytunLDm+e8jOW7xfcSayxDmzpAAAAABqfVFxh70WY12tQEVf3CwMEkxo8hVnWl27rLXwgAAAAG3fbh12Whk9nL4UbO63msHLSF7V9bN5E6jPWFfv8AqRvM4EfEMw4XDmTDRxgZeNc8UHkPCaOeTmZRzTIAXDRIKmVUZPKDbvscc0CTgb3sMpynb7py3vUSWHmlgqpYYR5O0y9jvzXw7u/LJfKKLh+9yHOuKDVnGwyUYPXxLkVWqFYVi53U6xzvY/QBhCoZQnWCbu/YpiWUAtS3g9DMr2CtQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkIDCQAFAmDqAAAJAAkD6AMAAAAAAAAMDgABDQ8HBgMEAgUOCwgKLOTmuZtMmHZWcHBwcHBwcHBwcHBwcHBwcJDQAwAAAAAAm+SzagAAAAAAAAAA"
+    },
+    {
       "name": "client_vector_open",
       "about": "an open offer to the chat app's exported phrase's Solana account, which node1 signed",
       "source": "built",
@@ -271,6 +294,41 @@
         "treasury": "GgBaCs3NCBuZN12kCJgAW63ydqohFkHEdfdEXBPzLHq"
       },
       "wire_base64": "AjW3VRQi9LgPzW9kTziiQZKBZ6DpTgsBuP0kvYYnfu5UTrRD45MjlpQkjKDzpAzqXm2nA/72Yr2W5Mhj8W+mfAFb/4GcCaOM2wPGXlJiqJfpsUEc8X7PgDidkydxlMdI+nleX1Kt1Mp7GL2LJPdQwwOesEO57hqwO58tmPTu88sKAgEHDgvu9anmeeaj4TT+J4N7/zLHy19dROoJvLDlQrrWpMDMZ7RRK9YUI25RXdWifuMnO53x33byn+bH/tuq5W5D5FlR8nlg5oDPUf1cJEk5H1m39z/h6C4/t6FOx+an1G9NbHjW9o94RQwJps2Z/rvKZZX+NpP63lTirWo4pwdxFevVxhnTqFsXImpJUBDcPnXaxEQ5I+mLhUsTjIKrEwbj5h3e8OKMugXTIBV0V90MEUOepEjvuxooj5oon1IVIhaPWv8lAsLN0AmCkJB7eRg9yW61e8HKj4UptOGoGlimK/q5AwZGb+UhFzL/7K26csOb57yM5bvF9xJrLEObOkAAAAAGp9UXGHvRZjXa1ARV/cLAwSTGjyFWdaXbustfCAAAAAbd9uHXZaGT2cvhRs7reawctIXtX1s3kTqM9YV+/wCpG8zgR8QzDhcOZMNHGBl41zxQeQ8Jo55OZlHNMgBcNEgqZVRk8oNu+xxzQJOBvewynKdvunLe9RJYeaWCqlhhHk7TL2O/NfDu78sl8oouH73Ic64oNWcbDJRg9fEuRVao63pOlPTwhsaT8KrxFUOIBYhIbG1BjszbH1DT3qiPX6BCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQgMHAAUCQJwAAAcACQPoAwAAAAAAAAoNAQsGBAIDBQwICQoNClvjiBd3rk/JEXARAQAAAAAAAL48iiqq4F3opsUXWz8rm0dOlP/2A12VCcCzeuikOpykAQAAAAAAALgLAAAAAAAAsAQAAAAAAABYAgAAAAAAAAEAAAAAAAAAAAD6"
+    },
+    {
+      "name": "grant_relayed_ack",
+      "about": "a relayed ack by an agent of a ticket its grant paid for, which node1 signed and pays for",
+      "source": "built",
+      "signer": {
+        "fixture": "grant_agent",
+        "address": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT"
+      },
+      "ack_base64": "Aqthkiq3AYIxc2eHlMuN5KKWY7UFtNWTGxtRB1Fyn0VotwDSThXrhsWxuUUzkKRsWWc2Id1Bawz95CqUIkDOjgIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgEGDgvu9anmeeaj4TT+J4N7/zLHy19dROoJvLDlQrrWpMDMMd6+VdN8cidosTcTHKpghwgLLgtguUvXhdFFdc+kmLwPCX4TG3lPwtQCmCsEKSuz+8L3hgNlgD0q/eubFjrullHyeWDmgM9R/VwkSTkfWbf3P+HoLj+3oU7H5qfUb01sX4Ob8je8aokmxH0soCLXDjd3fcHiwDg07QwBZ7tYMpOi/g/s26UkQ6WJAvzup/PRWth8E7MttPDTdam8AGX4zsYZ06hbFyJqSVAQ3D512sREOSPpi4VLE4yCqxMG4+Yd/yUCws3QCYKQkHt5GD3JbrV7wcqPhSm04agaWKYr+rkGp9UXGHvRZjXa1ARV/cLAwSTGjyFWdaXbustfCAAAAAbd9uHXZaGT2cvhRs7reawctIXtX1s3kTqM9YV+/wCpG8zgR8QzDhcOZMNHGBl41zxQeQ8Jo55OZlHNMgBcNEgqZVRk8oNu+xxzQJOBvewynKdvunLe9RJYeaWCqlhhHk7TL2O/NfDu78sl8oouH73Ic64oNWcbDJRg9fEuRVao63pOlPTwhsaT8KrxFUOIBYhIbG1BjszbH1DT3qiPX6BCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQgEKDgELBwYDBAUMCAkKDQoCW+OIF3euT8kRcBEBAAAAAAAAvjyKKqrgXeimxRdbPyubR06U//YDXZUJwLN66KQ6nKQBAAAAAAAAuAsAAAAAAACwBAAAAAAAAFgCAAAAAAAAAQAAAAAAAAAAAP8=",
+      "spec": {
+        "payer": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT",
+        "grant": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+        "operator_id": "1",
+        "node_id": "1",
+        "ticket_id": "80808080808080808080808080808080",
+        "receipt": {
+          "ticket_id": "gICAgICAgICAgICAgICAgA==",
+          "actual_input_count": 1200,
+          "actual_output_count": 600,
+          "amount_charged": 70000,
+          "ttft_ms": 420,
+          "decode_ms": 3000,
+          "body_hash": "abababababababababababababababababababababababababababababababab",
+          "input_usage_type": 1,
+          "output_usage_type": 1,
+          "aux_output_usage_type": 0,
+          "aux_output_count": 0,
+          "cached_input_count": 0,
+          "deployment": "KVh7SqZ+gp8LuPu6dU9vaqHXeRrazCWO6XzNmHJQ0Xk=",
+          "sig": ""
+        },
+        "treasury": "GgBaCs3NCBuZN12kCJgAW63ydqohFkHEdfdEXBPzLHq"
+      },
+      "wire_base64": "Aqthkiq3AYIxc2eHlMuN5KKWY7UFtNWTGxtRB1Fyn0VotwDSThXrhsWxuUUzkKRsWWc2Id1Bawz95CqUIkDOjgJmRqHCeqcZlt/6GoYiN06AFE6knot+ZQpl7ICY3BsCLn3TsB26D+9j2JtckHYyML8tkVcD68g2uHSUaNffOdsDAgEGDgvu9anmeeaj4TT+J4N7/zLHy19dROoJvLDlQrrWpMDMMd6+VdN8cidosTcTHKpghwgLLgtguUvXhdFFdc+kmLwPCX4TG3lPwtQCmCsEKSuz+8L3hgNlgD0q/eubFjrullHyeWDmgM9R/VwkSTkfWbf3P+HoLj+3oU7H5qfUb01sX4Ob8je8aokmxH0soCLXDjd3fcHiwDg07QwBZ7tYMpOi/g/s26UkQ6WJAvzup/PRWth8E7MttPDTdam8AGX4zsYZ06hbFyJqSVAQ3D512sREOSPpi4VLE4yCqxMG4+Yd/yUCws3QCYKQkHt5GD3JbrV7wcqPhSm04agaWKYr+rkGp9UXGHvRZjXa1ARV/cLAwSTGjyFWdaXbustfCAAAAAbd9uHXZaGT2cvhRs7reawctIXtX1s3kTqM9YV+/wCpG8zgR8QzDhcOZMNHGBl41zxQeQ8Jo55OZlHNMgBcNEgqZVRk8oNu+xxzQJOBvewynKdvunLe9RJYeaWCqlhhHk7TL2O/NfDu78sl8oouH73Ic64oNWcbDJRg9fEuRVao63pOlPTwhsaT8KrxFUOIBYhIbG1BjszbH1DT3qiPX6BCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQgEKDgELBwYDBAUMCAkKDQoCW+OIF3euT8kRcBEBAAAAAAAAvjyKKqrgXeimxRdbPyubR06U//YDXZUJwLN66KQ6nKQBAAAAAAAAuAsAAAAAAACwBAAAAAAAAFgCAAAAAAAAAQAAAAAAAAAAAP8="
     }
   ],
   "own": [

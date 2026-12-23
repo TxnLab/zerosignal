@@ -125,7 +125,9 @@ func TestAccountFixtures(t *testing.T) {
 	sizes := map[string]int{
 		"Config": zsescrow.ConfigSize, "Operator": zsescrow.OperatorSize, "Node": zsescrow.NodeSize,
 		"Ticket": zsescrow.TicketSize, "RentPool": zsescrow.RentPoolSize, "TokenAccount": zsescrow.TokenAccountSize,
+		"Grant": zsescrow.GrantSize, "GrantKey": zsescrow.GrantKeySize,
 	}
+	grantTickets := 0
 	seen := map[string]bool{}
 	for _, a := range f.Accounts {
 		t.Run(a.Name, func(t *testing.T) {
@@ -148,6 +150,10 @@ func TestAccountFixtures(t *testing.T) {
 				got, err = zsescrow.DecodeRentPool(data)
 			case "TokenAccount":
 				got, err = zsescrow.DecodeTokenAccount(data)
+			case "Grant":
+				got, err = zsescrow.DecodeGrant(data)
+			case "GrantKey":
+				got, err = zsescrow.DecodeGrantKey(data)
 			default:
 				t.Fatalf("no decoder for %s", a.Type)
 			}
@@ -183,6 +189,19 @@ func TestAccountFixtures(t *testing.T) {
 				if got := solana.PublicKey(data[zsescrow.TicketPayerOffset : zsescrow.TicketPayerOffset+32]); got != v.Payer {
 					t.Errorf("TicketPayerOffset reads %s, the ticket's payer is %s", got, v.Payer)
 				}
+				// Only the ticket opened from the fixtures' grant names one.
+				var grant solana.PublicKey
+				if a.Name == "ticket_from_grant" {
+					grant = d.Grant(f.Context.Keys["owner2"].Pubkey, 7)
+					grantTickets++
+				}
+				if got := v.Grant(d); got != grant {
+					t.Errorf("the ticket's grant is %s, want %s", got, grant)
+				}
+			case *zsescrow.Grant:
+				want = d.Grant(v.Owner, v.ID)
+			case *zsescrow.GrantKey:
+				want = d.GrantKey(v.Grant, v.Agent)
 			case *zsescrow.RentPool:
 				want = d.RentPool(v.Payer)
 				if _, bump, _ := solana.FindProgramAddress([][]byte{[]byte(zsescrow.RentPoolSeed), v.Payer[:]}, d.Program); v.Bump != bump {
@@ -224,6 +243,9 @@ func TestAccountFixtures(t *testing.T) {
 	}
 	if len(seen) != len(sizes) {
 		t.Errorf("decoded %d types of %d", len(seen), len(sizes))
+	}
+	if grantTickets != 1 {
+		t.Errorf("%d tickets opened from a grant, want 1", grantTickets)
 	}
 }
 
@@ -301,6 +323,23 @@ func (a argReader) claim(k string) zsescrow.ClaimFields {
 	}
 }
 
+func (a argReader) grantTerms() zsescrow.GrantTerms {
+	terms := zsescrow.GrantTerms{ExpiresAt: a.i64("expires_at"), DailyLimit: a.u64("daily_limit")}
+	ids := a.m["operators"].([]any)
+	if len(ids) != len(terms.Operators) {
+		a.t.Fatalf("%d operator slots, want %d", len(ids), len(terms.Operators))
+	}
+	for i, id := range ids {
+		terms.Operators[i] = argReader{a.t, map[string]any{"id": id}}.u64("id")
+	}
+	return terms
+}
+func (a argReader) keyLimits() zsescrow.GrantKeyLimits {
+	l := a.sub("limits")
+	return zsescrow.GrantKeyLimits{ExpiresAt: l.i64("expires_at"), MaxPerTicket: l.u64("max_per_ticket"),
+		DailyLimit: l.u64("daily_limit"), TotalLimit: l.u64("total_limit"), MaxOpenTickets: l.u64("max_open_tickets")}
+}
+
 func optional[T any](a argReader, k string, get func(string) T) *T {
 	if a.null(k) {
 		return nil
@@ -342,6 +381,9 @@ func TestInstructionFixtures(t *testing.T) {
 			}
 			ownerOf := func(account string) solana.PublicKey {
 				return find(account, func(k solana.PublicKey) bool { return d.TokenAccount(k) == acct[account] })
+			}
+			agentOf := func() solana.PublicKey {
+				return find("grant_key", func(k solana.PublicKey) bool { return d.GrantKey(acct["grant"], k) == acct["grant_key"] })
 			}
 			operatorID := func() uint64 {
 				for id := uint64(1); id < 16; id++ {
@@ -488,6 +530,30 @@ func TestInstructionFixtures(t *testing.T) {
 				ix = d.WithdrawRent(acct["payer"], args.u64("amount"))
 			case "close_rent_pool":
 				ix = d.CloseRentPool(acct["payer"])
+			case "create_grant":
+				ix = d.CreateGrant(acct["owner"], args.u64("id"), args.grantTerms())
+			case "update_grant":
+				ix = d.UpdateGrant(acct["owner"], acct["grant"], args.grantTerms())
+			case "revoke_grant":
+				ix = d.RevokeGrant(acct["owner"], acct["grant"])
+			case "withdraw_grant":
+				ix = d.WithdrawGrant(acct["owner"], acct["grant"], args.u64("usdc_amount"), args.u64("lamports"))
+			case "close_grant":
+				ix = d.CloseGrant(acct["owner"], acct["grant"])
+			case "add_grant_key":
+				ix = d.AddGrantKey(acct["owner"], acct["grant"], args.key("agent"), args.keyLimits())
+			case "update_grant_key":
+				ix = d.UpdateGrantKey(acct["owner"], acct["grant"], agentOf(), args.keyLimits())
+			case "delete_grant_key":
+				ix = d.DeleteGrantKey(acct["owner"], acct["grant"], agentOf())
+			case "revoke_grant_key":
+				ix = d.RevokeGrantKey(acct["signer"], acct["grant"], agentOf())
+			case "open_from_grant":
+				op, n := nodeIDs()
+				ix = d.OpenFromGrant(acct["node_signer"], op, n, acct["grant"], zsescrow.OpenArgs{
+					TicketID: [16]byte(args.bytes("ticket_id")), Payer: acct["agent"],
+					MaxPrice: args.u64("max_price"), ExpiresAt: args.i64("expires_at"), Grace: uint32(args.num("grace")),
+				})
 			default:
 				t.Fatalf("no builder for %s", c.Instruction)
 			}
@@ -571,13 +637,83 @@ func TestAckDigestFixture(t *testing.T) {
 				t.Errorf("ack digest %x, fixture %s", digest, tx.AckDigest)
 			}
 			signed, by := ed25519Message(t, precompile.Data)
-			if !bytes.Equal(signed, digest[:]) || by != solana.MustPublicKey(tx.Payer) {
-				t.Errorf("the precompile signs %x by %s, want the digest by the payer %s", signed, by, tx.Payer)
+			if !bytes.Equal(signed, digest[:]) || by != tx.payerOf(t) {
+				t.Errorf("the precompile signs %x by %s, want the digest by the payer %s", signed, by, tx.payerOf(t))
 			}
 		})
 	}
-	if seen == 0 {
-		t.Fatal("no transaction carries an ack digest")
+	if seen < 2 {
+		t.Fatalf("%d transactions carry an ack digest, want a wallet ticket's and a grant's", seen)
+	}
+}
+
+// The endings of a grant ticket the program accepted, against the builders.
+// They are transactions rather than instruction fixtures because each names
+// the agent's key after the accounts the IDL lists.
+func TestGrantEndingFixtures(t *testing.T) {
+	var f struct {
+		ProgramID solana.PublicKey `json:"program_id"`
+		Context   fixtureContext   `json:"context"`
+		Txs       []struct {
+			txFixture
+			Program string `json:"program"`
+		} `json:"transactions"`
+	}
+	readFixture(t, "solana_tx_vectors.json", &f)
+	d := zsescrow.Deployment{Program: f.ProgramID, Mint: f.Context.USDCMint}
+	seen := 0
+	for _, tx := range f.Txs {
+		if tx.Name != "settle_cooperative_grant" && tx.Name != "refund_inactive_grant" {
+			continue
+		}
+		seen++
+		t.Run(tx.Name, func(t *testing.T) {
+			if tx.Program != "ok" {
+				t.Fatalf("the program refused it: %s", tx.Program)
+			}
+			var got solana.Instruction
+			for _, ix := range tx.instructions(t) {
+				if ix.ProgramID == d.Program {
+					got = ix
+				}
+			}
+			if len(got.Accounts) == 0 {
+				t.Fatal("no escrow instruction")
+			}
+			// A rent payer the builder must not read: the grant takes the rent.
+			e := zsescrow.Ending{Submitter: got.Accounts[0].PublicKey, RentPayer: f.Context.Keys["attacker"].Pubkey,
+				Payer: tx.payerOf(t), Grant: tx.Grant}
+			for op := uint64(1); op < 8; op++ {
+				for n := uint64(1); n < 8; n++ {
+					if d.Node(op, n) == got.Accounts[2].PublicKey {
+						e.OperatorID, e.NodeID = op, n
+					}
+				}
+			}
+			for b := range 256 {
+				if id := [16]byte(bytes.Repeat([]byte{byte(b)}, 16)); d.Ticket(got.Accounts[2].PublicKey, id) == got.Accounts[4].PublicKey {
+					e.TicketID = id
+				}
+			}
+			if at := got.Accounts[10]; at.PublicKey != d.Program {
+				e.Treasury, e.Fallback = f.Context.Treasury, zsescrow.FallbackReadonly
+				if at.IsWritable {
+					e.Fallback = zsescrow.FallbackWritable
+				}
+			}
+			var want solana.Instruction
+			if tx.Name == "refund_inactive_grant" {
+				want = d.RefundInactive(e)
+			} else {
+				want = d.SettleCooperative(e, claimFieldsOf(t, got.Data[8:]))
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("the builders give\n%+v\nthe program took\n%+v", want, got)
+			}
+		})
+	}
+	if seen != 2 {
+		t.Fatalf("%d endings of a grant ticket, want 2", seen)
 	}
 }
 

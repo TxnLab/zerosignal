@@ -136,13 +136,13 @@ func ClaimFromReceipt(r *ticket.UsageReceipt) ClaimFields {
 
 // matchEnding checks that ix is build's ending of e's ticket at claim. The
 // rent payer is whoever funded the ticket, which the program checks against
-// the ticket itself, so ix's own is taken. Each fallback shape is one the
-// program may be handed for the same settle; a zero e.Treasury accepts only
-// the one that passes none. The treasury's USDC account passes writable as
-// well as read-only, because sameInstruction compares keys and not
-// privileges, and that must stay so: the program forfeits a refund the
-// payer's account can't take on every ending, so refusing the transaction
-// would change only which ending does it.
+// the ticket itself, so ix's own is taken, unless e names the grant that did.
+// Each fallback shape is one the program may be handed for the same settle; a
+// zero e.Treasury accepts only the one that passes none. The treasury's USDC
+// account passes writable as well as read-only, because sameInstruction
+// compares keys and not privileges, and that must stay so: the program
+// forfeits a refund the payer's account can't take on every ending, so
+// refusing the transaction would change only which ending does it.
 func matchEnding(field string, ix solana.Instruction, build func(Ending, ClaimFields) solana.Instruction, e Ending, claim ClaimFields) *refusal {
 	const rentPayerAt = 5
 	if len(ix.Accounts) <= rentPayerAt {

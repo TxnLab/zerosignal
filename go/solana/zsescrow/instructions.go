@@ -8,6 +8,7 @@ package zsescrow
 import (
 	"crypto/sha256"
 	"errors"
+	"slices"
 
 	"github.com/TxnLab/zerosignal/go/solana"
 )
@@ -448,6 +449,11 @@ type Ending struct {
 	RentPayer solana.PublicKey
 	// Payer is the ticket's payer, whose token account takes the refund.
 	Payer solana.PublicKey
+	// Grant is the grant that paid for the ticket (Ticket.Grant), zero for a
+	// wallet's. Set, it takes the refund and the rent in place of Payer and
+	// RentPayer, and the ending also names the agent's key on it: Payer, which
+	// is the agent.
+	Grant solana.PublicKey
 	// Treasury is the Config's treasury, read only when Fallback passes its
 	// USDC account; set_config can move it, so it comes from the Config, not
 	// a constant. Left zero there, it names the default key's account, which
@@ -457,27 +463,35 @@ type Ending struct {
 }
 
 func (d Deployment) ending(name string, e Ending, args func(w *writer)) solana.Instruction {
+	refundTo, rentTo := e.Payer, e.RentPayer
+	var grantKey []solana.AccountMeta
+	if !e.Grant.IsZero() {
+		refundTo, rentTo = e.Grant, e.Grant
+		grantKey = append(grantKey, writable(d.GrantKey(e.Grant, e.Payer)))
+	}
 	w := writer{}
 	args(&w)
-	w.u8(d.RefundBumps(e.Payer).PayerATA)
+	w.u8(d.RefundBumps(refundTo).PayerATA)
 	node := d.Node(e.OperatorID, e.NodeID)
 	treasuryUSDC := readonly(d.Program)
 	if e.Fallback != NoFallback {
 		treasuryUSDC = solana.AccountMeta{PublicKey: d.TokenAccount(e.Treasury), IsWritable: e.Fallback == FallbackWritable}
 	}
-	return d.ix(name, w.b, append([]solana.AccountMeta{
+	// The key goes after the accounts the IDL names, where the program reads
+	// it, so a wallet ticket's ending is unchanged.
+	return d.ix(name, w.b, slices.Concat([]solana.AccountMeta{
 		signer(e.Submitter),
 		readonly(d.Config()),
 		writable(node),
 		writable(d.Vault(node)),
 		writable(d.Ticket(node, e.TicketID)),
-		writable(e.RentPayer),
-		writable(d.TokenAccount(e.Payer)),
+		writable(rentTo),
+		writable(d.TokenAccount(refundTo)),
 		readonly(d.Mint),
 		readonly(solana.SysvarInstructionsID),
 		readonly(solana.TokenProgramID),
 		treasuryUSDC,
-	}, d.eventCPI()...)...)
+	}, d.eventCPI(), grantKey)...)
 }
 
 // Claim is the node's half of a settle, signed by its current signing key.

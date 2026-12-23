@@ -29,6 +29,8 @@ export const VAULT_SEED = 'vault'
 export const STAKE_VAULT_SEED = 'stake'
 export const TICKET_SEED = 't'
 export const RENT_POOL_SEED = 'rent'
+export const GRANT_SEED = 'grant'
+export const GRANT_KEY_SEED = 'gkey'
 export const EVENT_AUTHORITY_SEED = '__event_authority'
 
 /** The version every account this program creates carries. */
@@ -112,6 +114,14 @@ export class Addresses {
     /** The payer's rent pool, which funds its tickets' rent as Algorand's prepaid MBR pool funds their boxes. */
     rentPool(payer: PublicKey): PublicKey {
         return this.pda(utf8(RENT_POOL_SEED), publicKeyBytes(payer))[0]
+    }
+    /** The owner's spending grant with the id the owner chose for it. */
+    grant(owner: PublicKey, id: bigint): PublicKey {
+        return this.pda(utf8(GRANT_SEED), publicKeyBytes(owner), u64le(id))[0]
+    }
+    /** The agent's key on a grant, where its limits are kept. */
+    grantKey(grant: PublicKey, agent: PublicKey): PublicKey {
+        return this.pda(utf8(GRANT_KEY_SEED), publicKeyBytes(grant), publicKeyBytes(agent))[0]
     }
     /** owner's associated USDC account. */
     tokenAccount(owner: PublicKey): PublicKey {
