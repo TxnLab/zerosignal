@@ -8,11 +8,14 @@ package zs
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	"filippo.io/age"
 
@@ -181,6 +184,7 @@ func (w *recheckWallet) RecheckDeposit() { w.rechecks++ }
 // Only the node's own plaintext payment refusal means a handed-off open may
 // have hit the prepaid pool. The same code at another status, or on a sealed
 // reply, is not that refusal, and the pass-through must not wait on a recheck.
+// A payer on a spending grant drops its read of the grant on the same refusal.
 func TestRecheckDepositOnRefusedOpen(t *testing.T) {
 	refusal := []byte(`{"error":{"code":"payment_verification_failed","message":"payment verification failed"}}`)
 	for _, tc := range []struct {
@@ -197,14 +201,14 @@ func TestRecheckDepositOnRefusedOpen(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := &recheckWallet{}
-			c := &Client{wallet: w}
+			c := &Client{wallet: w, grant: &grantPayer{at: time.Now()}, log: discardLogger()}
 			resp := &http.Response{StatusCode: tc.status, Header: http.Header{}}
 			if tc.sealed {
 				resp.Header.Set(wire.ResponseKeyHeader, "KEY")
 			}
 			passed := false
 			next := func(emitter, *http.Response, []byte) error { passed = true; return nil }
-			if err := c.recheckDepositOnRefusedOpen("T", next)(&recEmitter{}, resp, tc.body); err != nil {
+			if err := c.recheckDepositOnRefusedOpen("T", "m", next)(&recEmitter{}, resp, tc.body); err != nil {
 				t.Fatal(err)
 			}
 			if !passed {
@@ -213,7 +217,54 @@ func TestRecheckDepositOnRefusedOpen(t *testing.T) {
 			if w.rechecks != tc.want {
 				t.Errorf("rechecks = %d, want %d", w.rechecks, tc.want)
 			}
+			if forgot := c.grant.at.IsZero(); forgot != (tc.want == 1) {
+				t.Errorf("grant read dropped: %v, want %v", forgot, tc.want == 1)
+			}
 		})
+	}
+}
+
+// A payer on a grant has no pool to raise, so a node's refusal of its open ends
+// the turn only by the grant's own reasons, and those mean nothing to a payer
+// with its own funds.
+func TestRecheckDepositOnRefusedOpen_GrantRefusal(t *testing.T) {
+	for _, tc := range []struct {
+		reason  string
+		granted bool
+		want    string // the code the turn ends with, "" when the refusal is passed on
+	}{
+		{"grant_key_daily_limit", true, "grant_key_daily_limit"},
+		{"grant_deposit_too_low", true, "grant_deposit_too_low"},
+		{"mbr_pool", true, ""},
+		{"rent_pool", true, ""},
+		{"contract", true, ""},
+		{"grant_key_daily_limit", false, ""},
+	} {
+		c := &Client{wallet: &recheckWallet{}, log: discardLogger()}
+		if tc.granted {
+			c.grant = &grantPayer{wallet: newGrantWallet(), at: time.Now()}
+		}
+		resp := &http.Response{StatusCode: http.StatusPaymentRequired, Header: http.Header{}}
+		passed := false
+		next := func(emitter, *http.Response, []byte) error { passed = true; return nil }
+		em := &recEmitter{}
+		body := fmt.Appendf(nil, `{"error":{"code":"payment_verification_failed","message":"x","reason":%q}}`, tc.reason)
+		if err := c.recheckDepositOnRefusedOpen("T", "gpt-test", next)(em, resp, body); err != nil {
+			t.Fatal(err)
+		}
+		var got string
+		if em.failed != nil {
+			got = em.failed.Code
+		}
+		if got != tc.want || passed != (tc.want == "") {
+			t.Errorf("%s, granted %v: failed %q, passed on %v; want %q", tc.reason, tc.granted, got, passed, tc.want)
+		}
+		if tc.want != "" && !strings.Contains(em.failed.Message, "grant 7 won't pay for gpt-test") {
+			t.Errorf("message %q names no grant and model", em.failed.Message)
+		}
+		if tc.granted && !c.grant.at.IsZero() {
+			t.Errorf("%s: the grant's last read was kept", tc.reason)
+		}
 	}
 }
 
@@ -244,7 +295,7 @@ func TestRecheckDepositOnRefusedOpen_PoolRefusal(t *testing.T) {
 			passed := false
 			next := func(emitter, *http.Response, []byte) error { passed = true; return nil }
 			em := &recEmitter{}
-			if err := c.recheckDepositOnRefusedOpen("T", next)(em, resp, []byte(tc.body)); err != nil {
+			if err := c.recheckDepositOnRefusedOpen("T", "m", next)(em, resp, []byte(tc.body)); err != nil {
 				t.Fatal(err)
 			}
 			if w.rechecks != 1 {

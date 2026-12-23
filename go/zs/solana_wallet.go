@@ -33,7 +33,9 @@ type SolanaWallet struct {
 	signer     SolanaSigner
 	payer      solana.PublicKey
 	payerUSDC  solana.PublicKey
-	decimals   uint8
+	// grant is SolanaWalletConfig.Grant.
+	grant    solana.PublicKey
+	decimals uint8
 	// genesis is the Config's genesis hash, which the ack digest binds. The
 	// program fixes it at initialize.
 	genesis solana.Hash
@@ -70,6 +72,10 @@ type SolanaWalletConfig struct {
 	RPC        rpc.Client
 	Deployment zsescrow.Deployment
 	Signer     SolanaSigner
+	// Grant is the account of the spending grant every ticket is opened from,
+	// zero for the payer's own funds. Signer is then an agent key on it, and
+	// the wallet keeps no rent pool: the grant pays its tickets' rent.
+	Grant solana.PublicKey
 	// DepositSlots is the rent pool's working set; 0 is DefaultDepositSlots.
 	DepositSlots uint64
 	// Confirm tunes the wait for a rent deposit or an ack to land; the zero
@@ -105,6 +111,7 @@ func NewSolanaWallet(ctx context.Context, cfg SolanaWalletConfig) (*SolanaWallet
 		signer:       cfg.Signer,
 		payer:        payer,
 		payerUSDC:    cfg.Deployment.TokenAccount(payer),
+		grant:        cfg.Grant,
 		decimals:     c.USDCDecimals,
 		genesis:      c.GenesisHash,
 		defaultGrace: c.DefaultGrace,
@@ -194,6 +201,7 @@ func (w *SolanaWallet) OpenForNode(ctx context.Context, tk *ticket.Ticket, op Op
 		OperatorID:  tk.OperatorID,
 		NodeID:      tk.NodeID,
 		Payer:       w.payer,
+		Grant:       w.grant,
 		PayerUSDC:   w.payerUSDC,
 		Decimals:    w.decimals,
 		TicketID:    ticketID,
@@ -267,6 +275,9 @@ func (w *SolanaWallet) releaseOpen(id [16]byte) {
 // top-up the payer can't afford, or one that fell short, still serves while
 // the pool can fund this one ticket.
 func (w *SolanaWallet) ensureDepositForServe(ctx context.Context) error {
+	if !w.grant.IsZero() {
+		return nil // the grant pays the ticket's rent
+	}
 	w.depositMu.Lock()
 	defer w.depositMu.Unlock()
 	if w.depositReady {

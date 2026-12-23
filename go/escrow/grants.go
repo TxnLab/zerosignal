@@ -215,17 +215,28 @@ func ReadGrantKeyBox(ctx context.Context, appID, grantID uint64, agentAddr strin
 	return parseGrantKeyRecord(grantID, agent, box.Value)
 }
 
-// CheckGrant reads a grant and an agent's key on it and says whether they would
-// pay for t now. The two boxes are read one after the other, so a ticket opened
-// between the reads can still make the open revert.
-func (c *Client) CheckGrant(ctx context.Context, grantID uint64, agentAddr string, t grant.Ticket, now uint64) (grant.Reason, error) {
+// ReadGrant reads a grant and an agent's key on it as grant.Check takes them; a
+// nil one isn't on chain. The two boxes are read one after the other, so a
+// ticket opened between the reads can still make an open revert that they say is
+// allowed.
+func (c *Client) ReadGrant(ctx context.Context, grantID uint64, agentAddr string) (*grant.Grant, *grant.Key, error) {
 	g, err := ReadGrantBox(ctx, c.AppID, grantID, c.Algod)
 	if err != nil {
-		return "", err
+		return nil, nil, err
 	}
 	k, err := ReadGrantKeyBox(ctx, c.AppID, grantID, agentAddr, c.Algod)
 	if err != nil {
+		return nil, nil, err
+	}
+	return g.View(c.TicketMbr), k.View(), nil
+}
+
+// CheckGrant says whether a grant and an agent's key on it, read now, would pay
+// for t.
+func (c *Client) CheckGrant(ctx context.Context, grantID uint64, agentAddr string, t grant.Ticket, now uint64) (grant.Reason, error) {
+	g, k, err := c.ReadGrant(ctx, grantID, agentAddr)
+	if err != nil {
 		return "", err
 	}
-	return grant.Check(g.View(c.TicketMbr), k.View(), t, now), nil
+	return grant.Check(g, k, t, now), nil
 }

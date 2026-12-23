@@ -31,7 +31,7 @@ export function solanaSweep(w: SolanaWallet): SweepChain {
             const t = await w.readTicket(opId, nodeId, ticketId, signal)
             return t === null ? null : { solana: t }
         },
-        refund: (rec, signal) => {
+        refund: (rec, _t, signal) => {
             const { opId, nodeId, ticketId } = ids('refund-inactive', rec)
             return w.refundTicket(opId, nodeId, ticketId, signal)
         },

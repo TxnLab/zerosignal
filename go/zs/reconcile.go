@@ -7,6 +7,7 @@ package zs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"path/filepath"
@@ -364,7 +365,7 @@ func claimMatches(a SettleArgs, box *escrow.TicketRecord) bool {
 // provides it; tests fake it.
 type ticketChain interface {
 	readBox(ctx context.Context, ticketID string) (*escrow.TicketRecord, error)
-	refund(ctx context.Context, rec TicketRecord) (string, error)
+	refund(ctx context.Context, rec TicketRecord, box *escrow.TicketRecord) (string, error)
 	lapse(ctx context.Context, rec TicketRecord, box *escrow.TicketRecord) (string, error)
 	resettle(ctx context.Context, rec TicketRecord, box *escrow.TicketRecord) (string, error)
 	// freeze sends the payer's settle at a, against an operator claim on box
@@ -383,7 +384,7 @@ type ticketChain interface {
 // Algorand ticketChain; solanaChain is the Solana wallet's.
 type sweepChain interface {
 	read(ctx context.Context, rec TicketRecord) (sweptTicket, error)
-	refund(ctx context.Context, rec TicketRecord) (string, error)
+	refund(ctx context.Context, rec TicketRecord, t sweptTicket) (string, error)
 	lapse(ctx context.Context, rec TicketRecord, t sweptTicket) (string, error)
 	resettle(ctx context.Context, rec TicketRecord, t sweptTicket) (string, error)
 	freeze(ctx context.Context, rec TicketRecord, t sweptTicket, a SettleArgs) (string, error)
@@ -404,6 +405,10 @@ func (c boxChain) read(ctx context.Context, rec TicketRecord) (sweptTicket, erro
 		return nil, err
 	}
 	return sweptBox(box), nil
+}
+
+func (c boxChain) refund(ctx context.Context, rec TicketRecord, t sweptTicket) (string, error) {
+	return c.ticketChain.refund(ctx, rec, boxOf(t))
 }
 
 func (c boxChain) lapse(ctx context.Context, rec TicketRecord, t sweptTicket) (string, error) {
@@ -674,7 +679,7 @@ func (r *reconciler) reconcile(rec TicketRecord, watched bool) {
 		r.forget(rec, t)
 		return
 	case reconcileRefund:
-		submit = func(ctx context.Context) (string, error) { return r.chain.refund(ctx, rec) }
+		submit = func(ctx context.Context) (string, error) { return r.chain.refund(ctx, rec, t) }
 	case reconcileLapse:
 		submit = func(ctx context.Context) (string, error) { return r.chain.lapse(ctx, rec, t) }
 	case reconcileResettle:
@@ -695,6 +700,13 @@ func (r *reconciler) reconcile(rec TicketRecord, watched bool) {
 	cancel()
 	if err != nil && r.stopped() {
 		return // cut off by close, not refused
+	}
+	if errors.Is(err, ErrAgentUnfunded) {
+		// Not counted as a failure: the node or the grant's owner ends the
+		// ticket, and the row is finished on the sweep that finds it gone.
+		r.log.Debug("ticket reconciler: the agent key can't pay for "+action.String(),
+			slog.String("ticket_id", rec.TicketID))
+		return
 	}
 	if err == nil {
 		// Kept until a later sweep finds the box gone: a submitted call is not

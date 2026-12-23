@@ -234,6 +234,13 @@ type Config struct {
 	SolanaSigner SolanaSigner
 	Network      Network
 
+	// GrantID, when set, is the spending grant that pays for every ticket and
+	// takes every refund (SPEC.md § 3a "Spending grants"): its number on
+	// Algorand, its account's address on Solana. The payer's key is then an
+	// agent key the grant's owner listed on it. It needs no funds, no USDC
+	// account and no prepaid pool, and ConcurrentSlots is not used.
+	GrantID string
+
 	// Privacy is PrivacyRelayRequired, or PrivacyDirect on a Local
 	// deployment, whose one node has no relay owned by someone else.
 	Privacy Privacy
@@ -554,6 +561,17 @@ func (c Config) validate() (d Deployment, warnings []string, err error) {
 	}
 	if d, warnings, err = ResolveNetwork(c.Network); err != nil {
 		return Deployment{}, nil, err
+	}
+	if c.GrantID != "" {
+		if _, _, err := parseGrantID(d.Rail, c.GrantID); err != nil {
+			return Deployment{}, nil, configError(fmt.Sprintf("GrantID %q names no grant on this rail: %v", c.GrantID, err))
+		}
+		if c.Wallet != nil {
+			if g, ok := c.Wallet.(GrantSpender); !ok || g.GrantID() != c.GrantID {
+				return Deployment{}, nil, configError(fmt.Sprintf(
+					"Wallet does not pay from GrantID %s: set WalletConfig.GrantID or SolanaWalletConfig.Grant on the wallet you build", c.GrantID))
+			}
+		}
 	}
 	if len(c.FreeCredits.Issuers) > 0 && d.Rail != ticket.RailSolana {
 		warnings = append(warnings, "FreeCredits are used on the Solana rail only; this network's free tickets are rationed on chain")

@@ -12,6 +12,10 @@ import type { EscrowChain } from './wallet.js'
 export interface WalletParts {
     chain: EscrowChain
     payer: string
+    /** The spending grant it opens from, 0n for the payer's own funds. */
+    grantId: bigint
+    /** Rejects with AgentUnfundedError for an agent key that can't pay for a call. */
+    canPayFee(): Promise<void>
 }
 
 /** Each Wallet's parts, set by its constructor. */

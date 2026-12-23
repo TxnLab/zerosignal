@@ -145,6 +145,8 @@ type Client struct {
 	// that returns deterministic txids without needing a running
 	// algod.
 	wallet WalletOpener
+	// grant is the spending grant wallet pays from; nil for its own funds.
+	grant *grantPayer
 
 	// feeRate caches the proxy payer's live protocol-fee rate (feeBps) for the
 	// payer-facing cost breakdown. Refreshed in the background off a direct
@@ -324,6 +326,7 @@ func New(ctx context.Context, cfg Config) (*Client, error) {
 		refunds:          NewRefundWatchdog(cfg.Logger),
 		journal:          st.Journal,
 		wallet:           cfg.Wallet,
+		grant:            newGrantPayer(cfg.Wallet, cfg.Clock, cfg.Logger),
 		retryBudget:      cfg.RetryBudget,
 		sweepDelayFn:     cfg.SweepDelay,
 		debugLogBodies:   cfg.DebugLogBodies,

@@ -102,6 +102,39 @@ describe('resolveConfig', () => {
         }
     })
 
+    // Go's TestNew_RefusesAGrantItCannotPayFrom: refused here, rather than
+    // paying from the signer's own funds or failing at the first request.
+    it('refuses a grant id it cannot pay from', () => {
+        const account = '7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN'
+        const paying = (id?: string) => ({ payerAddr: () => 'PAYER', ...(id === undefined ? {} : { grantId: () => id }) }) as unknown as WalletOpener
+        const solana = {
+            solanaSigner: { address: account, signBytes: async () => new Uint8Array(), signTransactionMessage: async () => new Uint8Array() },
+            network: solanaDevnet(),
+        }
+        const refusals: [string, Config, string][] = [
+            ['not a number', { ...base, grantId: 'grant-7' }, 'names no grant'],
+            ['zero, which a ticket reads as no grant', { ...base, grantId: '0' }, 'names no grant'],
+            ['a Solana account on Algorand', { ...base, grantId: account }, 'names no grant'],
+            ['a number on Solana', { ...solana, grantId: '7' }, 'names no grant'],
+            ['the zero address', { ...solana, grantId: '1'.repeat(32) }, 'names no grant'],
+            ['a wallet that pays for itself', { ...base, grantId: '7', wallet: paying() }, 'does not pay from grantId'],
+            ['a wallet with no grant set', { ...base, grantId: '7', wallet: paying('') }, 'does not pay from grantId'],
+            ['a wallet on another grant', { ...base, grantId: '7', wallet: paying('8') }, 'does not pay from grantId'],
+        ]
+        for (const [name, cfg, want] of refusals) {
+            let err: unknown
+            try {
+                resolveConfig(cfg)
+            } catch (e) {
+                err = e
+            }
+            expect(err, name).toMatchObject({ code: 'invalid_config', message: expect.stringContaining(want) })
+        }
+        expect(resolveConfig({ ...base, grantId: '7', wallet: paying('7') }).grantId).toBe('7')
+        expect(resolveConfig({ ...solana, grantId: account }).grantId).toBe(account)
+        for (const unset of ['', undefined]) expect(resolveConfig({ ...base, grantId: unset }).grantId).toBe('')
+    })
+
     it('fills every default', () => {
         const c = resolveConfig(base)
         expect(c.privacy).toBe('relay_required')

@@ -40,6 +40,7 @@ import {
     encodeOpenPayment,
     parseOpenSeq,
     signReceiptAck,
+    ticketGrant,
     ticketView,
 } from '@txnlab/zs-proto/solana/zsescrow'
 import type { Verdict } from '@txnlab/zs-proto/settle'
@@ -56,9 +57,10 @@ import {
     settleArgsOf,
 } from '../ack.js'
 import { findError } from '../errors.js'
+import { AgentUnfundedError } from '../grant.js'
 import { MbrDepositUnaffordableError } from '../mbr.js'
 import type { Operator } from '../operator.js'
-import type { EscrowCall, OpenHandle, OverclaimFreeze, SettleOutcome, WalletOpener } from '../parts.js'
+import type { EscrowCall, GrantReading, OpenHandle, OverclaimFreeze, SettleOutcome, WalletOpener } from '../parts.js'
 import { type Logger, type SolanaSigner, discardLogger } from '../ports.js'
 import { type ClaimVerdict, RECONCILE_SKEW_MS, type SettleArgs, judgeSolanaClaim } from '../reconcile.js'
 import { refundSources } from '../refund-watchdog.js'
@@ -66,6 +68,7 @@ import { untilAborted } from '../sleep.js'
 import { decodeReceiptSig, decodeTicketId, followUpSignal, slotCount } from '../wallet.js'
 import { solanaClaimFields } from './claim.js'
 import { type ConfirmOptions, confirmSignature } from './confirm.js'
+import { readSolanaGrant } from './grant.js'
 import { RentDepositBelowTargetError, SOLANA_SIGNATURE_FEE, SolanaRentPool } from './rent.js'
 import { type Account, type SolanaRpc, SolanaRpcError, txCustomError, txErrorName } from './rpc.js'
 
@@ -100,6 +103,12 @@ export interface SolanaWalletOptions {
     rpc: SolanaRpc
     deployment: Deployment
     signer: SolanaSigner
+    /**
+     * The account of the spending grant every ticket is opened from; absent is
+     * the payer's own funds. signer is then an agent key on it, and the wallet
+     * keeps no rent pool: the grant pays its tickets' rent.
+     */
+    grant?: PublicKey | undefined
     /** The rent pool's working set; 0 or absent is the default. */
     depositSlots?: number
     /** Tunes the wait for a rent deposit or an ack to land; absent polls. */
@@ -126,6 +135,8 @@ export class SolanaWallet implements WalletOpener {
      */
     readonly #ticketSeenSlot = new WeakMap<OpenHandle, bigint>()
     readonly #payerUsdc: PublicKey
+    /** SolanaWalletOptions.grant. */
+    readonly #grant: PublicKey | undefined
     readonly #decimals: number
     /** The Config's genesis hash, which the ack digest binds. The program fixes it at initialize. */
     readonly #genesis: string
@@ -152,6 +163,7 @@ export class SolanaWallet implements WalletOpener {
         this.#deployment = o.deployment
         this.#signer = o.signer
         this.#payerUsdc = o.deployment.tokenAccount(o.signer.address)
+        this.#grant = o.grant
         this.#decimals = decimals
         this.#genesis = genesis
         this.#defaultGrace = defaultGrace
@@ -187,6 +199,22 @@ export class SolanaWallet implements WalletOpener {
 
     payerAddr(): string {
         return this.#signer.address
+    }
+
+    grantId(): string {
+        return this.#grant ?? ''
+    }
+
+    async readGrant(signal?: AbortSignal): Promise<GrantReading> {
+        if (this.#grant === undefined) throw new Error('solana wallet: it pays from no spending grant')
+        return readSolanaGrant(this.#rpc, this.#deployment, this.#grant, this.#signer.address, { commitment: COMMITMENT, signal })
+    }
+
+    // Refuses, before anything is signed, a transaction an agent has nothing to
+    // pay for, as the Algorand wallet's does.
+    async #canPayFee(signal: AbortSignal | undefined): Promise<void> {
+        if (this.#grant === undefined) return
+        if ((await this.#rpc.getBalance(this.#signer.address, { commitment: COMMITMENT, signal })) === 0n) throw new AgentUnfundedError()
     }
 
     /**
@@ -328,6 +356,7 @@ export class SolanaWallet implements WalletOpener {
             ticketId,
             maxPrice: BigInt(ticket.max_price),
             expiresAt: BigInt(ticket.expires_at),
+            ...(this.#grant === undefined ? {} : { grant: this.#grant }),
         }
         // Claimed before the deposit, so a ticket already signed for costs no
         // top-up, and released if nothing gets signed.
@@ -388,6 +417,8 @@ export class SolanaWallet implements WalletOpener {
      * fund this one ticket.
      */
     #ensureDepositForServe(signal: AbortSignal | undefined): Promise<void> {
+        // The grant pays the ticket's rent.
+        if (this.#grant !== undefined) return Promise.resolve()
         const prior = this.#depositLock
         const run = (async () => {
             await untilAborted(prior, signal)
@@ -463,14 +494,15 @@ export class SolanaWallet implements WalletOpener {
     }
 
     // The Ending of t, the ticket account for ticketId at the node, for the
-    // payer to submit, with the treasury fallback a refund to the payer needs.
-    // It refuses a ticket that isn't the payer's, since the program refuses
+    // payer to submit, with the grant that paid for it, if one did, and the
+    // treasury fallback a refund needs. It refuses a ticket that isn't the payer's, since the program refuses
     // the payer's ack or protest there and a refund or lapse there is not this
     // wallet's to pay for. Go's ending.
     async #ending(what: string, t: TicketAccount | null, operatorId: bigint, nodeId: bigint, ticketId: Uint8Array, signal: AbortSignal | undefined): Promise<Ending> {
         const owned = this.#ownsTicket(what, t)
         const payer = this.#signer.address
-        return { submitter: payer, operatorId, nodeId, ticketId, rentPayer: owned.rentPayer, payer, ...(await this.#refundFallback(what, signal)) }
+        const grant = ticketGrant(this.#deployment, owned)
+        return { submitter: payer, operatorId, nodeId, ticketId, rentPayer: owned.rentPayer, payer, grant, ...(await this.#refundFallback(what, grant, signal)) }
     }
 
     #ownsTicket(what: string, t: TicketAccount | null): TicketAccount {
@@ -487,6 +519,11 @@ export class SolanaWallet implements WalletOpener {
     // SolanaAckSendError. Go's send.
     async #send(what: string, ixs: Instruction[], fee: bigint, signal: AbortSignal | undefined): Promise<SolanaAck> {
         const payer = this.#signer.address
+        try {
+            await this.#canPayFee(signal)
+        } catch (err) {
+            throw new Error(`solana wallet: ${what}: ${message(err)}`, { cause: err })
+        }
         let bh
         try {
             bh = await this.#rpc.getLatestBlockhash({ commitment: COMMITMENT, signal })
@@ -520,21 +557,23 @@ export class SolanaWallet implements WalletOpener {
         return { signature, feeLamports: fee }
     }
 
-    // The treasury's USDC account, writable, when the payer's own token
-    // account can't take a refund the ending may pay, so the refund is
-    // forfeited to it as Algorand's payOrForfeit forfeits it. Otherwise the
-    // ending leaves it out: a write lock on the one protocol-wide account
-    // would put every settle in one lane. The treasury comes from the Config,
-    // which set_config can change. Go's refundFallback.
-    async #refundFallback(what: string, signal: AbortSignal | undefined): Promise<Pick<Ending, 'treasury' | 'fallback'>> {
+    // The treasury's USDC account, writable, when the token account a refund
+    // goes to (the payer's, or that of the grant that paid) can't take one, so
+    // the refund is forfeited to it as Algorand's payOrForfeit forfeits it.
+    // Otherwise the ending leaves it out: a write lock on the one protocol-wide
+    // account would put every settle in one lane. The treasury comes from the
+    // Config, which set_config can change. Go's refundFallback.
+    async #refundFallback(what: string, grant: PublicKey | undefined, signal: AbortSignal | undefined): Promise<Pick<Ending, 'treasury' | 'fallback'>> {
         const d = this.#deployment
+        const owner = grant ?? this.#signer.address
+        const usdc = grant === undefined ? this.#payerUsdc : d.tokenAccount(grant)
         let acct
         try {
-            acct = await this.#rpc.getAccountInfo(this.#payerUsdc, { commitment: COMMITMENT, signal })
+            acct = await this.#rpc.getAccountInfo(usdc, { commitment: COMMITMENT, signal })
         } catch (err) {
-            throw new Error(`solana wallet: ${what}: read the payer's token account: ${message(err)}`, { cause: err })
+            throw new Error(`solana wallet: ${what}: read the token account the refund goes to: ${message(err)}`, { cause: err })
         }
-        if (canReceiveRefund(acct, d.mint, this.#signer.address)) return {}
+        if (canReceiveRefund(acct, d.mint, owner)) return {}
         let cfg
         try {
             cfg = await this.#rpc.getAccountInfo(d.config(), { commitment: COMMITMENT, signal })

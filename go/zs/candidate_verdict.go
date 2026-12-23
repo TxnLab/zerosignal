@@ -28,6 +28,7 @@ const (
 	outcomeTransient    = "transient"
 	outcomeRefused      = "refused"
 	outcomeFreeBudget   = "free_budget"
+	outcomeGrant        = "grant"
 )
 
 // reserveFailure is one candidate's failed reserve, decided.
@@ -106,6 +107,11 @@ func narrowReserveVerdict(re *ReserveHTTPError, route reserveRoute) transient.Ve
 //     never strikes, because a saturated node is healthy.
 //   - size: other operators may have larger limits, so the loop keeps going.
 //   - payer refusal: the chain said no about this PAYER, so stop.
+//   - grant refusal: the spending grant won't pay this node, and another's
+//     price may fit, so keep going; the dispatch loop stops by itself when its
+//     own read of the grant says no node's would. Like a spent free budget,
+//     neither refused nor hard for the re-sweep vote: a cheaper sibling that
+//     was busy or unreachable still earns its re-sweep.
 //   - no ephemeral: this node can't be sealed to right now; skip it.
 //   - a transient ReserveHTTPError: weather, which strikes only when the target
 //     is answerable for it.
@@ -133,6 +139,9 @@ func classifyReserveFailure(err error, route reserveRoute, usePrivacy bool) rese
 	}
 	if pr, ok := AsPayerRefusal(err); ok {
 		return reserveFailure{Outcome: outcomePayerRefusal, Stop: true, Hint: pr.RetryAfter}
+	}
+	if _, ok := AsGrantRefusal(err); ok {
+		return reserveFailure{Outcome: outcomeGrant}
 	}
 	if IsNoEphemeral(err) {
 		return reserveFailure{Outcome: outcomeNoEphemeral, EphemeralMissing: true}

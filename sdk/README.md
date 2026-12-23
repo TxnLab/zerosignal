@@ -146,6 +146,20 @@ The `devnet` and `localnet` presets each embed their own `zs_escrow` program id 
 `rpcEndpoint` overrides the endpoint, verbatim. An endpoint with no preset must set `program`.
 The USDC mint is read from the program's Config.
 
+`grantId` pays from a spending grant instead of the payer's own funds: the grant's number on
+Algorand, its account's address on Solana. The signer is then an agent key the grant's owner
+listed on it, which needs no funds and no account on chain. A turn the grant won't pay for ends
+with one of the `grant_…` codes, such as `grant_key_daily_limit`. A `wallet` you build yourself
+takes the grant in its own options (`WalletOptions.grantId`, `SolanaWalletOptions.grant`).
+
+```ts
+const config = resolveConfig({ signer: agentKey, network: testnet(), grantId: '42' })
+```
+
+An agent key that holds nothing can't send a transaction of its own, so it can't refund a ticket
+whose node never answered. The SDK leaves that ticket to the node or the grant's owner, either of
+whom can end it, and its money returns to the grant.
+
 ## Client
 
 `Client.create(config)` builds the payer. One Client serves every concurrent turn. It builds

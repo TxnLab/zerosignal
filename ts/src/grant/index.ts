@@ -9,8 +9,10 @@
 // (SPEC.md § 3a "Spending grants").
 //
 // The contract has the final say. A payer asks here so it can say which limit
-// it met. The rules are the same on every rail, checked in the contracts'
-// order, and each rail's package maps its own records onto Grant and GrantKey.
+// it met. The rules are the same on every rail, and each rail's package maps
+// its own records onto Grant and GrantKey. The order is Algorand's; the Solana
+// program can name another reason when a ticket breaks more than one rule (see
+// proto/go/grant).
 //
 // Mirrors proto/go/grant; proto/testdata/grant_vectors.json pins the two.
 
@@ -92,39 +94,48 @@ export type GrantReason =
     | 'grant_balance_too_low'
     | 'grant_deposit_too_low'
 
-// Whether every node would give each reason. The others turn on the node: its
-// operator, its price, or how long its tickets run.
-const EVERY_NODE: ReadonlyMap<string, boolean> = new Map<GrantReason, boolean>([
-    ['grant_ticket_too_long', false],
-    ['grant_free_ticket', false],
-    ['grant_not_found', true],
-    ['grant_revoked', true],
-    ['grant_expired', true],
-    ['grant_key_not_found', true],
-    ['grant_key_revoked', true],
-    ['grant_key_expired', true],
-    ['grant_key_ticket_limit', false],
-    ['grant_operator_not_approved', false],
-    ['grant_daily_limit', false],
-    ['grant_key_daily_limit', false],
-    ['grant_key_total_limit', false],
-    ['grant_key_too_many_tickets', true],
-    ['grant_balance_too_low', false],
-    ['grant_deposit_too_low', true],
+const everyNode = (text: string) => ({ everyNode: true, text })
+const thisNode = (text: string) => ({ everyNode: false, text })
+
+// Whether every node would give each reason, and what it means. The ones
+// another node may not give turn on the node: its operator, its price, or how
+// long its tickets run. A Map, because codes reach it from the node.
+const REASONS: ReadonlyMap<string, { everyNode: boolean; text: string }> = new Map<GrantReason, { everyNode: boolean; text: string }>([
+    ['grant_ticket_too_long', thisNode('the ticket would run past the 24 hours a grant allows')],
+    ['grant_free_ticket', thisNode('a grant pays only for tickets with a price')],
+    ['grant_not_found', everyNode('there is no such grant, or its owner closed it')],
+    ['grant_revoked', everyNode('its owner revoked it')],
+    ['grant_expired', everyNode('it has expired')],
+    ['grant_key_not_found', everyNode("its owner hasn't listed this agent key on it")],
+    ['grant_key_revoked', everyNode('its owner revoked this agent key')],
+    ['grant_key_expired', everyNode('this agent key has expired')],
+    ['grant_key_ticket_limit', thisNode("the price is over this agent key's limit for one ticket")],
+    ['grant_operator_not_approved', thisNode("its owner hasn't approved the operator")],
+    ['grant_daily_limit', thisNode('the price would pass its daily limit')],
+    ['grant_key_daily_limit', thisNode("the price would pass this agent key's daily limit")],
+    ['grant_key_total_limit', thisNode("the price would pass this agent key's total limit")],
+    ['grant_key_too_many_tickets', everyNode('this agent key has as many tickets open as its limit allows')],
+    ['grant_balance_too_low', thisNode("it doesn't hold enough USDC for the price")],
+    ['grant_deposit_too_low', everyNode("its storage deposit doesn't cover another open ticket")],
 ])
 
 /** Whether an error code is a GrantReason. */
 export function isGrantReason(code: string): code is GrantReason {
-    return EVERY_NODE.has(code)
+    return REASONS.has(code)
 }
 
 /**
  * Whether every other node would refuse the ticket for this reason too, so a
- * payer that gets it stops asking. The rest are worth another node: a cheaper
- * one may fit under the limit this one's price passed.
+ * payer whose own read of the grant agrees stops asking. The rest are worth
+ * another node: a cheaper one may fit under the limit this one's price passed.
  */
 export function everyNodeRefuses(reason: GrantReason): boolean {
-    return EVERY_NODE.get(reason) ?? false
+    return REASONS.get(reason)?.everyNode ?? false
+}
+
+/** The reason in words, a clause about the grant to follow "the grant won't pay for this:". */
+export function grantReasonText(reason: GrantReason): string {
+    return REASONS.get(reason)?.text ?? ''
 }
 
 /** Whether the grant lets its keys pay operatorId. */
@@ -135,7 +146,7 @@ export function approvesOperator(g: Pick<Grant, 'operators'>, operatorId: bigint
 /**
  * checkGrant returns why the grant won't pay for t at now (unix seconds), or
  * undefined when it would. A null g or k is a record that isn't on chain. Where
- * several limits are met it names the one the contract would.
+ * several limits are met it names the one Algorand's contract would.
  */
 export function checkGrant(g: Grant | null, k: GrantKey | null, t: GrantTicket, now: bigint): GrantReason | undefined {
     if (t.expiresAt + t.graceSeconds > now + MAX_GRANT_TICKET_SECONDS) return 'grant_ticket_too_long'
@@ -167,6 +178,15 @@ export function checkGrantStanding(g: Grant | null, k: GrantKey | null, now: big
     if (!k.active) return 'grant_key_revoked'
     if (now >= k.expiresAt) return 'grant_key_expired'
     return undefined
+}
+
+/**
+ * Why the grant would pay for no ticket at all at now, however cheap and from
+ * whichever node, or undefined. Go's CheckAnyTicket.
+ */
+export function checkAnyGrantTicket(g: Grant | null, k: GrantKey | null, now: bigint): GrantReason | undefined {
+    // Its own first slot, which it always approves, an empty one included.
+    return checkGrant(g, k, { operatorId: g?.operators[0] ?? 0n, maxPrice: 1n, expiresAt: 0n, graceSeconds: 0n }, now)
 }
 
 /** What counts against a daily limit at now: nothing once the window has ended. */

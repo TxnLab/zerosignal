@@ -10,6 +10,7 @@
 // responder's. Nothing here fails over: once escrow opens the turn is this
 // node's.
 
+import { isGrantReason } from '@txnlab/zs-proto/grant'
 import { RelayErrorCode } from '@txnlab/zs-proto/relay'
 import type { Operator as SelectionOperator } from '@txnlab/zs-proto/selection'
 import type { Ticket } from '@txnlab/zs-proto/ticket'
@@ -33,6 +34,7 @@ import type { Remedies, SpendGuard } from './config.js'
 import type { SealedRun } from './dispatch.js'
 import { type ZsError, findError } from './errors.js'
 import { APPROVAL_ASSERT, ApprovalError } from './escrow/revert.js'
+import { type GrantPayer, grantError } from './grant.js'
 import { openAIError } from './http.js'
 import { type StreamIdle, readReply } from './idle.js'
 import { MbrDepositUnaffordableError } from './mbr.js'
@@ -88,6 +90,8 @@ export interface Outbound {
 /** Everything the sealed run reads off the Client. */
 export interface SealedDeps {
     wallet: WalletOpener
+    /** The spending grant the wallet pays from; absent for its own funds. */
+    grant?: Pick<GrantPayer, 'id' | 'forget'> | undefined
     spendGuard?: SpendGuard | undefined
     remedies: Remedies
     /** The network's name, as failure messages give it. Empty when named only by endpoint. */
@@ -259,7 +263,7 @@ async function sealAndSend(deps: SealedDeps, em: Emitter, run: SealedRun, signal
 
     const call: SealedCall = { endpoint, model, op, reserved: rt, handle, txId, hop, signal }
     const buffered = deps.buffered(call)
-    const respond = handle?.openGroup ? recheckDepositOnRefusedOpen(deps, ticket.ticket_id, buffered) : buffered
+    const respond = handle?.openGroup ? recheckDepositOnRefusedOpen(deps, ticket.ticket_id, model, buffered) : buffered
     // Relayed, the envelope goes to the relay's route with the inner request
     // in its headers; it stays sealed to the target, which the relay can't open.
     const fwd = applyRelay(hop, op.baseUrl + endpoint, 'POST', operatorHeaders(ENCRYPTED_CONTENT_TYPE), endpoint)
@@ -348,10 +352,15 @@ export function settleAckPoster(
  * the payer's own submit of the same open would have answered that. It stays
  * paid, as ZsError.paid says of any node's word that the open did not land, so
  * the reservation is held and the watchdog still drives the ticket.
+ *
+ * A payer on a spending grant has no pool. Its open fails for a limit another
+ * ticket reached since the node checked the grant, which the refusal names by
+ * its GrantReason, and the turn ends with that.
  */
 export function recheckDepositOnRefusedOpen(
-    deps: Pick<SealedDeps, 'wallet' | 'logger' | 'network' | 'remedies'>,
+    deps: Pick<SealedDeps, 'wallet' | 'grant' | 'logger' | 'network' | 'remedies'>,
     ticketId: string,
+    model: string,
     next: BufferedResponder,
 ): BufferedResponder {
     return async (em, resp, body) => {
@@ -359,9 +368,15 @@ export function recheckDepositOnRefusedOpen(
         if (resp.status !== 402 || resp.headers.get(RESPONSE_KEY_HEADER) || openAIError(text).code !== 'payment_verification_failed') {
             return next(em, resp, body)
         }
+        deps.grant?.forget()
         deps.wallet.recheckDeposit?.()
         const category = openRefusalCategory(text)
-        if (!poolRefusal(category)) return next(em, resp, body)
+        if (deps.grant !== undefined && isGrantReason(category)) {
+            deps.logger.warn("node refused the open: the spending grant won't pay for it", { ticket_id: ticketId, category })
+            em.fail(grantError(deps.grant.id, model, category))
+            return
+        }
+        if (deps.grant !== undefined || !poolRefusal(category)) return next(em, resp, body)
         deps.logger.warn('node refused the open: the prepaid pool has no free slot', { ticket_id: ticketId, category })
         em.fail(poolExhaustedError(deps.wallet.payerAddr(), deps.network, deps.remedies))
     }

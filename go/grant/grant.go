@@ -10,9 +10,12 @@
 //
 // The contract has the final say. A node asks here so it refuses the reserve
 // with a reason rather than signing an open that reverts, and a payer so it
-// can say which limit it met. The rules are the same on every rail:
-// ZeroSignalEscrow.openFromGrant and zs_escrow's open_from_grant check them in
-// this order, and each rail's package maps its own records onto Grant and Key.
+// can say which limit it met. The rules are the same on every rail, and each
+// rail's package maps its own records onto Grant and Key. The order is
+// ZeroSignalEscrow.openFromGrant's. zs_escrow's open_from_grant refuses a free
+// ticket before one that runs too long, and a missing grant or key before
+// anything else, so there it can name another reason than Check when a ticket
+// breaks more than one rule.
 //
 // ts/src/grant mirrors this file; testdata/grant_vectors.json pins the two.
 package grant
@@ -93,38 +96,47 @@ const (
 	ReasonDepositTooLow       Reason = "grant_deposit_too_low"
 )
 
-// everyNode says of each Reason whether every node would give it. The others
-// turn on the node: its operator, its price, or how long its tickets run.
-var everyNode = map[Reason]bool{
-	ReasonTicketTooLong:       false,
-	ReasonFreeTicket:          false,
-	ReasonGrantNotFound:       true,
-	ReasonGrantRevoked:        true,
-	ReasonGrantExpired:        true,
-	ReasonKeyNotFound:         true,
-	ReasonKeyRevoked:          true,
-	ReasonKeyExpired:          true,
-	ReasonOverTicketLimit:     false,
-	ReasonOperatorNotApproved: false,
-	ReasonOverGrantDailyLimit: false,
-	ReasonOverKeyDailyLimit:   false,
-	ReasonOverKeyTotalLimit:   false,
-	ReasonTooManyOpenTickets:  true,
-	ReasonBalanceTooLow:       false,
-	ReasonDepositTooLow:       true,
+// reasons says of each Reason whether every node would give it, and what it
+// means. The ones another node may not give turn on the node: its operator, its
+// price, or how long its tickets run.
+var reasons = map[Reason]struct {
+	everyNode bool
+	text      string
+}{
+	ReasonTicketTooLong:       {false, "the ticket would run past the 24 hours a grant allows"},
+	ReasonFreeTicket:          {false, "a grant pays only for tickets with a price"},
+	ReasonGrantNotFound:       {true, "there is no such grant, or its owner closed it"},
+	ReasonGrantRevoked:        {true, "its owner revoked it"},
+	ReasonGrantExpired:        {true, "it has expired"},
+	ReasonKeyNotFound:         {true, "its owner hasn't listed this agent key on it"},
+	ReasonKeyRevoked:          {true, "its owner revoked this agent key"},
+	ReasonKeyExpired:          {true, "this agent key has expired"},
+	ReasonOverTicketLimit:     {false, "the price is over this agent key's limit for one ticket"},
+	ReasonOperatorNotApproved: {false, "its owner hasn't approved the operator"},
+	ReasonOverGrantDailyLimit: {false, "the price would pass its daily limit"},
+	ReasonOverKeyDailyLimit:   {false, "the price would pass this agent key's daily limit"},
+	ReasonOverKeyTotalLimit:   {false, "the price would pass this agent key's total limit"},
+	ReasonTooManyOpenTickets:  {true, "this agent key has as many tickets open as its limit allows"},
+	ReasonBalanceTooLow:       {false, "it doesn't hold enough USDC for the price"},
+	ReasonDepositTooLow:       {true, "its storage deposit doesn't cover another open ticket"},
 }
 
 // ParseReason reads an error code as a Reason, and reports whether it is one.
 func ParseReason(code string) (Reason, bool) {
 	r := Reason(code)
-	_, ok := everyNode[r]
+	_, ok := reasons[r]
 	return r, ok
 }
 
 // EveryNode reports whether every other node would refuse the ticket with r
-// too, so a payer that gets it stops asking. The rest are worth another node:
-// a cheaper one may fit under the limit this one's price passed.
-func (r Reason) EveryNode() bool { return everyNode[r] }
+// too, so a payer whose own read of the grant agrees stops asking. The rest are
+// worth another node: a cheaper one may fit under the limit this one's price
+// passed.
+func (r Reason) EveryNode() bool { return reasons[r].everyNode }
+
+// Text is r in words, a clause about the grant to follow "the grant won't pay
+// for this:". Empty for Allowed.
+func (r Reason) Text() string { return reasons[r].text }
 
 // ApprovesOperator reports whether the grant lets its keys pay operatorID.
 func (g *Grant) ApprovesOperator(operatorID uint64) bool {
@@ -133,7 +145,7 @@ func (g *Grant) ApprovesOperator(operatorID uint64) bool {
 
 // Check returns why the grant won't pay for t at now (unix seconds), or
 // Allowed. A nil g or k is a record that isn't on chain. Where several limits
-// are met it names the one the contract would.
+// are met it names the one Algorand's contract would.
 func Check(g *Grant, k *Key, t Ticket, now uint64) Reason {
 	latest := now + MaxTicketSeconds
 	switch {
@@ -185,6 +197,36 @@ func CheckStanding(g *Grant, k *Key, now uint64) Reason {
 		return ReasonKeyExpired
 	}
 	return Allowed
+}
+
+// CheckAnyTicket is why the grant would pay for no ticket at all at now,
+// however cheap and from whichever node, or Allowed.
+func CheckAnyTicket(g *Grant, k *Key, now uint64) Reason {
+	t := Ticket{MaxPrice: 1}
+	if g != nil {
+		// Its own first slot, which it always approves, an empty one included.
+		t.OperatorID = g.Operators[0]
+	}
+	return Check(g, k, t, now)
+}
+
+// Count adds a ticket of maxPrice, opened at now, to a reading of the grant and
+// the key that allowed it, as the contract does when it opens. A node judges
+// one agent's next ticket on the same reading, which shows the last one only
+// once read again. There is no TypeScript twin: payers don't count.
+func Count(g *Grant, k *Key, maxPrice, now uint64) {
+	g.Balance -= min(g.Balance, maxPrice)
+	g.FreeSlots -= min(g.FreeSlots, 1)
+	k.TotalSpent += maxPrice
+	k.OpenTickets++
+	for _, w := range []struct{ start, spent *uint64 }{
+		{&g.WindowStart, &g.WindowSpent}, {&k.WindowStart, &k.WindowSpent},
+	} {
+		if now >= *w.start && now-*w.start >= windowSeconds {
+			*w.start, *w.spent = now, 0
+		}
+		*w.spent += maxPrice
+	}
 }
 
 // spentInWindow is what counts against a daily limit at now: nothing once the

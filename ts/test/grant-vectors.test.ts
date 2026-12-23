@@ -18,9 +18,11 @@ import {
     type GrantKey,
     type GrantReason,
     MAX_GRANT_OPERATORS,
+    checkAnyGrantTicket,
     checkGrant,
     checkGrantStanding,
     everyNodeRefuses,
+    grantReasonText,
     isGrantReason,
 } from '../src/grant/index.js'
 
@@ -92,6 +94,7 @@ describe('grant_vectors.json', () => {
         it(`reason ${JSON.stringify(r.code)}`, () => {
             expect(isGrantReason(r.code)).toBe(r.known)
             expect(everyNodeRefuses(r.code)).toBe(r.every_node)
+            expect(grantReasonText(r.code)).toBe(r.text)
         })
     }
 
@@ -105,6 +108,7 @@ describe('grant_vectors.json', () => {
             }
             expect(checkGrant(grantOf(c.grant), keyOf(c.key), t, BigInt(c.now)) ?? '').toBe(c.reason)
             expect(checkGrantStanding(grantOf(c.grant), keyOf(c.key), BigInt(c.now)) ?? '').toBe(c.standing)
+            expect(checkAnyGrantTicket(grantOf(c.grant), keyOf(c.key), BigInt(c.now)) ?? '').toBe(c.any_ticket)
         })
     }
 })

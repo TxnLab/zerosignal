@@ -169,6 +169,18 @@ describe('Client.create on Solana', () => {
         }
     })
 
+    it('pays from the configured grant', async () => {
+        stubRpc()
+        const grantId = '7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN'
+        const c = await Client.create({ solanaSigner: signer, network, disableTee: true, grantId })
+        try {
+            expect(partsOf.get(c)!.cfg.wallet!.grantId!()).toBe(grantId)
+            expect(partsOf.get(c)!.grant!.id).toBe(grantId)
+        } finally {
+            c.close()
+        }
+    })
+
     // As an unreadable escrow app does on Algorand: the wallet cannot check
     // an offer without the mint.
     it('fails without a Config', async () => {

@@ -11,6 +11,7 @@ import { defaultFetch } from '#default-fetch'
 import { publicKeyBytes } from '@txnlab/zs-proto/solana'
 
 import { configError } from './errors.js'
+import { checkGrantId } from './grant.js'
 import { withHeaderBackstop } from './header-backstop.js'
 import { DEFAULT_STREAM_IDLE, type StreamIdle } from './idle.js'
 import type { Network, ResolvedNetwork } from './network.js'
@@ -144,6 +145,14 @@ export interface Config {
     solanaSigner?: SolanaSigner | undefined
     /** Mainnet when absent. */
     network?: Network
+    /**
+     * The spending grant that pays for every ticket and takes every refund
+     * (SPEC.md § 3a "Spending grants"): its number on Algorand, its account's
+     * address on Solana. The payer's key is then an agent key the grant's owner
+     * listed on it. It needs no funds, no USDC account and no prepaid pool, and
+     * concurrentSlots is not used.
+     */
+    grantId?: string | undefined
 
     /**
      * relay_required when absent, or direct on a local chain (isLocal), whose
@@ -287,6 +296,8 @@ export interface ResolvedConfig {
     /** The one of the two the network's rail signs with. */
     payerSigner: PayerSigner
     network: ResolvedNetwork
+    /** '' for a payer with its own funds. */
+    grantId: string
     privacy: Privacy
     allowPrivacyOverride: boolean
     requireTeeModels: string[]
@@ -427,6 +438,22 @@ export function resolveConfig(c: Config): ResolvedConfig {
     }
     checkFreeCredits(c.freeCredits)
     const network = resolveNetwork(c.network)
+    const grantId = c.grantId ?? ''
+    if (grantId !== '') {
+        try {
+            checkGrantId(network.rail, grantId)
+        } catch (err) {
+            throw configError(
+                `grantId ${JSON.stringify(grantId)} names no grant on this rail: ${err instanceof Error ? err.message : String(err)}`,
+            )
+        }
+        // Without readGrant it would name no grant on a reserve either.
+        if (c.wallet !== undefined && (c.wallet.grantId?.() !== grantId || c.wallet.readGrant === undefined)) {
+            throw configError(
+                `wallet does not pay from grantId ${grantId}: set WalletOptions.grantId or SolanaWalletOptions.grant on the wallet you build`,
+            )
+        }
+    }
     const local = isLocal(network)
     // || rather than ??: an empty string is unset in Go, where it is the zero value.
     const privacy: Privacy = c.privacy || (local ? 'direct' : 'relay_required')
@@ -498,6 +525,7 @@ export function resolveConfig(c: Config): ResolvedConfig {
         solanaSigner: c.solanaSigner,
         payerSigner,
         network,
+        grantId,
         privacy,
         allowPrivacyOverride: c.allowPrivacyOverride ?? false,
         requireTeeModels,

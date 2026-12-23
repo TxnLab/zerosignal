@@ -142,10 +142,21 @@ var cases = []struct {
 	{"grant_daily_sum_wraps", func(in *input) { in.g.WindowSpent, in.g.DailyLimit = none-10, none }, grant.ReasonOverGrantDailyLimit},
 	{"key_total_sum_wraps", func(in *input) { in.k.TotalSpent, in.k.TotalLimit = none-10, none }, grant.ReasonOverKeyTotalLimit},
 
-	// Which limit is named when more than one is met.
+	// Which limit is named when more than one is met: each rule beside the next,
+	// since a payer stops asking nodes on some reasons and not on others.
+	{"too_long_before_free", func(in *input) { in.t.ExpiresAt, in.t.MaxPrice = now+day+1, 0 }, grant.ReasonTicketTooLong},
+	{"free_before_no_grant", func(in *input) { in.t.MaxPrice, in.g = 0, nil }, grant.ReasonFreeTicket},
+	{"grant_revoked_before_expired", func(in *input) { in.g.Active, in.g.ExpiresAt = false, 0 }, grant.ReasonGrantRevoked},
+	{"grant_expired_before_no_key", func(in *input) { in.g.ExpiresAt, in.k = 0, nil }, grant.ReasonGrantExpired},
 	{"grant_before_key", func(in *input) { in.g.Active, in.k.Active = false, false }, grant.ReasonGrantRevoked},
-	{"revoked_before_expired", func(in *input) { in.k.Active, in.k.ExpiresAt = false, 0 }, grant.ReasonKeyRevoked},
+	{"key_revoked_before_expired", func(in *input) { in.k.Active, in.k.ExpiresAt = false, 0 }, grant.ReasonKeyRevoked},
+	{"key_expired_before_ticket_limit", func(in *input) { in.k.ExpiresAt, in.k.MaxPerTicket = 0, 1 }, grant.ReasonKeyExpired},
+	{"ticket_limit_before_operator", func(in *input) { in.k.MaxPerTicket, in.t.OperatorID = 1, 8 }, grant.ReasonOverTicketLimit},
+	{"operator_before_grant_daily", func(in *input) { in.t.OperatorID, in.g.DailyLimit = 8, 1 }, grant.ReasonOperatorNotApproved},
 	{"grant_daily_before_key_daily", func(in *input) { in.g.DailyLimit, in.k.DailyLimit = 1, 1 }, grant.ReasonOverGrantDailyLimit},
+	{"key_daily_before_key_total", func(in *input) { in.k.DailyLimit, in.k.TotalLimit = 1, 1 }, grant.ReasonOverKeyDailyLimit},
+	{"key_total_before_open_tickets", func(in *input) { in.k.TotalLimit, in.k.MaxOpenTickets = 1, 0 }, grant.ReasonOverKeyTotalLimit},
+	{"open_tickets_before_balance", func(in *input) { in.k.MaxOpenTickets, in.g.Balance = 0, 0 }, grant.ReasonTooManyOpenTickets},
 	{"balance_before_deposit", func(in *input) { in.g.Balance, in.g.FreeSlots = 0, 0 }, grant.ReasonBalanceTooLow},
 }
 
@@ -190,14 +201,17 @@ type checkVector struct {
 	Reason grant.Reason `json:"reason"`
 	// Standing is CheckStanding's answer for the same records.
 	Standing grant.Reason `json:"standing"`
+	// AnyTicket is CheckAnyTicket's.
+	AnyTicket grant.Reason `json:"any_ticket"`
 }
 
 // reasonVector is an error code: whether it is a Reason, and if so whether
-// every node would give it.
+// every node would give it, and what it says.
 type reasonVector struct {
 	Code      string `json:"code"`
 	Known     bool   `json:"known"`
 	EveryNode bool   `json:"every_node"`
+	Text      string `json:"text"`
 }
 
 type vectorsFile struct {
@@ -276,6 +290,9 @@ func TestCheck(t *testing.T) {
 		if r.EveryNode() != every {
 			t.Errorf("%q.EveryNode() = %v, want %v", r, r.EveryNode(), every)
 		}
+		if r.Text() == "" {
+			t.Errorf("%q has no text", r)
+		}
 	}
 	if len(seen) != len(reasons)+1 {
 		t.Errorf("the cases expect %d reasons, the table has %d", len(seen)-1, len(reasons))
@@ -289,8 +306,10 @@ func TestCheckStanding(t *testing.T) {
 		grant.ReasonGrantNotFound: true, grant.ReasonGrantRevoked: true, grant.ReasonGrantExpired: true,
 		grant.ReasonKeyNotFound: true, grant.ReasonKeyRevoked: true, grant.ReasonKeyExpired: true,
 	}
+	// Check names the ticket's fault here, ahead of the records'.
+	masked := map[string]grant.Reason{"free_before_no_grant": grant.ReasonGrantNotFound}
 	for _, c := range cases {
-		want := grant.Allowed
+		want := masked[c.name]
 		if standing[c.want] {
 			want = c.want
 		}
@@ -301,11 +320,48 @@ func TestCheckStanding(t *testing.T) {
 	}
 }
 
+// CheckAnyTicket refuses only what no ticket could get past: a grant that would
+// pay for a cheaper one, or one from another operator, isn't refused.
+func TestCheckAnyTicket(t *testing.T) {
+	spent := map[string]grant.Reason{
+		"grant_window_last_second":        grant.ReasonOverGrantDailyLimit,
+		"grant_window_starts_after_now":   grant.ReasonOverGrantDailyLimit,
+		"grant_limit_lowered_below_spent": grant.ReasonOverGrantDailyLimit,
+		"operator_before_grant_daily":     grant.ReasonOverGrantDailyLimit,
+		"grant_daily_before_key_daily":    grant.ReasonOverGrantDailyLimit,
+		"key_window_last_second":          grant.ReasonOverKeyDailyLimit,
+		"key_limit_lowered_below_spent":   grant.ReasonOverKeyDailyLimit,
+		"key_daily_before_key_total":      grant.ReasonOverKeyDailyLimit,
+		"key_total_before_open_tickets":   grant.ReasonOverKeyTotalLimit,
+		"too_many_open_tickets":           grant.ReasonTooManyOpenTickets,
+		"open_tickets_before_balance":     grant.ReasonTooManyOpenTickets,
+		"balance_before_deposit":          grant.ReasonBalanceTooLow,
+		"no_slots":                        grant.ReasonDepositTooLow,
+	}
+	seen := 0
+	for _, c := range cases {
+		in := inputFor(c.edit)
+		want, isSpent := spent[c.name]
+		if isSpent {
+			seen++
+		} else {
+			want = grant.CheckStanding(in.g, in.k, in.now)
+		}
+		if got := grant.CheckAnyTicket(in.g, in.k, in.now); got != want {
+			t.Errorf("%s: CheckAnyTicket = %q, want %q", c.name, got, want)
+		}
+	}
+	if seen != len(spent) {
+		t.Errorf("%d of the %d named cases exist", seen, len(spent))
+	}
+}
+
 func TestGrantVectors(t *testing.T) {
 	f := vectorsFile{
 		Version: 1,
-		Comment: "Whether a spending grant would pay for a ticket, and the limit named when it wouldn't; standing is the answer for the grant and key alone. " +
-			"reasons: which error codes are one, and which of those every node would give. " +
+		Comment: "Whether a spending grant would pay for a ticket, and the limit named when it wouldn't; standing is the answer for the grant and key alone, " +
+			"and any_ticket the answer for a ticket of any price from any node. " +
+			"reasons: which error codes are one, which of those every node would give, and each in words. " +
 			"Regenerate via: cd proto/go && go test ./grant -run TestGrantVectors -update. " +
 			"Loaded by proto/go/grant/vectors_test.go and proto/ts/test/grant-vectors.test.ts.",
 	}
@@ -317,7 +373,8 @@ func TestGrantVectors(t *testing.T) {
 				OperatorID: u64(in.t.OperatorID), MaxPrice: u64(in.t.MaxPrice),
 				ExpiresAt: u64(in.t.ExpiresAt), GraceSeconds: u64(in.t.GraceSeconds),
 			},
-			Now: u64(in.now), Reason: grant.Check(in.g, in.k, in.t, in.now), Standing: grant.CheckStanding(in.g, in.k, in.now),
+			Now: u64(in.now), Reason: grant.Check(in.g, in.k, in.t, in.now),
+			Standing: grant.CheckStanding(in.g, in.k, in.now), AnyTicket: grant.CheckAnyTicket(in.g, in.k, in.now),
 		})
 	}
 	var codes []string
@@ -327,7 +384,7 @@ func TestGrantVectors(t *testing.T) {
 	slices.Sort(codes)
 	for _, code := range append(codes, "", "grant_unavailable", "GRANT_REVOKED", "grant_revoked ", "constructor") {
 		r, known := grant.ParseReason(code)
-		f.Reasons = append(f.Reasons, reasonVector{Code: code, Known: known, EveryNode: r.EveryNode()})
+		f.Reasons = append(f.Reasons, reasonVector{Code: code, Known: known, EveryNode: r.EveryNode(), Text: r.Text()})
 	}
 	got, err := json.MarshalIndent(f, "", "  ")
 	if err != nil {

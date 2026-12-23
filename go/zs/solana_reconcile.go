@@ -35,7 +35,7 @@ func (c solanaChain) handle(rec TicketRecord) *OpenHandle {
 	return &OpenHandle{TicketID: rec.TicketID, Operator: Operator{ID: rec.Target.Op, NodeID: rec.Target.Node}, MaxPrice: rec.MaxPrice, solana: c.w}
 }
 
-func (c solanaChain) refund(ctx context.Context, rec TicketRecord) (string, error) {
+func (c solanaChain) refund(ctx context.Context, rec TicketRecord, _ sweptTicket) (string, error) {
 	return c.handle(rec).RefundInactive(ctx)
 }
 

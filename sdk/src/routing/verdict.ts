@@ -21,6 +21,7 @@ import { setsRelayHopHeader } from '@txnlab/zs-proto/wire'
 
 import {
     BusyError,
+    GrantRefusalError,
     NoEphemeralError,
     PayerRefusalError,
     ReserveHTTPError,
@@ -37,6 +38,7 @@ export type ReserveOutcome =
     | 'transient'
     | 'refused'
     | 'free_budget'
+    | 'grant'
 
 /** One candidate's failed reserve, decided. */
 export interface ReserveFailure {
@@ -159,6 +161,11 @@ const noFailure: Omit<ReserveFailure, 'outcome'> = {
  *    never strikes, because a saturated node is healthy.
  *  - size: other operators may have larger limits, so the loop keeps going.
  *  - payer refusal: the chain said no about this PAYER, so stop.
+ *  - grant refusal: the spending grant won't pay this node, and another's price
+ *    may fit, so keep going; the dispatch loop stops by itself when its own
+ *    read of the grant says no node's would. Like a spent free budget, neither
+ *    refused nor hard for the re-sweep vote: a cheaper sibling that was busy or
+ *    unreachable still earns its re-sweep.
  *  - no ephemeral: this node can't be sealed to right now; skip it.
  *  - a transient ReserveHTTPError: weather, which strikes only when the target
  *    is answerable for it.
@@ -190,6 +197,7 @@ export function classifyReserveFailure(err: unknown, route: ReserveRoute, usePri
     if (err instanceof PayerRefusalError) {
         return { ...noFailure, outcome: 'payer_refusal', stop: true, hintMs: err.retryAfterMs }
     }
+    if (err instanceof GrantRefusalError) return { ...noFailure, outcome: 'grant' }
     if (err instanceof NoEphemeralError) return { ...noFailure, outcome: 'no_ephemeral', ephemeralMissing: true }
     if (err instanceof ReserveHTTPError) {
         const v = narrowReserveVerdict(err, route)

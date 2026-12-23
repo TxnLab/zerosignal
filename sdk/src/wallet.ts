@@ -27,9 +27,10 @@ import {
 } from './ack.js'
 import { type CompletedOpenGroup, completeOpenGroup, type OpenGroupSpec } from './escrow/open.js'
 import { completeSettleGroup } from './escrow/settle.js'
+import { AgentUnfundedError, noGrantsError } from './grant.js'
 import { type MbrDeposit, type MbrPoolChain, MbrDepositUnaffordableError, ensureMbrDeposit, mbrPoolState } from './mbr.js'
 import type { Operator } from './operator.js'
-import type { EscrowCall, OpenHandle, ProtestReasonCode, SettleOutcome, WalletOpener } from './parts.js'
+import type { EscrowCall, GrantReading, OpenHandle, ProtestReasonCode, SettleOutcome, WalletOpener } from './parts.js'
 import { type Logger, type Signer, discardLogger } from './ports.js'
 import { SETTLE_SUBMIT_TIMEOUT_MS } from './receipt-check.js'
 import { type ClaimVerdict, type SettleArgs, judgeClaim } from './reconcile.js'
@@ -58,6 +59,8 @@ export interface EscrowChainConfig {
      * resettle posts on an open box is not gated. Absent is false.
      */
     resolvesFrozen?: boolean
+    /** Whether the deployed app opens tickets from spending grants. Absent is false. Go's HasGrants. */
+    hasGrants?: boolean
 }
 
 /** The payer's half of settle(); the contract freezes the ticket if any value differs from the node's. */
@@ -157,6 +160,11 @@ export interface EscrowChain extends MbrPoolChain {
     withdrawMbr(payer: string, amount: bigint, signal?: AbortSignal): Promise<string>
     /** Closes the pool and opts out; reverts while any ticket is live. */
     closeDeposit(payer: string, signal?: AbortSignal): Promise<string>
+    /**
+     * A spending grant and agent's key on it, each null when it isn't on chain.
+     * Optional: a Wallet that pays from a grant needs it.
+     */
+    readGrant?(grantId: bigint, agent: string, signal?: AbortSignal): Promise<GrantReading>
 }
 
 const TICKET_ID_LEN = 16
@@ -192,6 +200,12 @@ export interface WalletOptions {
     signer: Signer
     /** The pool's working set; 0 or absent is the default. */
     depositSlots?: number
+    /**
+     * The spending grant every ticket is opened from; absent or 0 is the
+     * payer's own funds. signer is then an agent key on it, and the wallet
+     * keeps no prepaid pool: the grant's deposit holds its tickets' boxes.
+     */
+    grantId?: bigint
     logger?: Logger
 }
 
@@ -204,6 +218,8 @@ export class Wallet implements WalletOpener {
     readonly #chain: EscrowChain
     readonly #signer: Signer
     readonly #slots: bigint
+    /** WalletOptions.grantId, 0n for none. */
+    readonly #grantId: bigint
     readonly #log: Logger
     /** The chain with the free-quota box's existence latched: the contract never deletes one. */
     readonly #pool: MbrPoolChain
@@ -225,8 +241,17 @@ export class Wallet implements WalletOpener {
         this.#chain = o.chain
         this.#signer = o.signer
         this.#slots = slotCount(o.depositSlots)
+        this.#grantId = o.grantId ?? 0n
+        if (this.#grantId !== 0n && o.chain.readGrant === undefined) {
+            throw new Error('wallet: this EscrowChain has no readGrant, so it cannot pay from a spending grant')
+        }
         this.#log = o.logger ?? discardLogger
-        walletParts.set(this, { chain: o.chain, payer: o.signer.address })
+        walletParts.set(this, {
+            chain: o.chain,
+            payer: o.signer.address,
+            grantId: this.#grantId,
+            canPayFee: () => this.#canPayFee(),
+        })
         this.#pool = {
             ticketMbr: () => o.chain.ticketMbr(),
             freeQuotaMbrDue: async (payer) => {
@@ -253,6 +278,26 @@ export class Wallet implements WalletOpener {
 
     protocolFeeBps(signal?: AbortSignal): Promise<number> {
         return this.#chain.protocolFeeBps(signal)
+    }
+
+    grantId(): string {
+        return this.#grantId === 0n ? '' : String(this.#grantId)
+    }
+
+    async readGrant(signal?: AbortSignal): Promise<GrantReading> {
+        const read = this.#chain.readGrant?.bind(this.#chain)
+        if (this.#grantId === 0n || read === undefined) throw new Error('wallet: it pays from no spending grant')
+        return read(this.#grantId, this.#signer.address, signal)
+    }
+
+    /**
+     * Refuses, before anything is signed, a call an agent has nothing to pay
+     * for. Only a balance of nothing is refused: an owner may fund the key, and
+     * one short of a fee fails at algod as any payer's does.
+     */
+    async #canPayFee(): Promise<void> {
+        if (this.#grantId === 0n) return
+        if ((await this.#chain.spendableMicroAlgos(this.#signer.address)) === 0n) throw new AgentUnfundedError()
     }
 
     /**
@@ -285,6 +330,10 @@ export class Wallet implements WalletOpener {
         if (!presignedOpenGroup) {
             throw new Error('wallet: open: presignedOpenGroup is empty (operator did not return a pre-signed open group on reserve)')
         }
+        if (submit && this.#grantId !== 0n) {
+            // Every node that opens from grants submits the open itself.
+            throw new Error("wallet: open: a spending grant's ticket is opened by the node (openForNode)")
+        }
         let ticketIdRaw: Uint8Array
         try {
             ticketIdRaw = decodeTicketId(ticket.ticket_id)
@@ -301,6 +350,7 @@ export class Wallet implements WalletOpener {
         }
         signal?.throwIfAborted()
         const cfg = await wrap('escrow config', this.#chain.config(signal))
+        if (this.#grantId !== 0n && cfg.hasGrants !== true) throw noGrantsError(cfg.appId, this.#grantId)
         // Every value from the signature-verified ticket and the chain, never
         // the group. A grace of 0 is what makes the refund deadline the payer
         // computes sound; a node that authored another is refused.
@@ -316,6 +366,7 @@ export class Wallet implements WalletOpener {
             payerAddr: this.#signer.address,
             expiresAt: BigInt(ticket.expires_at),
             settlementGraceSeconds: 0n,
+            ...this.#grantOf(),
         }
 
         // open() draws its box MBR from the prepaid pool and reverts without one.
@@ -446,6 +497,8 @@ export class Wallet implements WalletOpener {
      * tries again.
      */
     #ensureDepositForServe(signal: AbortSignal | undefined): Promise<void> {
+        // The grant's own deposit holds its tickets' boxes.
+        if (this.#grantId !== 0n) return Promise.resolve()
         return this.#serialized(signal, async () => {
             if (this.#depositReady || this.#optInPending()) return
             let d: MbrDeposit
@@ -482,6 +535,7 @@ export class Wallet implements WalletOpener {
      * opt-in to show (#awaitOptIn). Go's PrepareDeposit.
      */
     async prepareDeposit(signal?: AbortSignal): Promise<void> {
+        if (this.#grantId !== 0n) return
         if (this.#optInPending()) return this.#awaitOptIn(signal)
         if (this.#depositReady) return
         let optedIn: boolean
@@ -580,6 +634,12 @@ export class Wallet implements WalletOpener {
         return txid
     }
 
+    // The grant a ticket of this wallet's names in its open and its endings,
+    // which pay the payer's share back to it.
+    #grantOf(): { grantId?: bigint } {
+        return this.#grantId === 0n ? {} : { grantId: this.#grantId }
+    }
+
     // graceSeconds is the grace global the open was checked against, which
     // the refund watchdog times its first read by.
     #handle(
@@ -590,6 +650,8 @@ export class Wallet implements WalletOpener {
         const signer = this.#signer
         const payer = signer.address
         const log = this.#log
+        const grant = this.#grantOf()
+        const canPayFee = () => this.#canPayFee()
         const ids = () => ({
             ticketIdRaw: decodeTicketId(fields.ticketId),
             operatorId: BigInt(fields.operator.id),
@@ -598,20 +660,24 @@ export class Wallet implements WalletOpener {
         const readClaim = async (a: SettleArgs, signal?: AbortSignal): Promise<ClaimVerdict> =>
             judgeClaim(a, await chain.readTicketBox(decodeTicketId(fields.ticketId), signal))
         // outerFeeOnly: the payer read the box and expects the call not to finalize.
-        const settleAt = (a: SettleArgs, signal?: AbortSignal, outerFeeOnly = false) =>
-            chain.settleStandalone(
+        const settleAt = async (a: SettleArgs, signal?: AbortSignal, outerFeeOnly = false) => {
+            const ticketIdRaw = decodeTicketId(fields.ticketId)
+            await canPayFee()
+            return chain.settleStandalone(
                 {
-                    ticketIdRaw: decodeTicketId(fields.ticketId),
+                    ticketIdRaw,
                     args: a,
                     maxPrice: BigInt(fields.maxPrice),
                     payer,
                     operatorOwnerAddr: fields.operator.ownerAddr,
                     operatorId: BigInt(fields.operator.id),
                     nodeId: BigInt(fields.operator.nodeId),
+                    ...grant,
                     ...(outerFeeOnly ? { outerFeeOnly } : {}),
                 },
                 signal,
             )
+        }
         // A config that can't be read is no evidence of resolveFrozen, and a
         // freeze on an escrow without it is locked for good.
         const resolvesFrozen = async (signal?: AbortSignal): Promise<boolean> => {
@@ -707,16 +773,26 @@ export class Wallet implements WalletOpener {
                 } catch (err) {
                     throw new Error(`wallet: protest: ${message(err)}`, { cause: err })
                 }
-                return wrap('protest', chain.protest(call, signal))
+                return wrap('protest', canPayFee().then(() => chain.protest(call, signal)))
             },
             async refundInactive(signal) {
-                return wrap('refund-inactive', (async () => chain.refundInactive({ ...ids(), payer }, signal))())
+                return wrap(
+                    'refund-inactive',
+                    (async () => {
+                        const call: RefundInactiveCall = { ...ids(), payer, ...grant }
+                        await canPayFee()
+                        return chain.refundInactive(call, signal)
+                    })(),
+                )
             },
             async settleLapsed(signal) {
                 return wrap(
                     'settle-lapsed',
-                    (async () =>
-                        chain.settleLapsed({ ...ids(), operatorOwnerAddr: fields.operator.ownerAddr, payer }, signal))(),
+                    (async () => {
+                        const call: SettleLapsedCall = { ...ids(), operatorOwnerAddr: fields.operator.ownerAddr, payer, ...grant }
+                        await canPayFee()
+                        return chain.settleLapsed(call, signal)
+                    })(),
                 )
             },
             // Lets the Client see an atomic settle land and drop the journal

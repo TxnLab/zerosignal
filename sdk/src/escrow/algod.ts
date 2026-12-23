@@ -13,13 +13,19 @@ import algosdk, { ABIMethod, Address, AtomicTransactionComposer, OnApplicationCo
 import {
     SECONDS_PER_DAY,
     type TicketRecord,
+    decodeGrantKeyRecord,
+    decodeGrantRecord,
     decodeNodeRecord,
     decodeOperatorRecord,
     decodeTicketRecord,
     endingAccounts,
     endingBoxReferences,
     freeQuotaBoxKey,
+    grantBoxKey,
+    grantKeyBoxKey,
+    grantKeyView,
     grantSettleOpUps,
+    grantView,
     nodeBoxKey,
     opUpsForRingOpcodes,
     operatorBoxKey,
@@ -30,7 +36,7 @@ import {
 
 import type { SettleSubmission } from '../ack.js'
 import type { PayerDeposit } from '../mbr.js'
-import type { EscrowCall, SettleOutcome } from '../parts.js'
+import type { EscrowCall, GrantReading, SettleOutcome } from '../parts.js'
 import { type Clock, type Logger, type Signer, SignerAddressError, discardLogger } from '../ports.js'
 import { untilAborted } from '../sleep.js'
 import type {
@@ -42,6 +48,7 @@ import type {
     SettleLapsedCall,
 } from '../wallet.js'
 import { addDepositMbr, escrowMethod, withReadBudget } from './calls.js'
+import { OPEN_FROM_GRANT_SIGNATURE } from './open.js'
 import { enrichSubmitError } from './revert.js'
 
 export interface AlgodEscrowChainOptions {
@@ -173,6 +180,7 @@ export class AlgodEscrowChain implements EscrowChain {
             usdcAssetId: g.usdcAssetId,
             settlementGraceDefault: g.settlementGraceDefault,
             resolvesFrozen: g.resolvesFrozen === true,
+            hasGrants: g.hasGrants === true,
         }
     }
 
@@ -241,7 +249,7 @@ export class AlgodEscrowChain implements EscrowChain {
 
     // Go's readGlobals: usdc and treasury are required, a contract missing
     // either is misconfigured. The same fetch answers whether the program
-    // routes resolveFrozen.
+    // routes resolveFrozen and openFromGrant.
     async #readGlobals(signal?: AbortSignal): Promise<Globals> {
         const app = await this.#application(signal)
         const kv = globalStateOf(app)
@@ -267,6 +275,7 @@ export class AlgodEscrowChain implements EscrowChain {
             usdcAssetId: BigInt(usdc.uint),
             settlementGraceDefault: grace === undefined ? 0n : BigInt(grace.uint),
             resolvesFrozen: programHasMethod(app.params?.approvalProgram, RESOLVE_FROZEN_SIGNATURE),
+            hasGrants: programHasMethod(app.params?.approvalProgram, OPEN_FROM_GRANT_SIGNATURE),
             treasury: new Address(trea.bytes).toString(),
             paused: paus !== undefined && paus.uint !== 0n,
         }
@@ -534,17 +543,34 @@ export class AlgodEscrowChain implements EscrowChain {
     /** The ticket's box, or null once it is gone (Go's ReadTicketBox). */
     async readTicketBox(ticketIdRaw: Uint8Array, signal?: AbortSignal): Promise<TicketRecord | null> {
         checkLen('ticket id', ticketIdRaw, TICKET_ID_LEN)
-        let value: Uint8Array
+        const value = await this.#box('ticket', ticketBoxKey(ticketIdRaw), signal)
+        return value === null ? null : decodeTicketRecord(value)
+    }
+
+    /**
+     * A grant and an agent's key on it as checkGrant takes them (Go's
+     * Client.ReadGrant). The two boxes are separate reads, so a ticket opened
+     * between them can still make an open revert that they say is allowed.
+     */
+    async readGrant(grantId: bigint, agent: string, signal?: AbortSignal): Promise<GrantReading> {
+        const [mbr, grant, key] = await Promise.all([
+            untilAborted(this.#ticketMbrOnce(), signal),
+            this.#box('grant', grantBoxKey(grantId), signal),
+            this.#box('grant key', grantKeyBoxKey(grantId, agent), signal),
+        ])
+        return {
+            grant: grant === null ? null : grantView(decodeGrantRecord(grantId, grant), mbr),
+            key: key === null ? null : grantKeyView(decodeGrantKeyRecord(grantId, agent, key)),
+        }
+    }
+
+    async #box(what: string, key: Uint8Array, signal?: AbortSignal): Promise<Uint8Array | null> {
         try {
-            const box = await this.#algod
-                .getApplicationBoxByName(this.#appId, ticketBoxKey(ticketIdRaw))
-                .do(undefined, this.#opts(signal))
-            value = box.value
+            return (await this.#algod.getApplicationBoxByName(this.#appId, key).do(undefined, this.#opts(signal))).value
         } catch (err) {
             if (isNotFound(err)) return null
-            throw new Error(`escrow: fetch ticket box: ${message(err)}`, { cause: err })
+            throw new Error(`escrow: fetch ${what} box: ${message(err)}`, { cause: err })
         }
-        return decodeTicketRecord(value)
     }
 
     // ---- plumbing ----

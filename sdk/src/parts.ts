@@ -8,6 +8,7 @@
 // (WalletOpener), and the ticket journal. A host supplies any it builds
 // itself; the Client builds the rest from Config.
 
+import type { Grant, GrantKey } from '@txnlab/zs-proto/grant'
 import type { OperatorDetailsModel } from '@txnlab/zs-proto/inject'
 import {
     type BytesSigner,
@@ -339,6 +340,21 @@ export interface WalletOpener {
      * carry no fee breakdown.
      */
     protocolFeeBps?(signal?: AbortSignal): Promise<number>
+    /**
+     * The spending grant this wallet opens its tickets from, as a reserve names
+     * it; '' when it pays with its own funds. Optional, with readGrant: dispatch
+     * names the grant on each reserve, and reads it to pass over nodes it can't
+     * pay. Go's GrantSpender.
+     */
+    grantId?(): string
+    /** The grant and this wallet's key on it. */
+    readGrant?(signal?: AbortSignal): Promise<GrantReading>
+}
+
+/** A spending grant and an agent's key on it, each null when it isn't on chain. */
+export interface GrantReading {
+    grant: Grant | null
+    key: GrantKey | null
 }
 
 /**

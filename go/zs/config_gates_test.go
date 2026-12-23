@@ -611,7 +611,7 @@ func TestWalletChain_LapseAndResettleSubmit(t *testing.T) {
 		call   func() (string, error)
 	}{
 		{"settleLapsed", func() (string, error) { return chain.lapse(ctx, rec, box) }},
-		{"refundInactive", func() (string, error) { return chain.refund(ctx, rec) }},
+		{"refundInactive", func() (string, error) { return chain.refund(ctx, rec, box) }},
 		{"settle", func() (string, error) { return chain.resettle(ctx, rec, box) }},
 		{"settle", func() (string, error) { return chain.freeze(ctx, rec, box, frozeAt) }},
 		{"settle", func() (string, error) { return chain.accept(ctx, rec, box, acceptAt) }},

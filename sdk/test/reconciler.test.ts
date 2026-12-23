@@ -19,6 +19,7 @@ import { describe, expect, it } from 'vitest'
 
 import { settleArgsOf } from '../src/ack.js'
 import type { SpendGuard } from '../src/config.js'
+import { AgentUnfundedError, isAgentUnfunded } from '../src/grant.js'
 import { resolveNetwork } from '../src/network.js'
 import { type OpenHandle, type TicketJournal, memoryJournal } from '../src/parts.js'
 import type { Signer } from '../src/ports.js'
@@ -592,6 +593,25 @@ describe('Reconciler', () => {
         })
     })
 
+    // An agent that can't pay is no failure of the ticket's: the row stays, to
+    // be finished once the node or the grant's owner has ended it. Go's
+    // TestReconciler_UnfundedAgentKeepsTheRow.
+    it("keeps an unfunded agent's row, counting no failure", async () => {
+        const j = memoryJournal()
+        await put(j, openRec())
+        const chain = new FakeChain()
+        chain.boxes.set('T', box(STATUS_OPEN, 0, -MIN))
+        chain.callErr = new Error('wallet: refund-inactive', { cause: new AgentUnfundedError() })
+        const { r, log } = testReconciler(j, chain)
+        for (let i = 0; i < RECONCILE_MAX_FAILURES + 2; i++) await r.sweep()
+        expect(chain.calls).toHaveLength(RECONCILE_MAX_FAILURES + 2)
+        expect(await ids(j)).toEqual(['T'])
+        expect(log.logged.filter((l) => l.level === 'warn')).toEqual([])
+        chain.boxes.set('T', null)
+        await r.sweep()
+        expect(await ids(j)).toEqual([])
+    })
+
     it('sweeps at once on start, then each interval, and close stops the loop', async () => {
         const j = memoryJournal()
         await put(j, openRec())
@@ -620,7 +640,7 @@ describe('Reconciler', () => {
         let seen: AbortSignal | undefined
         const chain = new FakeChain()
         chain.boxes.set('T', box(STATUS_OPEN, 0, -HOUR))
-        chain.refund = (_rec, signal?: AbortSignal) => {
+        chain.refund = (_rec, _box?: TicketBox | null, signal?: AbortSignal) => {
             seen = signal
             entered()
             return new Promise<string>(() => {}) // a wedged algod that ignores the signal
@@ -869,7 +889,7 @@ describe('walletChain', () => {
     const TICKET_ID = 'NkImzFiSJz3WK6cx7PFU1Q=='
     const PAYER = 'Z'.repeat(58)
 
-    function wallet() {
+    function wallet(grantId = 0n, spendable = 1n) {
         const calls: Record<string, unknown[]> = {}
         const signals: Record<string, AbortSignal | undefined> = {}
         const rec =
@@ -884,21 +904,23 @@ describe('walletChain', () => {
             settleLapsed: rec('settleLapsed', 'LAPSE'),
             settleStandalone: rec('settleStandalone', { txid: 'SETTLE', payerFeeMicroalgos: 5000n }),
             readTicketBox: rec('readTicketBox', null),
+            readGrant: async () => ({ grant: null, key: null }),
+            spendableMicroAlgos: async () => spendable,
         } as unknown as EscrowChain
         const signer = { address: PAYER } as Signer
-        return { w: new Wallet({ chain, signer }), calls, signals }
+        return { w: new Wallet({ chain, signer, grantId }), calls, signals }
     }
 
     const rec = openRec({ ticketId: TICKET_ID, target: { op: 3, node: 4 }, maxPrice: 99n, settle: settled })
     const ids = { ticketIdRaw: decodeTicketId(TICKET_ID), operatorId: 3n, nodeId: 4n }
-    const owned = { ...box(STATUS_OPEN, 0, 0), operatorOwnerAddr: 'BOXOWNER' } as TicketBox
+    const owned = { ...box(STATUS_OPEN, 0, 0), operatorOwnerAddr: 'BOXOWNER', grantId: 0n } as TicketBox
 
     // The box's owner is the one the contract pays.
     it('acts as the payer on the journaled ticket, paying the box owner', async () => {
         const { w, calls, signals } = wallet()
         const chain = walletChain(w)!
         const signal = new AbortController().signal
-        expect(await chain.refund(rec, signal)).toBe('REFUND')
+        expect(await chain.refund(rec, owned, signal)).toBe('REFUND')
         expect(await chain.lapse(rec, owned, signal)).toBe('LAPSE')
         expect(await chain.resettle(rec, owned, signal)).toBe('SETTLE')
         expect(await chain.readBox(TICKET_ID, signal)).toBeNull()
@@ -909,6 +931,45 @@ describe('walletChain', () => {
             readTicketBox: [decodeTicketId(TICKET_ID)],
         })
         for (const name of Object.keys(calls)) expect(signals[name], name).toBe(signal)
+    })
+
+    // A swept row ends as its box says it was paid for: the same key may have
+    // opened it from another grant, or with its own funds. A row with no box
+    // read is taken to be the wallet's own. Go's
+    // TestWalletChain_EndsWithTheBoxesGrant.
+    it("ends with the box's grant, not the wallet's", async () => {
+        const { w, calls } = wallet(7n)
+        const chain = walletChain(w)!
+        const signal = new AbortController().signal
+        const cases: [TicketBox | null, bigint | undefined][] = [
+            [{ ...owned, grantId: 0n }, undefined],
+            [{ ...owned, grantId: 9n }, 9n],
+            [null, 7n],
+        ]
+        for (const [b] of cases) {
+            await chain.refund(rec, b, signal)
+            await chain.lapse(rec, b, signal)
+            await chain.resettle(rec, b, signal)
+        }
+        for (const name of ['refundInactive', 'settleLapsed', 'settleStandalone']) {
+            expect(calls[name]!.map((c) => (c as { grantId?: bigint }).grantId), name).toEqual(cases.map(([, id]) => id))
+        }
+    })
+
+    it('sends nothing for an agent with nothing to pay a fee', async () => {
+        const { w, calls } = wallet(7n, 0n)
+        const chain = walletChain(w)!
+        const signal = new AbortController().signal
+        for (const call of [
+            chain.refund(rec, owned, signal),
+            chain.lapse(rec, owned, signal),
+            chain.resettle(rec, owned, signal),
+            chain.freeze(rec, owned, settled, signal),
+            chain.accept(rec, owned, settled, signal),
+        ]) {
+            expect(isAgentUnfunded(await call.catch((e: unknown) => e))).toBe(true)
+        }
+        expect(calls).toEqual({})
     })
 
     // A freeze sends the args it is handed, not the row's, and takes the
@@ -964,7 +1025,7 @@ describe('walletChain', () => {
         expect(calls.settleStandalone).toBeUndefined()
         const bad = { ...rec, ticketId: 'AAAA' }
         const s = new AbortController().signal
-        await expect(chain.refund(bad, s)).rejects.toThrow(/^wallet: refund-inactive: /)
+        await expect(chain.refund(bad, owned, s)).rejects.toThrow(/^wallet: refund-inactive: /)
         await expect(chain.lapse(bad, owned, s)).rejects.toThrow(/^wallet: settle-lapsed: /)
         await expect(chain.resettle(bad, owned, s)).rejects.toThrow(/^wallet: re-settle: /)
     })

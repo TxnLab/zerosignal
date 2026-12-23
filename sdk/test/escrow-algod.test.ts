@@ -11,6 +11,9 @@ import { readFileSync } from 'node:fs'
 
 import algosdk, { ABIMethod, OnApplicationComplete, type ABIValue } from 'algosdk'
 import {
+    GRANT_KEY_RECORD_SIZE,
+    GRANT_RECORD_SIZE,
+    GRANT_STATUS_ACTIVE,
     NODE_RECORD_SIZE,
     OPERATOR_RECORD_SIZE,
     SECONDS_PER_DAY,
@@ -28,6 +31,7 @@ import {
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import { RESOLVE_FROZEN_SIGNATURE, programHasMethod, settleOutcomeOf } from '../src/escrow/algod.js'
+import { OPEN_FROM_GRANT_SIGNATURE } from '../src/escrow/open.js'
 import { ESCROW_METHOD_SIGNATURES } from '../src/escrow/generated/abi.js'
 import { APP_SPEC } from '../src/escrow/generated/ZeroSignalEscrowClient.js'
 import {
@@ -388,6 +392,7 @@ describe('AlgodEscrowChain config', () => {
             usdcAssetId: USDC,
             settlementGraceDefault: 600n,
             resolvesFrozen: false,
+            hasGrants: false,
         })
         await chain.config()
         expect(fake.paths.filter((p) => p === `/v2/applications/${APP}`)).toHaveLength(1)
@@ -399,16 +404,17 @@ describe('AlgodEscrowChain config', () => {
         expect(Buffer.from(ABIMethod.fromSignature(RESOLVE_FROZEN_SIGNATURE).getSelector()).toString('hex')).toBe('5825a047')
     })
 
-    // Go's TestReadGlobals_ProbesResolveFrozen: the same application read
-    // answers whether the program routes resolveFrozen.
+    // Go's TestReadGlobals_ProbesMethods: the same application read answers
+    // whether the program routes resolveFrozen, and whether openFromGrant.
     it.each([
-        ['routes resolveFrozen', true, true],
-        ['routes other methods only', false, false],
-    ] as const)('probes the approval program for resolveFrozen: %s', async (_name, withIt, want) => {
+        ['routes both', [RESOLVE_FROZEN_SIGNATURE, OPEN_FROM_GRANT_SIGNATURE], true, true],
+        ['routes resolveFrozen', [RESOLVE_FROZEN_SIGNATURE], true, false],
+        ['routes openFromGrant', [OPEN_FROM_GRANT_SIGNATURE], false, true],
+        ['routes other methods only', [], false, false],
+    ] as const)('probes the approval program: %s', async (_name, methods, resolvesFrozen, hasGrants) => {
         const sel = (sig: string) => [0x80, 0x04, ...ABIMethod.fromSignature(sig).getSelector()]
-        const settle = sel(ESCROW_METHOD_SIGNATURES.settle!)
-        fake.approvalProgram = Uint8Array.from([0x0a, 0x31, 0x1b, 0x41, ...settle, ...(withIt ? sel(RESOLVE_FROZEN_SIGNATURE) : [])])
-        expect((await newChain().config()).resolvesFrozen).toBe(want)
+        fake.approvalProgram = Uint8Array.from([0x0a, 0x31, 0x1b, 0x41, ...sel(ESCROW_METHOD_SIGNATURES.settle!), ...methods.flatMap(sel)])
+        expect(await newChain().config()).toMatchObject({ resolvesFrozen, hasGrants })
     })
 
     // Go's TestProgramHasMethod_EmbeddedApprovalRoutesResolveFrozen: the
@@ -761,6 +767,59 @@ describe('AlgodEscrowChain settle calls', () => {
         it('refuses an id that is not 16 bytes', async () => {
             await expect(chain.readTicketBox(new Uint8Array(15))).rejects.toThrow('escrow: ticket id must be 16 bytes (got 15)')
             expect(fake.paths).toEqual([])
+        })
+    })
+
+    // Go's TestCheckGrant reads through ReadGrant: the tickets the deposit
+    // still backs come from the ticket MBR, and a box that isn't there is a
+    // null record.
+    describe('readGrant', () => {
+        const until = TODAY * SECONDS_PER_DAY + 3600n
+        const grantBox = () => {
+            const b = new Uint8Array(GRANT_RECORD_SIZE)
+            const v = new DataView(b.buffer)
+            b[32] = Number(GRANT_STATUS_ACTIVE)
+            v.setBigUint64(33, 500_000n) // usdcBalance
+            v.setBigUint64(41, 3n * 115_300n) // algoBalance: three ticket boxes
+            v.setBigUint64(49, 1n) // openTickets
+            v.setBigUint64(65, until) // expiresAt
+            return b
+        }
+        const keyBox = () => {
+            const b = new Uint8Array(GRANT_KEY_RECORD_SIZE)
+            const v = new DataView(b.buffer)
+            b[0] = Number(GRANT_STATUS_ACTIVE)
+            v.setBigUint64(1, until) // expiresAt
+            v.setBigUint64(9, 200_000n) // maxPerTicket
+            return b
+        }
+        const grantName = b64(grantBoxKey(9n))
+        const keyName = b64(grantKeyBoxKey(9n, PAYER))
+
+        it("reads the grant and this agent's key on it", async () => {
+            fake.simAnswers.mbrForTicket = { value: 115_300n }
+            fake.boxes.set(grantName, grantBox())
+            fake.boxes.set(keyName, keyBox())
+            const got = await chain.readGrant(9n, PAYER)
+            expect(got.grant).toMatchObject({ active: true, expiresAt: until, balance: 500_000n, freeSlots: 2n })
+            expect(got.key).toMatchObject({ active: true, expiresAt: until, maxPerTicket: 200_000n })
+
+            fake.boxes.delete(keyName)
+            expect(await chain.readGrant(9n, PAYER)).toMatchObject({ grant: { active: true }, key: null })
+            fake.boxes.delete(grantName)
+            expect(await chain.readGrant(9n, PAYER)).toEqual({ grant: null, key: null })
+        })
+
+        it.each([
+            ['grant', grantName, 503, /^escrow: fetch grant box: .*503/],
+            ['key', keyName, 503, /^escrow: fetch grant key box: .*503/],
+            ['truncated grant', grantName, grantBox().slice(0, 100), /grant/i],
+        ] as [string, string, number | Uint8Array, RegExp][])('passes on an unreadable %s', async (_name, box, value, want) => {
+            fake.simAnswers.mbrForTicket = { value: 115_300n }
+            fake.boxes.set(grantName, grantBox())
+            fake.boxes.set(keyName, keyBox())
+            fake.boxes.set(box, value)
+            await expect(chain.readGrant(9n, PAYER)).rejects.toThrow(want)
         })
     })
 

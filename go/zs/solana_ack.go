@@ -245,6 +245,7 @@ func (w *SolanaWallet) ending(ctx context.Context, what string, t *zsescrow.Tick
 		TicketID:   id,
 		RentPayer:  t.RentPayer,
 		Payer:      w.payer,
+		Grant:      t.Grant(w.deployment),
 	}
 	if err := w.refundFallback(ctx, what, &e); err != nil {
 		return zsescrow.Ending{}, err
@@ -269,6 +270,9 @@ func (w *SolanaWallet) ownsTicket(what string, t *zsescrow.Ticket) error {
 // signature beside the error, so a caller can look before it sends another;
 // rpc.ErrExpired in the chain says it never can land.
 func (w *SolanaWallet) send(ctx context.Context, what string, ixs []solana.Instruction, fee uint64) (solanaAck, error) {
+	if err := w.canPayFee(ctx); err != nil {
+		return solanaAck{}, fmt.Errorf("solana wallet: %s: %w", what, err)
+	}
 	bh, err := w.rpc.GetLatestBlockhash(ctx, rentCommitment)
 	if err != nil {
 		return solanaAck{}, fmt.Errorf("solana wallet: %s: blockhash: %w", what, err)
@@ -303,18 +307,22 @@ func (w *SolanaWallet) send(ctx context.Context, what string, ixs []solana.Instr
 	return res, nil
 }
 
-// refundFallback passes the treasury's USDC account, writable, when the
-// payer's own token account can't take a refund the ending may pay, so the
-// refund is forfeited to it as Algorand's payOrForfeit forfeits it. Otherwise
-// the ending leaves it out: a write lock on the one protocol-wide account
-// would put every settle in one lane. The treasury comes from the Config,
-// which set_config can change.
+// refundFallback passes the treasury's USDC account, writable, when the token
+// account a refund goes to (the payer's, or that of the grant that paid) can't
+// take one, so the refund is forfeited to it as Algorand's payOrForfeit
+// forfeits it. Otherwise the ending leaves it out: a write lock on the one
+// protocol-wide account would put every settle in one lane. The treasury comes
+// from the Config, which set_config can change.
 func (w *SolanaWallet) refundFallback(ctx context.Context, what string, e *zsescrow.Ending) error {
-	acct, err := getAccount(ctx, w.rpc, w.payerUSDC)
-	if err != nil {
-		return fmt.Errorf("solana wallet: %s: read the payer's token account: %w", what, err)
+	owner, usdc := w.payer, w.payerUSDC
+	if !e.Grant.IsZero() {
+		owner, usdc = e.Grant, w.deployment.TokenAccount(e.Grant)
 	}
-	if canReceiveRefund(acct, w.deployment.Mint, w.payer) {
+	acct, err := getAccount(ctx, w.rpc, usdc)
+	if err != nil {
+		return fmt.Errorf("solana wallet: %s: read the token account the refund goes to: %w", what, err)
+	}
+	if canReceiveRefund(acct, w.deployment.Mint, owner) {
 		return nil
 	}
 	cfg, err := getAccount(ctx, w.rpc, w.deployment.Config())

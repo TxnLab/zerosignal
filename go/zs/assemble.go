@@ -187,10 +187,17 @@ func buildSolanaWallet(ctx context.Context, cfg Config, rc rpc.Client, program s
 	if err != nil {
 		return nil, fmt.Errorf("zs: read escrow config: %w", err)
 	}
+	var grantAddr solana.PublicKey
+	if cfg.GrantID != "" {
+		if _, grantAddr, err = parseGrantID(ticket.RailSolana, cfg.GrantID); err != nil {
+			return nil, fmt.Errorf("zs: grant id: %w", err)
+		}
+	}
 	return NewSolanaWallet(rctx, SolanaWalletConfig{
 		RPC:          rc,
 		Deployment:   zsescrow.Deployment{Program: program, Mint: c.USDCMint},
 		Signer:       cfg.SolanaSigner,
+		Grant:        grantAddr,
 		DepositSlots: uint64(cfg.ConcurrentSlots),
 		Logger:       cfg.Logger,
 	})
@@ -208,10 +215,17 @@ func buildWallet(ctx context.Context, cfg Config, ac algod.Config, appID uint64,
 	if err := ec.RefreshConfig(rctx, simulateSender(ac, cfg.Signer.Address())); err != nil {
 		return nil, fmt.Errorf("zs: read escrow config: %w", err)
 	}
+	var grantID uint64
+	if cfg.GrantID != "" {
+		if grantID, _, err = parseGrantID(ticket.RailAlgorand, cfg.GrantID); err != nil {
+			return nil, fmt.Errorf("zs: grant id: %w", err)
+		}
+	}
 	return NewWallet(WalletConfig{
 		Escrow:       ec,
 		Keystore:     cfg.Signer,
 		PayerAddr:    cfg.Signer.Address(),
+		GrantID:      grantID,
 		DepositSlots: uint64(cfg.ConcurrentSlots),
 		Logger:       cfg.Logger,
 	})

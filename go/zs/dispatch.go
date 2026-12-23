@@ -30,6 +30,7 @@ import (
 
 	"github.com/TxnLab/zerosignal/go/escrow"
 	"github.com/TxnLab/zerosignal/go/freecredit"
+	"github.com/TxnLab/zerosignal/go/grant"
 	"github.com/TxnLab/zerosignal/go/inject"
 	"github.com/TxnLab/zerosignal/go/pricing"
 	protorelay "github.com/TxnLab/zerosignal/go/relay"
@@ -515,6 +516,18 @@ func (s *Client) dispatch(ctx context.Context, em emitter, t turn) {
 	if !s.prepareDeposit(ctx, em, endpoint) {
 		return
 	}
+	// grants is what the candidates came to under the spending grant that pays,
+	// if one does. A grant no node could be paid from ends the request here,
+	// before one holds a slot for it.
+	grants := grantTurn{id: s.grant.id()}
+	if s.grant != nil {
+		g, refusal := s.grant.standing(ctx)
+		if refusal != grant.Allowed {
+			em.fail(grantError(grants.id, model, refusal))
+			return
+		}
+		grants.grant = g
+	}
 
 	var busyHint time.Duration
 	// anyBusy records that SOME candidate answered 429, sticky across sweeps.
@@ -695,6 +708,14 @@ func (s *Client) dispatch(ctx context.Context, em emitter, t turn) {
 			if ctx.Err() != nil {
 				break
 			}
+			// Before the relay pick, so a node the grant can't pay is never
+			// reported as a gap in the relay fleet.
+			if grants.passOver(s.deployment.Rail, op, modelFor(wireIDs, op, model)) {
+				s.log.Debug("the spending grant can't pay this operator; skipping",
+					opAttr(op),
+					slog.String("endpoint", endpoint))
+				continue
+			}
 			// Transport-privacy: pick the relay hop for this target. nil hop =
 			// privacy off (direct send); ErrNoRelay = privacy on but no eligible
 			// relay → skip this candidate, never route direct.
@@ -731,6 +752,7 @@ func (s *Client) dispatch(ctx context.Context, em emitter, t turn) {
 				MaxOutputCount: opMaxOutput,
 				Stream:         wantsStream,
 				PayerAddr:      s.wallet.PayerAddr(),
+				GrantID:        grants.id,
 				// Tell the node which bound sized InputCount so it re-measures the
 				// decrypted body with the same function. A pre-9.2 target is sent
 				// v1, which it reads as its default.
@@ -1057,6 +1079,21 @@ func (s *Client) dispatch(ctx context.Context, em emitter, t turn) {
 					opAttr(op),
 					relayAttr(hop),
 					slog.String("endpoint", endpoint))
+			case outcomeGrant:
+				anyRefusal = true // as outcomeFreeBudget
+				refusal, _ := AsGrantRefusal(err)
+				s.log.Info("operator refused the spending grant",
+					opAttr(op),
+					relayAttr(hop),
+					slog.String("endpoint", endpoint),
+					slog.String("code", string(refusal.Reason)))
+				if !refusal.Reason.EveryNode() {
+					s.grant.forget()
+				} else if r := s.grant.recheck(ctx); r != grant.Allowed {
+					em.fail(grantError(grants.id, model, r))
+					return
+				}
+				grants.refuse(refusal.Reason)
 			case outcomePayerRefusal:
 				// Iterating would not just waste reserves, it would misreport the
 				// condition as congestion. Surface the node's own code and message:
@@ -1196,8 +1233,9 @@ func (s *Client) dispatch(ctx context.Context, em emitter, t turn) {
 	// 400 ahead of the retryable 503 would wrongly tell the client to give
 	// up. Those retryable outcomes win below, and so does a spend-cap refusal:
 	// its candidate also passed the gate, and the cap is what the payer can
-	// change.
-	if toolFactorMissing && !anyBusy && !relayUnavailable && !capRefused {
+	// change. A node the grant kept from serving may have the tool too.
+	grantErr := grants.failure(model)
+	if toolFactorMissing && !anyBusy && !relayUnavailable && !capRefused && grantErr == nil {
 		em.fail(newError("unsupported_tool",
 			fmt.Sprintf("no operator serves a built-in image tool for model %s — the model does not advertise an image-tool factor", model)))
 		return
@@ -1236,6 +1274,15 @@ func (s *Client) dispatch(ctx context.Context, em emitter, t turn) {
 	if priceRejected && !anyBusy && !relayUnavailable {
 		em.fail(newError("ticket_price_rejected",
 			"every eligible operator returned a ticket whose price failed verification (mis-priced or internally inconsistent)"))
+		return
+	}
+	// The spending grant kept an operator from serving this, no operator was
+	// merely busy, and none was left unreachable on the last sweep, so none is
+	// known that the grant would pay. Only its owner can change that, which
+	// operators_busy would not say.
+	if grantErr != nil && !anyBusy && !lastSweepTransient {
+		s.grant.forget()
+		em.fail(grantErr)
 		return
 	}
 	// A free tier refused, no operator was merely busy, and none was left
@@ -2661,20 +2708,32 @@ func bandByResponsiveness(ops []Operator, preferred *Operator, lat RelayLatency,
 // the payer's own submit of the same open would have answered that. It stays
 // paid, as Error.Paid says of any node's word that the open did not land, so
 // the reservation is held and the watchdog still drives the ticket.
-func (s *Client) recheckDepositOnRefusedOpen(ticketID string, next nonStreamResponder) nonStreamResponder {
+//
+// A payer on a spending grant has no pool. Its open fails for a limit another
+// ticket reached since the node checked the grant, which the refusal names by
+// its grant.Reason, and the turn ends with that.
+func (s *Client) recheckDepositOnRefusedOpen(ticketID, model string, next nonStreamResponder) nonStreamResponder {
 	return func(em emitter, resp *http.Response, body []byte) error {
 		if resp.StatusCode != http.StatusPaymentRequired || resp.Header.Get(wire.ResponseKeyHeader) != "" ||
 			openAIErrorCode(body) != "payment_verification_failed" {
 			return next(em, resp, body)
 		}
 		var err error
-		if category := openRefusalCategory(body); poolRefusal(category) {
+		category := openRefusalCategory(body)
+		limit, ofGrant := grant.ParseReason(category)
+		switch {
+		case s.grant != nil && ofGrant:
+			s.log.Warn("node refused the open: the spending grant won't pay for it",
+				slog.String("ticket_id", ticketID), slog.String("category", category))
+			em.fail(grantError(s.grant.id(), model, limit))
+		case s.grant == nil && poolRefusal(category):
 			s.log.Warn("node refused the open: the prepaid pool has no free slot",
 				slog.String("ticket_id", ticketID), slog.String("category", category))
 			em.fail(s.poolExhaustedError())
-		} else {
+		default:
 			err = next(em, resp, body)
 		}
+		s.grant.forget()
 		if r, ok := s.wallet.(DepositRechecker); ok {
 			r.RecheckDeposit()
 		}
@@ -2947,7 +3006,7 @@ func (s *Client) runSealed(
 
 	nonStreamRespond := s.buildNonStreamResponder(ctx, ephemeral, txID, ticket, op, sh, timer, endpoint, model, usdRate, openFees, hop)
 	if openGroup != "" {
-		nonStreamRespond = s.recheckDepositOnRefusedOpen(ticket.TicketID, nonStreamRespond)
+		nonStreamRespond = s.recheckDepositOnRefusedOpen(ticket.TicketID, model, nonStreamRespond)
 	}
 
 	// Transport-privacy routing. With no hop, send directly to the target

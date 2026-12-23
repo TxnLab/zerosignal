@@ -20,6 +20,7 @@ const GENESIS = new Uint8Array(32).fill(7)
 const h = vi.hoisted(() => ({
     built: [] as { opts: AlgodEscrowChainOptions; signal: AbortSignal | undefined }[],
     refresh: (_signal: AbortSignal | undefined): Promise<void> => Promise.resolve(),
+    hasGrants: true,
     // The genesis read Client.create makes after the wallet's; a stand-in so
     // no test reaches a real algod.
     params: (): Promise<unknown> => Promise.resolve({ genesisHash: new Uint8Array(32).fill(7) }),
@@ -49,6 +50,8 @@ vi.mock('../src/escrow/algod.js', async (importOriginal) => {
         protocolFeeBps(): Promise<number> {
             return Promise.resolve(30)
         }
+        config = async () => ({ hasGrants: h.hasGrants })
+        readGrant = async () => ({ grant: null, key: null })
     }
     return { ...real, AlgodEscrowChain: StandInChain, suggestedParams: () => h.params() }
 })
@@ -101,6 +104,7 @@ const stalls = (signal: AbortSignal | undefined) =>
 afterEach(() => {
     h.built.length = 0
     h.refresh = () => Promise.resolve()
+    h.hasGrants = true
     h.params = () => Promise.resolve({ genesisHash: GENESIS })
     h.reserveCalls.length = 0
     vi.restoreAllMocks()
@@ -122,6 +126,26 @@ describe('Client.create building the wallet', () => {
         await flush()
         expect(c.feeRate()).toBe(30)
         c.close()
+    })
+
+    // The grant reaches the wallet, dispatch and the sealed phase, and an
+    // escrow deployed before grants refuses it here rather than at the first
+    // request.
+    it('pays from the configured grant, on an escrow that has them', async () => {
+        const c = await Client.create({ ...base, grantId: '7' })
+        expect(c.config.wallet!.grantId!()).toBe('7')
+        expect(partsOf.get(c)!.grant!.id).toBe('7')
+        expect(dispatchDepsOf(c, async () => {}).grant).toBe(partsOf.get(c)!.grant)
+        c.close()
+
+        const own = await Client.create(base)
+        expect(partsOf.get(own)!.grant).toBeUndefined()
+        own.close()
+
+        h.hasGrants = false
+        await expect(Client.create({ ...base, grantId: '7' })).rejects.toThrow("has no spending grants, so it can't pay from grant 7")
+        const without = await Client.create(base)
+        without.close()
     })
 
     it('bounds the escrow config read at ESCROW_CONFIG_TIMEOUT_MS, with or without a live caller signal', async () => {

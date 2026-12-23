@@ -2004,9 +2004,23 @@ opt-in: it signs, and the grant pays (SPEC §3a "Spending grants").
 - **API.** Go: package `grant` (`Check`, `CheckStanding`, `ParseReason`); `escrow.ParseGrantID`,
   `ReadGrantBox`, `ReadGrantKeyBox`, `Client.CheckGrant` and `Client.HasGrants`; a `GrantID` on the
   open, settle, lapse and refund arguments; and in `zsescrow` `Grant`, `GrantKey`, their decoders
-  and builders, and a `Grant` on `OpenOfferSpec`, `AckSpec` and `Ending`. TS mirrors each but the
-  box reads. `grant_vectors.json`, `escrow_vectors.json`, `escrow_group_vectors.json` and the
-  `solana_*` fixtures pin them.
+  and builders, and a `Grant` on `OpenOfferSpec`, `AckSpec` and `Ending`. TS mirrors each, with the
+  chain reads in `sdk/`. `grant_vectors.json`, `escrow_vectors.json`, `escrow_group_vectors.json`
+  and the `solana_*` fixtures pin them.
+- **The payer SDKs.** `Config.GrantID` ↔ `Config.grantId` pays for every turn from a grant, and the
+  payer's key is then the agent's. Before any reserve the SDK reads the grant and the key (at most
+  every 30 s) and ends the turn with the reason if neither could pay any node. It passes over nodes
+  below 9.16, operators the grant doesn't approve and, on Algorand, free offers. The limits are the
+  node's to check, at its price. A reason that turns on the node sends the turn to the next one; if
+  none serves, the turn ends with the first reason a node gave, or `no_grant_capacity` when every
+  node was too old. All are refusals of kind `funds`, but `grant_key_too_many_tickets` and
+  `grant_deposit_too_low` are `busy`, since they clear as turns in flight settle.
+- **Tickets an agent can't end.** A standalone ack, a protest, a refund or a lapse needs a fee. An
+  agent key with a balance of zero sends none of them (`ErrAgentUnfunded` ↔ `AgentUnfundedError`);
+  the refund watchdog and the reconciler leave its ticket to the node or the grant's owner.
+- **Host interfaces.** Go's `EscrowChain` gains `ReadGrant`. In TS `WalletOpener.grantId` /
+  `readGrant` and `EscrowChain.readGrant` are optional, so a host's own keep compiling; a `Wallet`
+  on a grant needs the last.
 
 ---
 

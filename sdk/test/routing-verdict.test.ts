@@ -11,7 +11,17 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
-import { BadReserveEnvelopeError, BusyError, NoEphemeralError, PayerRefusalError, ReserveHTTPError, SizeError } from '../src/reserve.js'
+import type { GrantReason } from '@txnlab/zs-proto/grant'
+
+import {
+    BadReserveEnvelopeError,
+    BusyError,
+    GrantRefusalError,
+    NoEphemeralError,
+    PayerRefusalError,
+    ReserveHTTPError,
+    SizeError,
+} from '../src/reserve.js'
 import {
     MAX_NODE_RETRY_HINT_MS,
     type ReserveRoute,
@@ -72,6 +82,8 @@ function errorOf(e: VectorError): unknown {
             return new SizeError(code, 'too big')
         case 'payer_refusal':
             return new PayerRefusalError(code, 'spent', retryAfterMs)
+        case 'grant':
+            return new GrantRefusalError(code as GrantReason)
         case 'no_ephemeral':
             return new NoEphemeralError()
         case 'bad_reserve_envelope':
@@ -96,6 +108,7 @@ describe('classifyReserveFailure vectors', () => {
         expect([...outcomes].sort()).toEqual([
             'busy',
             'free_budget',
+            'grant',
             'no_ephemeral',
             'payer_refusal',
             'refused',
