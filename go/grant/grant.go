@@ -67,31 +67,64 @@ type Ticket struct {
 	GraceSeconds uint64
 }
 
-// Reason is why a grant won't pay for a ticket. It is a wire value: a node
-// names it when it refuses a reserve.
+// Reason is why a grant won't pay for a ticket. It is the error code a node
+// refuses the reserve with, and what a payer's caller sees.
 type Reason string
 
 const (
 	// Allowed is the zero Reason: the grant would pay.
 	Allowed Reason = ""
 
-	ReasonTicketTooLong       Reason = "ticket_too_long"
-	ReasonFreeTicket          Reason = "free_ticket"
+	ReasonTicketTooLong       Reason = "grant_ticket_too_long"
+	ReasonFreeTicket          Reason = "grant_free_ticket"
 	ReasonGrantNotFound       Reason = "grant_not_found"
 	ReasonGrantRevoked        Reason = "grant_revoked"
 	ReasonGrantExpired        Reason = "grant_expired"
-	ReasonKeyNotFound         Reason = "key_not_found"
-	ReasonKeyRevoked          Reason = "key_revoked"
-	ReasonKeyExpired          Reason = "key_expired"
-	ReasonOverTicketLimit     Reason = "over_ticket_limit"
-	ReasonOperatorNotApproved Reason = "operator_not_approved"
-	ReasonOverGrantDailyLimit Reason = "over_grant_daily_limit"
-	ReasonOverKeyDailyLimit   Reason = "over_key_daily_limit"
-	ReasonOverKeyTotalLimit   Reason = "over_key_total_limit"
-	ReasonTooManyOpenTickets  Reason = "too_many_open_tickets"
-	ReasonBalanceTooLow       Reason = "balance_too_low"
-	ReasonDepositTooLow       Reason = "deposit_too_low"
+	ReasonKeyNotFound         Reason = "grant_key_not_found"
+	ReasonKeyRevoked          Reason = "grant_key_revoked"
+	ReasonKeyExpired          Reason = "grant_key_expired"
+	ReasonOverTicketLimit     Reason = "grant_key_ticket_limit"
+	ReasonOperatorNotApproved Reason = "grant_operator_not_approved"
+	ReasonOverGrantDailyLimit Reason = "grant_daily_limit"
+	ReasonOverKeyDailyLimit   Reason = "grant_key_daily_limit"
+	ReasonOverKeyTotalLimit   Reason = "grant_key_total_limit"
+	ReasonTooManyOpenTickets  Reason = "grant_key_too_many_tickets"
+	ReasonBalanceTooLow       Reason = "grant_balance_too_low"
+	ReasonDepositTooLow       Reason = "grant_deposit_too_low"
 )
+
+// everyNode says of each Reason whether every node would give it. The others
+// turn on the node: its operator, its price, or how long its tickets run.
+var everyNode = map[Reason]bool{
+	ReasonTicketTooLong:       false,
+	ReasonFreeTicket:          false,
+	ReasonGrantNotFound:       true,
+	ReasonGrantRevoked:        true,
+	ReasonGrantExpired:        true,
+	ReasonKeyNotFound:         true,
+	ReasonKeyRevoked:          true,
+	ReasonKeyExpired:          true,
+	ReasonOverTicketLimit:     false,
+	ReasonOperatorNotApproved: false,
+	ReasonOverGrantDailyLimit: false,
+	ReasonOverKeyDailyLimit:   false,
+	ReasonOverKeyTotalLimit:   false,
+	ReasonTooManyOpenTickets:  true,
+	ReasonBalanceTooLow:       false,
+	ReasonDepositTooLow:       true,
+}
+
+// ParseReason reads an error code as a Reason, and reports whether it is one.
+func ParseReason(code string) (Reason, bool) {
+	r := Reason(code)
+	_, ok := everyNode[r]
+	return r, ok
+}
+
+// EveryNode reports whether every other node would refuse the ticket with r
+// too, so a payer that gets it stops asking. The rest are worth another node:
+// a cheaper one may fit under the limit this one's price passed.
+func (r Reason) EveryNode() bool { return everyNode[r] }
 
 // ApprovesOperator reports whether the grant lets its keys pay operatorID.
 func (g *Grant) ApprovesOperator(operatorID uint64) bool {
@@ -108,18 +141,11 @@ func Check(g *Grant, k *Key, t Ticket, now uint64) Reason {
 		return ReasonTicketTooLong
 	case t.MaxPrice == 0:
 		return ReasonFreeTicket
-	case g == nil:
-		return ReasonGrantNotFound
-	case !g.Active:
-		return ReasonGrantRevoked
-	case now >= g.ExpiresAt:
-		return ReasonGrantExpired
-	case k == nil:
-		return ReasonKeyNotFound
-	case !k.Active:
-		return ReasonKeyRevoked
-	case now >= k.ExpiresAt:
-		return ReasonKeyExpired
+	}
+	if r := CheckStanding(g, k, now); r != Allowed {
+		return r
+	}
+	switch {
 	case t.MaxPrice > k.MaxPerTicket:
 		return ReasonOverTicketLimit
 	case !g.ApprovesOperator(t.OperatorID):
@@ -136,6 +162,27 @@ func Check(g *Grant, k *Key, t Ticket, now uint64) Reason {
 		return ReasonBalanceTooLow
 	case g.FreeSlots == 0:
 		return ReasonDepositTooLow
+	}
+	return Allowed
+}
+
+// CheckStanding is the part of Check that no ticket changes: whether the grant
+// and the key on it may be used at all. A Solana node asks only this of a free
+// turn, which opens no ticket.
+func CheckStanding(g *Grant, k *Key, now uint64) Reason {
+	switch {
+	case g == nil:
+		return ReasonGrantNotFound
+	case !g.Active:
+		return ReasonGrantRevoked
+	case now >= g.ExpiresAt:
+		return ReasonGrantExpired
+	case k == nil:
+		return ReasonKeyNotFound
+	case !k.Active:
+		return ReasonKeyRevoked
+	case now >= k.ExpiresAt:
+		return ReasonKeyExpired
 	}
 	return Allowed
 }

@@ -96,6 +96,12 @@ type boxKeyVectors struct {
 		GrantID string `json:"grant_id"`
 		KeyHex  string `json:"key_hex"`
 	} `json:"grant"`
+	// GrantIDs are spellings of a reserve's grant_id: the id each names, empty
+	// for one refused.
+	GrantIDs []struct {
+		Text    string `json:"text"`
+		GrantID string `json:"grant_id"`
+	} `json:"grant_ids"`
 	GrantKey []struct {
 		GrantID   string `json:"grant_id"`
 		Agent     string `json:"agent"`
@@ -422,6 +428,16 @@ func buildBoxKeyVectors() boxKeyVectors {
 			KeyHex    string `json:"key_hex"`
 			PrefixHex string `json:"grant_prefix_hex"`
 		}{u64(id), a.String(), hex.EncodeToString(GrantKeyBoxKey(id, a)), hex.EncodeToString(GrantKeyBoxPrefixForGrant(id))})
+	}
+	for _, c := range grantIDSpellings {
+		got := ""
+		if id, err := ParseGrantID(c.text); err == nil {
+			got = u64(id)
+		}
+		v.GrantIDs = append(v.GrantIDs, struct {
+			Text    string `json:"text"`
+			GrantID string `json:"grant_id"`
+		}{c.text, got})
 	}
 	payer := vectorAddr(0x42)
 	ticketID := patternBytes(16, 0x33)

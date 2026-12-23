@@ -104,6 +104,18 @@ export function tombstoneBoxKey(accountAddr: string): Uint8Array {
     return concatBytes(TOMBSTONE_PREFIX, decodeAlgorandAddress(accountAddr))
 }
 
+/**
+ * Reads a reserve's grant_id: an unsigned decimal u64 with no leading zero. The
+ * contract numbers grants from 1, and 0 on a ticket means no grant, so 0 names
+ * none. Throws on any other spelling. Mirrors Go's escrow.ParseGrantID.
+ */
+export function parseGrantId(s: string): bigint {
+    if (!/^[1-9][0-9]{0,19}$/.test(s) || BigInt(s) > 0xffff_ffff_ffff_ffffn) {
+        throw new RangeError(`grant id ${JSON.stringify(s)} is not a decimal u64 from 1`)
+    }
+    return BigInt(s)
+}
+
 // grantBoxKey returns "g:" + the grant id as 8-byte big-endian: a spending
 // grant's record.
 export function grantBoxKey(grantId: bigint): Uint8Array {

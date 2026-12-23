@@ -23,6 +23,27 @@ import (
 
 const testGrantID = 9
 
+// grantIDSpellings are texts a reserve's grant_id could hold, with the id each
+// names, empty for one refused. TestEscrowVectors writes them for the TS twin,
+// whose number parsing accepts more than Go's.
+var grantIDSpellings = []struct{ text, id string }{
+	{"1", "1"}, {"42", "42"}, {"18446744073709551615", "18446744073709551615"},
+	{"", ""}, {"0", ""}, {"007", ""}, {"+7", ""}, {"-7", ""}, {" 7", ""}, {"7\n", ""},
+	{"7.0", ""}, {"0x7", ""}, {"1_000", ""}, {"1e3", ""}, {"٧", ""},
+	{"18446744073709551616", ""}, {"100000000000000000000", ""},
+}
+
+func TestParseGrantID(t *testing.T) {
+	for _, c := range grantIDSpellings {
+		id, err := ParseGrantID(c.text)
+		if got := u64(id); err == nil && got != c.id {
+			t.Errorf("ParseGrantID(%q) = %s, want %q", c.text, got, c.id)
+		} else if (err != nil) != (c.id == "") {
+			t.Errorf("ParseGrantID(%q) error = %v, want id %q", c.text, err, c.id)
+		}
+	}
+}
+
 // grantClient is a client over an algod serving boxes, its config loaded.
 func grantClient(t *testing.T, boxes map[string][]byte) *Client {
 	t.Helper()

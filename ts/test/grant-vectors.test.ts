@@ -13,7 +13,16 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
-import { type Grant, type GrantKey, type GrantReason, MAX_GRANT_OPERATORS, checkGrant } from '../src/grant/index.js'
+import {
+    type Grant,
+    type GrantKey,
+    type GrantReason,
+    MAX_GRANT_OPERATORS,
+    checkGrant,
+    checkGrantStanding,
+    everyNodeRefuses,
+    isGrantReason,
+} from '../src/grant/index.js'
 
 type Json = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -49,22 +58,22 @@ const keyOf = (k: Json | null): GrantKey | null =>
 // Every reason, so one the fixture stops covering fails here, and one Go adds
 // fails to compile.
 const REASONS: Record<GrantReason, true> = {
-    ticket_too_long: true,
-    free_ticket: true,
+    grant_ticket_too_long: true,
+    grant_free_ticket: true,
     grant_not_found: true,
     grant_revoked: true,
     grant_expired: true,
-    key_not_found: true,
-    key_revoked: true,
-    key_expired: true,
-    over_ticket_limit: true,
-    operator_not_approved: true,
-    over_grant_daily_limit: true,
-    over_key_daily_limit: true,
-    over_key_total_limit: true,
-    too_many_open_tickets: true,
-    balance_too_low: true,
-    deposit_too_low: true,
+    grant_key_not_found: true,
+    grant_key_revoked: true,
+    grant_key_expired: true,
+    grant_key_ticket_limit: true,
+    grant_operator_not_approved: true,
+    grant_daily_limit: true,
+    grant_key_daily_limit: true,
+    grant_key_total_limit: true,
+    grant_key_too_many_tickets: true,
+    grant_balance_too_low: true,
+    grant_deposit_too_low: true,
 }
 
 describe('grant_vectors.json', () => {
@@ -76,7 +85,15 @@ describe('grant_vectors.json', () => {
     it('names every reason this port knows, and no other', () => {
         const named = new Set(v.check.map((c: Json) => c.reason))
         expect([...named].sort()).toEqual(['', ...Object.keys(REASONS)].sort())
+        expect(v.reasons.filter((r: Json) => r.known).map((r: Json) => r.code)).toEqual(Object.keys(REASONS).sort())
     })
+
+    for (const r of v.reasons) {
+        it(`reason ${JSON.stringify(r.code)}`, () => {
+            expect(isGrantReason(r.code)).toBe(r.known)
+            expect(everyNodeRefuses(r.code)).toBe(r.every_node)
+        })
+    }
 
     for (const c of v.check) {
         it(c.name, () => {
@@ -87,6 +104,7 @@ describe('grant_vectors.json', () => {
                 graceSeconds: BigInt(c.ticket.grace_seconds),
             }
             expect(checkGrant(grantOf(c.grant), keyOf(c.key), t, BigInt(c.now)) ?? '').toBe(c.reason)
+            expect(checkGrantStanding(grantOf(c.grant), keyOf(c.key), BigInt(c.now)) ?? '').toBe(c.standing)
         })
     }
 })

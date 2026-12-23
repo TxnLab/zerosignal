@@ -1975,6 +1975,41 @@ caller. Consumers gain a new refusal code and lose one.
 
 ---
 
+## 9.16 — tickets a spending grant pays for (minor)
+
+Every payer needed an account of its own holding USDC and a prepaid pool, so giving a CI job or an
+agent the ability to buy inference meant giving it a funded key. An owner can now fund a **grant**
+on the escrow and list agent keys on it, each with limits. An agent key needs no money and no
+opt-in: it signs, and the grant pays (SPEC §3a "Spending grants").
+
+- **On the reserve.** `grant_id` names the grant, the app-assigned id in decimal on Algorand and the
+  grant account's address on Solana, and `payer_addr` is the agent key, which signs the reserve as
+  any payer does. A payer sends it only to a node ≥ 9.16 (`wire.OpensFromGrants` ↔
+  `opensFromGrants`). An older node ignores the field and offers an open that takes the agent's own
+  USDC, which the agent refuses to sign.
+- **The open.** On Algorand gtxn[0] is the agent's `approveGrantSpend()`, fee 0, in the
+  `usdcPayment`'s place, and gtxn[1] the node's `openFromGrant`. On Solana the offer holds one
+  `open_from_grant` and no transfer. The hand-off, the settle ack and the receipt are unchanged.
+- **The endings.** A grant ticket's settle, lapse, refund and arbitration return the payer's share to
+  the grant, never to the agent, and name the grant and the key. The Algorand ticket box carries
+  `grantId`, carved from `reservedSlots`; a Solana ticket names the grant as its `rent_payer`.
+- **Refusals.** A node answers `403` with the limit the grant met as the code (`grant.Reason` ↔
+  `GrantReason`), `503 grant_unavailable` when it can't read the grant, `400 invalid_grant_id` for a
+  misspelled id, and `400 grants_unsupported` when its escrow has no grants. `Reason.EveryNode` ↔
+  `everyNodeRefuses` tells a payer which reasons every node would give, so it stops, and which turn
+  on this node's price, operator or ticket length, so another may serve.
+- **The contracts gain grants after this.** A 9.16 node may run against an escrow without them, and
+  its payers without a grant see no change. The ABI these bindings embed stays the deployed
+  contract's, so the two grant calls are written out by signature until the contract is updated.
+- **API.** Go: package `grant` (`Check`, `CheckStanding`, `ParseReason`); `escrow.ParseGrantID`,
+  `ReadGrantBox`, `ReadGrantKeyBox`, `Client.CheckGrant` and `Client.HasGrants`; a `GrantID` on the
+  open, settle, lapse and refund arguments; and in `zsescrow` `Grant`, `GrantKey`, their decoders
+  and builders, and a `Grant` on `OpenOfferSpec`, `AckSpec` and `Ending`. TS mirrors each but the
+  box reads. `grant_vectors.json`, `escrow_vectors.json`, `escrow_group_vectors.json` and the
+  `solana_*` fixtures pin them.
+
+---
+
 ## 9.15 — signed details and errors, and the upstream block in the quote (minor)
 
 A payer in relay mode read `/v1/zs/details` through a relay, and only the ephemeral recipient in it

@@ -34,6 +34,19 @@ func TestSignsErrors(t *testing.T) {
 	}
 }
 
+// Literal versions, as the TS twin's: an older node ignores grant_id and offers
+// an open the agent can't pay for.
+func TestOpensFromGrants(t *testing.T) {
+	for v, want := range map[string]bool{"9.15": false, "9.2": false, "9.16": true, "10.0": true, "": false} {
+		if got := OpensFromGrants(v); got != want {
+			t.Errorf("OpensFromGrants(%q) = %v, want %v", v, got, want)
+		}
+	}
+	if !OpensFromGrants(ProtoVersion) {
+		t.Errorf("this build (%s) does not open from grants", ProtoVersion)
+	}
+}
+
 func TestProtoVersionCompatible(t *testing.T) {
 	tests := []struct {
 		name  string

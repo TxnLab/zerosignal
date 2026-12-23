@@ -71,26 +71,61 @@ export interface GrantTicket {
 }
 
 /**
- * Why a grant won't pay for a ticket. These are wire values: a node names one
- * when it refuses a reserve.
+ * Why a grant won't pay for a ticket. Each is the error code a node refuses the
+ * reserve with, and what a payer's caller sees.
  */
 export type GrantReason =
-    | 'ticket_too_long'
-    | 'free_ticket'
+    | 'grant_ticket_too_long'
+    | 'grant_free_ticket'
     | 'grant_not_found'
     | 'grant_revoked'
     | 'grant_expired'
-    | 'key_not_found'
-    | 'key_revoked'
-    | 'key_expired'
-    | 'over_ticket_limit'
-    | 'operator_not_approved'
-    | 'over_grant_daily_limit'
-    | 'over_key_daily_limit'
-    | 'over_key_total_limit'
-    | 'too_many_open_tickets'
-    | 'balance_too_low'
-    | 'deposit_too_low'
+    | 'grant_key_not_found'
+    | 'grant_key_revoked'
+    | 'grant_key_expired'
+    | 'grant_key_ticket_limit'
+    | 'grant_operator_not_approved'
+    | 'grant_daily_limit'
+    | 'grant_key_daily_limit'
+    | 'grant_key_total_limit'
+    | 'grant_key_too_many_tickets'
+    | 'grant_balance_too_low'
+    | 'grant_deposit_too_low'
+
+// Whether every node would give each reason. The others turn on the node: its
+// operator, its price, or how long its tickets run.
+const EVERY_NODE: ReadonlyMap<string, boolean> = new Map<GrantReason, boolean>([
+    ['grant_ticket_too_long', false],
+    ['grant_free_ticket', false],
+    ['grant_not_found', true],
+    ['grant_revoked', true],
+    ['grant_expired', true],
+    ['grant_key_not_found', true],
+    ['grant_key_revoked', true],
+    ['grant_key_expired', true],
+    ['grant_key_ticket_limit', false],
+    ['grant_operator_not_approved', false],
+    ['grant_daily_limit', false],
+    ['grant_key_daily_limit', false],
+    ['grant_key_total_limit', false],
+    ['grant_key_too_many_tickets', true],
+    ['grant_balance_too_low', false],
+    ['grant_deposit_too_low', true],
+])
+
+/** Whether an error code is a GrantReason. */
+export function isGrantReason(code: string): code is GrantReason {
+    return EVERY_NODE.has(code)
+}
+
+/**
+ * Whether every other node would refuse the ticket for this reason too, so a
+ * payer that gets it stops asking. The rest are worth another node: a cheaper
+ * one may fit under the limit this one's price passed.
+ */
+export function everyNodeRefuses(reason: GrantReason): boolean {
+    return EVERY_NODE.get(reason) ?? false
+}
 
 /** Whether the grant lets its keys pay operatorId. */
 export function approvesOperator(g: Pick<Grant, 'operators'>, operatorId: bigint): boolean {
@@ -103,22 +138,34 @@ export function approvesOperator(g: Pick<Grant, 'operators'>, operatorId: bigint
  * several limits are met it names the one the contract would.
  */
 export function checkGrant(g: Grant | null, k: GrantKey | null, t: GrantTicket, now: bigint): GrantReason | undefined {
-    if (t.expiresAt + t.graceSeconds > now + MAX_GRANT_TICKET_SECONDS) return 'ticket_too_long'
-    if (t.maxPrice === 0n) return 'free_ticket'
+    if (t.expiresAt + t.graceSeconds > now + MAX_GRANT_TICKET_SECONDS) return 'grant_ticket_too_long'
+    if (t.maxPrice === 0n) return 'grant_free_ticket'
+    // The nulls again for the compiler: checkGrantStanding refuses both.
+    if (g === null || k === null) return checkGrantStanding(g, k, now)
+    const standing = checkGrantStanding(g, k, now)
+    if (standing) return standing
+    if (t.maxPrice > k.maxPerTicket) return 'grant_key_ticket_limit'
+    if (!approvesOperator(g, t.operatorId)) return 'grant_operator_not_approved'
+    if (spentInWindow(g, now) + t.maxPrice > g.dailyLimit) return 'grant_daily_limit'
+    if (spentInWindow(k, now) + t.maxPrice > k.dailyLimit) return 'grant_key_daily_limit'
+    if (k.totalSpent + t.maxPrice > k.totalLimit) return 'grant_key_total_limit'
+    if (k.openTickets >= k.maxOpenTickets) return 'grant_key_too_many_tickets'
+    if (t.maxPrice > g.balance) return 'grant_balance_too_low'
+    if (g.freeSlots === 0n) return 'grant_deposit_too_low'
+    return undefined
+}
+
+/**
+ * The part of checkGrant that no ticket changes: whether the grant and the key
+ * on it may be used at all.
+ */
+export function checkGrantStanding(g: Grant | null, k: GrantKey | null, now: bigint): GrantReason | undefined {
     if (g === null) return 'grant_not_found'
     if (!g.active) return 'grant_revoked'
     if (now >= g.expiresAt) return 'grant_expired'
-    if (k === null) return 'key_not_found'
-    if (!k.active) return 'key_revoked'
-    if (now >= k.expiresAt) return 'key_expired'
-    if (t.maxPrice > k.maxPerTicket) return 'over_ticket_limit'
-    if (!approvesOperator(g, t.operatorId)) return 'operator_not_approved'
-    if (spentInWindow(g, now) + t.maxPrice > g.dailyLimit) return 'over_grant_daily_limit'
-    if (spentInWindow(k, now) + t.maxPrice > k.dailyLimit) return 'over_key_daily_limit'
-    if (k.totalSpent + t.maxPrice > k.totalLimit) return 'over_key_total_limit'
-    if (k.openTickets >= k.maxOpenTickets) return 'too_many_open_tickets'
-    if (t.maxPrice > g.balance) return 'balance_too_low'
-    if (g.freeSlots === 0n) return 'deposit_too_low'
+    if (k === null) return 'grant_key_not_found'
+    if (!k.active) return 'grant_key_revoked'
+    if (now >= k.expiresAt) return 'grant_key_expired'
     return undefined
 }
 

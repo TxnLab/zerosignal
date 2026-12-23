@@ -47,6 +47,7 @@ import {
     operatorBoxKey,
     operatorBoxPrefix,
     operatorIdFromBoxName,
+    parseGrantId,
     ringOpcodes,
     settleInnerCount,
     TICKET_RECORD_SIZE,
@@ -111,6 +112,7 @@ describe('escrow_vectors.json', () => {
             v.box_keys.free_quota,
             v.box_keys.tombstone,
             v.box_keys.grant,
+            v.box_keys.grant_ids,
             v.box_keys.grant_key,
             v.box_keys.ending_references,
             v.box_keys.open_box_references,
@@ -177,6 +179,12 @@ describe('escrow_vectors.json', () => {
         for (const c of v.box_keys.grant) {
             it(`grant ${c.grant_id}`, () => {
                 expect(hex.encode(grantBoxKey(BigInt(c.grant_id)))).toBe(c.key_hex)
+            })
+        }
+        for (const c of v.box_keys.grant_ids) {
+            it(`grant_id ${JSON.stringify(c.text)}`, () => {
+                if (c.grant_id === '') expect(() => parseGrantId(c.text)).toThrow(RangeError)
+                else expect(str(parseGrantId(c.text))).toBe(c.grant_id)
             })
         }
         for (const c of v.box_keys.grant_key) {

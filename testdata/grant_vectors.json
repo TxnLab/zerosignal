@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "comment": "Whether a spending grant would pay for a ticket, and the limit named when it wouldn't. Regenerate via: cd proto/go \u0026\u0026 go test ./grant -run TestGrantVectors -update. Loaded by proto/go/grant/vectors_test.go and proto/ts/test/grant-vectors.test.ts.",
+  "comment": "Whether a spending grant would pay for a ticket, and the limit named when it wouldn't; standing is the answer for the grant and key alone. reasons: which error codes are one, and which of those every node would give. Regenerate via: cd proto/go \u0026\u0026 go test ./grant -run TestGrantVectors -update. Loaded by proto/go/grant/vectors_test.go and proto/ts/test/grant-vectors.test.ts.",
   "check": [
     {
       "name": "allowed",
@@ -42,7 +42,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": ""
+      "reason": "",
+      "standing": ""
     },
     {
       "name": "ends_at_24_hours",
@@ -84,7 +85,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": ""
+      "reason": "",
+      "standing": ""
     },
     {
       "name": "ends_past_24_hours",
@@ -126,7 +128,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": "ticket_too_long"
+      "reason": "grant_ticket_too_long",
+      "standing": ""
     },
     {
       "name": "grace_alone_past_24_hours",
@@ -168,7 +171,8 @@
         "grace_seconds": "1800086401"
       },
       "now": "1800000000",
-      "reason": "ticket_too_long"
+      "reason": "grant_ticket_too_long",
+      "standing": ""
     },
     {
       "name": "end_wraps",
@@ -210,7 +214,8 @@
         "grace_seconds": "600"
       },
       "now": "1800000000",
-      "reason": "ticket_too_long"
+      "reason": "grant_ticket_too_long",
+      "standing": ""
     },
     {
       "name": "free",
@@ -252,7 +257,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": "free_ticket"
+      "reason": "grant_free_ticket",
+      "standing": ""
     },
     {
       "name": "no_grant",
@@ -276,7 +282,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": "grant_not_found"
+      "reason": "grant_not_found",
+      "standing": "grant_not_found"
     },
     {
       "name": "grant_revoked",
@@ -318,7 +325,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": "grant_revoked"
+      "reason": "grant_revoked",
+      "standing": "grant_revoked"
     },
     {
       "name": "grant_last_second",
@@ -360,7 +368,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": ""
+      "reason": "",
+      "standing": ""
     },
     {
       "name": "grant_expired",
@@ -402,7 +411,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": "grant_expired"
+      "reason": "grant_expired",
+      "standing": "grant_expired"
     },
     {
       "name": "no_key",
@@ -433,7 +443,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": "key_not_found"
+      "reason": "grant_key_not_found",
+      "standing": "grant_key_not_found"
     },
     {
       "name": "key_revoked",
@@ -475,7 +486,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": "key_revoked"
+      "reason": "grant_key_revoked",
+      "standing": "grant_key_revoked"
     },
     {
       "name": "key_last_second",
@@ -517,7 +529,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": ""
+      "reason": "",
+      "standing": ""
     },
     {
       "name": "key_expired",
@@ -559,7 +572,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": "key_expired"
+      "reason": "grant_key_expired",
+      "standing": "grant_key_expired"
     },
     {
       "name": "at_ticket_limit",
@@ -601,7 +615,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": ""
+      "reason": "",
+      "standing": ""
     },
     {
       "name": "over_ticket_limit",
@@ -643,7 +658,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": "over_ticket_limit"
+      "reason": "grant_key_ticket_limit",
+      "standing": ""
     },
     {
       "name": "operator_in_a_later_slot",
@@ -685,7 +701,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": ""
+      "reason": "",
+      "standing": ""
     },
     {
       "name": "operator_not_listed",
@@ -727,7 +744,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": "operator_not_approved"
+      "reason": "grant_operator_not_approved",
+      "standing": ""
     },
     {
       "name": "no_operators_listed",
@@ -769,7 +787,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": ""
+      "reason": "",
+      "standing": ""
     },
     {
       "name": "operator_in_the_last_slot",
@@ -811,7 +830,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": ""
+      "reason": "",
+      "standing": ""
     },
     {
       "name": "only_the_last_slot_listed",
@@ -853,7 +873,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": "operator_not_approved"
+      "reason": "grant_operator_not_approved",
+      "standing": ""
     },
     {
       "name": "at_grant_daily_limit",
@@ -895,7 +916,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": ""
+      "reason": "",
+      "standing": ""
     },
     {
       "name": "over_grant_daily_limit",
@@ -937,7 +959,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": "over_grant_daily_limit"
+      "reason": "grant_daily_limit",
+      "standing": ""
     },
     {
       "name": "grant_window_last_second",
@@ -979,7 +1002,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": "over_grant_daily_limit"
+      "reason": "grant_daily_limit",
+      "standing": ""
     },
     {
       "name": "grant_window_over",
@@ -1021,7 +1045,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": ""
+      "reason": "",
+      "standing": ""
     },
     {
       "name": "grant_never_spent",
@@ -1063,7 +1088,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": ""
+      "reason": "",
+      "standing": ""
     },
     {
       "name": "grant_window_starts_after_now",
@@ -1105,7 +1131,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": "over_grant_daily_limit"
+      "reason": "grant_daily_limit",
+      "standing": ""
     },
     {
       "name": "grant_limit_lowered_below_spent",
@@ -1147,7 +1174,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": "over_grant_daily_limit"
+      "reason": "grant_daily_limit",
+      "standing": ""
     },
     {
       "name": "over_grant_daily_limit_in_a_new_window",
@@ -1189,7 +1217,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": "over_grant_daily_limit"
+      "reason": "grant_daily_limit",
+      "standing": ""
     },
     {
       "name": "at_key_daily_limit",
@@ -1231,7 +1260,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": ""
+      "reason": "",
+      "standing": ""
     },
     {
       "name": "over_key_daily_limit",
@@ -1273,7 +1303,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": "over_key_daily_limit"
+      "reason": "grant_key_daily_limit",
+      "standing": ""
     },
     {
       "name": "key_window_last_second",
@@ -1315,7 +1346,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": "over_key_daily_limit"
+      "reason": "grant_key_daily_limit",
+      "standing": ""
     },
     {
       "name": "key_window_over",
@@ -1357,7 +1389,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": ""
+      "reason": "",
+      "standing": ""
     },
     {
       "name": "key_limit_lowered_below_spent",
@@ -1399,7 +1432,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": "over_key_daily_limit"
+      "reason": "grant_key_daily_limit",
+      "standing": ""
     },
     {
       "name": "at_key_total_limit",
@@ -1441,7 +1475,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": ""
+      "reason": "",
+      "standing": ""
     },
     {
       "name": "over_key_total_limit",
@@ -1483,7 +1518,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": "over_key_total_limit"
+      "reason": "grant_key_total_limit",
+      "standing": ""
     },
     {
       "name": "last_open_ticket",
@@ -1525,7 +1561,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": ""
+      "reason": "",
+      "standing": ""
     },
     {
       "name": "too_many_open_tickets",
@@ -1567,7 +1604,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": "too_many_open_tickets"
+      "reason": "grant_key_too_many_tickets",
+      "standing": ""
     },
     {
       "name": "whole_balance",
@@ -1609,7 +1647,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": ""
+      "reason": "",
+      "standing": ""
     },
     {
       "name": "balance_too_low",
@@ -1651,7 +1690,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": "balance_too_low"
+      "reason": "grant_balance_too_low",
+      "standing": ""
     },
     {
       "name": "last_slot",
@@ -1693,7 +1733,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": ""
+      "reason": "",
+      "standing": ""
     },
     {
       "name": "no_slots",
@@ -1735,7 +1776,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": "deposit_too_low"
+      "reason": "grant_deposit_too_low",
+      "standing": ""
     },
     {
       "name": "no_limits",
@@ -1777,7 +1819,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": ""
+      "reason": "",
+      "standing": ""
     },
     {
       "name": "grant_daily_sum_wraps",
@@ -1819,7 +1862,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": "over_grant_daily_limit"
+      "reason": "grant_daily_limit",
+      "standing": ""
     },
     {
       "name": "key_total_sum_wraps",
@@ -1861,7 +1905,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": "over_key_total_limit"
+      "reason": "grant_key_total_limit",
+      "standing": ""
     },
     {
       "name": "grant_before_key",
@@ -1903,7 +1948,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": "grant_revoked"
+      "reason": "grant_revoked",
+      "standing": "grant_revoked"
     },
     {
       "name": "revoked_before_expired",
@@ -1945,7 +1991,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": "key_revoked"
+      "reason": "grant_key_revoked",
+      "standing": "grant_key_revoked"
     },
     {
       "name": "grant_daily_before_key_daily",
@@ -1987,7 +2034,8 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": "over_grant_daily_limit"
+      "reason": "grant_daily_limit",
+      "standing": ""
     },
     {
       "name": "balance_before_deposit",
@@ -2029,7 +2077,115 @@
         "grace_seconds": "100"
       },
       "now": "1800000000",
-      "reason": "balance_too_low"
+      "reason": "grant_balance_too_low",
+      "standing": ""
+    }
+  ],
+  "reasons": [
+    {
+      "code": "grant_balance_too_low",
+      "known": true,
+      "every_node": false
+    },
+    {
+      "code": "grant_daily_limit",
+      "known": true,
+      "every_node": false
+    },
+    {
+      "code": "grant_deposit_too_low",
+      "known": true,
+      "every_node": true
+    },
+    {
+      "code": "grant_expired",
+      "known": true,
+      "every_node": true
+    },
+    {
+      "code": "grant_free_ticket",
+      "known": true,
+      "every_node": false
+    },
+    {
+      "code": "grant_key_daily_limit",
+      "known": true,
+      "every_node": false
+    },
+    {
+      "code": "grant_key_expired",
+      "known": true,
+      "every_node": true
+    },
+    {
+      "code": "grant_key_not_found",
+      "known": true,
+      "every_node": true
+    },
+    {
+      "code": "grant_key_revoked",
+      "known": true,
+      "every_node": true
+    },
+    {
+      "code": "grant_key_ticket_limit",
+      "known": true,
+      "every_node": false
+    },
+    {
+      "code": "grant_key_too_many_tickets",
+      "known": true,
+      "every_node": true
+    },
+    {
+      "code": "grant_key_total_limit",
+      "known": true,
+      "every_node": false
+    },
+    {
+      "code": "grant_not_found",
+      "known": true,
+      "every_node": true
+    },
+    {
+      "code": "grant_operator_not_approved",
+      "known": true,
+      "every_node": false
+    },
+    {
+      "code": "grant_revoked",
+      "known": true,
+      "every_node": true
+    },
+    {
+      "code": "grant_ticket_too_long",
+      "known": true,
+      "every_node": false
+    },
+    {
+      "code": "",
+      "known": false,
+      "every_node": false
+    },
+    {
+      "code": "grant_unavailable",
+      "known": false,
+      "every_node": false
+    },
+    {
+      "code": "GRANT_REVOKED",
+      "known": false,
+      "every_node": false
+    },
+    {
+      "code": "grant_revoked ",
+      "known": false,
+      "every_node": false
+    },
+    {
+      "code": "constructor",
+      "known": false,
+      "every_node": false
     }
   ]
 }

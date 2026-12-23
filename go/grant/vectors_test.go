@@ -22,6 +22,7 @@ import (
 	"flag"
 	"math"
 	"os"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -187,12 +188,35 @@ type checkVector struct {
 	Ticket ticketVector `json:"ticket"`
 	Now    string       `json:"now"`
 	Reason grant.Reason `json:"reason"`
+	// Standing is CheckStanding's answer for the same records.
+	Standing grant.Reason `json:"standing"`
+}
+
+// reasonVector is an error code: whether it is a Reason, and if so whether
+// every node would give it.
+type reasonVector struct {
+	Code      string `json:"code"`
+	Known     bool   `json:"known"`
+	EveryNode bool   `json:"every_node"`
 }
 
 type vectorsFile struct {
-	Version int           `json:"version"`
-	Comment string        `json:"comment"`
-	Check   []checkVector `json:"check"`
+	Version int            `json:"version"`
+	Comment string         `json:"comment"`
+	Check   []checkVector  `json:"check"`
+	Reasons []reasonVector `json:"reasons"`
+}
+
+// Every Reason and whether every node would give it, written out apart from
+// the package's own table: a payer stops asking on a true, so a wrong one ends
+// turns another node would have served.
+var reasons = map[grant.Reason]bool{
+	grant.ReasonTicketTooLong: false, grant.ReasonFreeTicket: false,
+	grant.ReasonGrantNotFound: true, grant.ReasonGrantRevoked: true, grant.ReasonGrantExpired: true,
+	grant.ReasonKeyNotFound: true, grant.ReasonKeyRevoked: true, grant.ReasonKeyExpired: true,
+	grant.ReasonOverTicketLimit: false, grant.ReasonOperatorNotApproved: false,
+	grant.ReasonOverGrantDailyLimit: false, grant.ReasonOverKeyDailyLimit: false, grant.ReasonOverKeyTotalLimit: false,
+	grant.ReasonTooManyOpenTickets: true, grant.ReasonBalanceTooLow: false, grant.ReasonDepositTooLow: true,
 }
 
 func u64(v uint64) string { return strconv.FormatUint(v, 10) }
@@ -239,16 +263,40 @@ func TestCheck(t *testing.T) {
 		}
 		seen[c.want] = true
 	}
-	for _, r := range []grant.Reason{
-		grant.Allowed, grant.ReasonTicketTooLong, grant.ReasonFreeTicket,
-		grant.ReasonGrantNotFound, grant.ReasonGrantRevoked, grant.ReasonGrantExpired,
-		grant.ReasonKeyNotFound, grant.ReasonKeyRevoked, grant.ReasonKeyExpired,
-		grant.ReasonOverTicketLimit, grant.ReasonOperatorNotApproved,
-		grant.ReasonOverGrantDailyLimit, grant.ReasonOverKeyDailyLimit, grant.ReasonOverKeyTotalLimit,
-		grant.ReasonTooManyOpenTickets, grant.ReasonBalanceTooLow, grant.ReasonDepositTooLow,
-	} {
+	if !seen[grant.Allowed] {
+		t.Error("no case expects the ticket to be allowed")
+	}
+	for r, every := range reasons {
 		if !seen[r] {
 			t.Errorf("no case expects %q", r)
+		}
+		if got, ok := grant.ParseReason(string(r)); got != r || !ok {
+			t.Errorf("ParseReason(%q) = %q, %v", r, got, ok)
+		}
+		if r.EveryNode() != every {
+			t.Errorf("%q.EveryNode() = %v, want %v", r, r.EveryNode(), every)
+		}
+	}
+	if len(seen) != len(reasons)+1 {
+		t.Errorf("the cases expect %d reasons, the table has %d", len(seen)-1, len(reasons))
+	}
+}
+
+// CheckStanding answers for the records alone: Check's reason when it is about
+// the grant or the key, whatever the ticket asks for.
+func TestCheckStanding(t *testing.T) {
+	standing := map[grant.Reason]bool{
+		grant.ReasonGrantNotFound: true, grant.ReasonGrantRevoked: true, grant.ReasonGrantExpired: true,
+		grant.ReasonKeyNotFound: true, grant.ReasonKeyRevoked: true, grant.ReasonKeyExpired: true,
+	}
+	for _, c := range cases {
+		want := grant.Allowed
+		if standing[c.want] {
+			want = c.want
+		}
+		in := inputFor(c.edit)
+		if got := grant.CheckStanding(in.g, in.k, in.now); got != want {
+			t.Errorf("%s: CheckStanding = %q, want %q", c.name, got, want)
 		}
 	}
 }
@@ -256,7 +304,8 @@ func TestCheck(t *testing.T) {
 func TestGrantVectors(t *testing.T) {
 	f := vectorsFile{
 		Version: 1,
-		Comment: "Whether a spending grant would pay for a ticket, and the limit named when it wouldn't. " +
+		Comment: "Whether a spending grant would pay for a ticket, and the limit named when it wouldn't; standing is the answer for the grant and key alone. " +
+			"reasons: which error codes are one, and which of those every node would give. " +
 			"Regenerate via: cd proto/go && go test ./grant -run TestGrantVectors -update. " +
 			"Loaded by proto/go/grant/vectors_test.go and proto/ts/test/grant-vectors.test.ts.",
 	}
@@ -268,8 +317,17 @@ func TestGrantVectors(t *testing.T) {
 				OperatorID: u64(in.t.OperatorID), MaxPrice: u64(in.t.MaxPrice),
 				ExpiresAt: u64(in.t.ExpiresAt), GraceSeconds: u64(in.t.GraceSeconds),
 			},
-			Now: u64(in.now), Reason: grant.Check(in.g, in.k, in.t, in.now),
+			Now: u64(in.now), Reason: grant.Check(in.g, in.k, in.t, in.now), Standing: grant.CheckStanding(in.g, in.k, in.now),
 		})
+	}
+	var codes []string
+	for r := range reasons {
+		codes = append(codes, string(r))
+	}
+	slices.Sort(codes)
+	for _, code := range append(codes, "", "grant_unavailable", "GRANT_REVOKED", "grant_revoked ", "constructor") {
+		r, known := grant.ParseReason(code)
+		f.Reasons = append(f.Reasons, reasonVector{Code: code, Known: known, EveryNode: r.EveryNode()})
 	}
 	got, err := json.MarshalIndent(f, "", "  ")
 	if err != nil {

@@ -10,6 +10,7 @@ import (
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -177,6 +178,18 @@ func TestReserveRequest_ImageBudgetsRoundTrip(t *testing.T) {
 	}
 	if out.ImageToolBudget != 4 || out.ImageEditToolBudget != 2 {
 		t.Errorf("budgets round-trip = (%d,%d), want (4,2)", out.ImageToolBudget, out.ImageEditToolBudget)
+	}
+}
+
+// The TypeScript payer writes the name out, so a round trip through this struct
+// alone would hide the two disagreeing.
+func TestReserveRequest_GrantIDName(t *testing.T) {
+	b, err := json.Marshal(ReserveRequest{Model: "m", GrantID: "42"})
+	if err != nil || !strings.Contains(string(b), `"grant_id":"42"`) {
+		t.Errorf("marshal = %s, %v", b, err)
+	}
+	if b, err = json.Marshal(ReserveRequest{Model: "m"}); err != nil || strings.Contains(string(b), "grant") {
+		t.Errorf("with no grant = %s, %v", b, err)
 	}
 }
 

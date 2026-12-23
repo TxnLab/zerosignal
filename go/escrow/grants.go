@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
+	"strconv"
 
 	"github.com/algorand/go-algorand-sdk/v2/abi"
 	"github.com/algorand/go-algorand-sdk/v2/types"
@@ -42,6 +43,17 @@ func mustMethod(signature string) abi.Method {
 		panic(err)
 	}
 	return m
+}
+
+// ParseGrantID reads a reserve's grant_id (ticket.ReserveRequest.GrantID): an
+// unsigned decimal with no leading zero. The contract numbers grants from 1,
+// and 0 on a ticket means no grant, so 0 names none.
+func ParseGrantID(s string) (uint64, error) {
+	id, err := strconv.ParseUint(s, 10, 64)
+	if err != nil || id == 0 || strconv.FormatUint(id, 10) != s {
+		return 0, fmt.Errorf("escrow: grant id %q is not a decimal u64 from 1", s)
+	}
+	return id, nil
 }
 
 // Grant and grant-key status, mirrored from ZeroSignalEscrow.algo.ts.

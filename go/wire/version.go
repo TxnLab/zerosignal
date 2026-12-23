@@ -30,7 +30,7 @@ import (
 //
 // What each generation changed — and why it was a major or a minor — is in
 // proto/CHANGELOG.md. Add an entry there when you bump this.
-const ProtoVersion = "9.15"
+const ProtoVersion = "9.16"
 
 // LegacyProtoVersion is the value substituted for a missing
 // proto_version field on the wire (nodes that predate the field). With
@@ -288,6 +288,20 @@ const SignedErrorsMinVersion = "9.15"
 // cannot lower it to have its own errors believed.
 func SignsErrors(protoVersion string) bool {
 	return ProtoVersionAtLeast(protoVersion, SignedErrorsMinVersion)
+}
+
+// GrantsMinVersion is the first ProtoVersion at which a node reads grant_id on
+// a reserve and opens the ticket from that spending grant.
+const GrantsMinVersion = "9.16"
+
+// OpensFromGrants reports whether a target advertising protoVersion can open a
+// ticket a spending grant pays for. An older node ignores grant_id and offers
+// an open that takes the agent's own USDC, which the agent refuses to sign, so
+// a false negative costs a candidate and a false positive a reserve. Whether
+// the node's escrow has grants is not the node's to say: the payer reads its
+// own grant there.
+func OpensFromGrants(protoVersion string) bool {
+	return ProtoVersionAtLeast(protoVersion, GrantsMinVersion)
 }
 
 // AppComposeMinVersion is the first ProtoVersion at which a dstack-tdx
