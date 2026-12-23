@@ -670,8 +670,15 @@ place of the algod flags; each rail refuses the other's) the doctor takes a base
 checks that rail instead: the RPC, the program's Config (that its genesis hash is the
 cluster's the RPC serves, and that the program isn't paused), the account's SOL, its USDC
 token account and balance, the ticket rent pool, and the fleet against the lamports floor;
-`solanaDoctorChecks(readings)` is that judgment. Go's
-`zs.Diagnose`, `zs.DoctorChecks` and `zs.SolanaDoctorChecks` are the twins, and
+`solanaDoctorChecks(readings)` is that judgment.
+
+For an agent key on a spending grant, pass the grant: `--grant <id>`, or `grantId` in the config.
+On either rail the doctor then checks the grant and the key's place on it instead of the account's
+USDC and ticket pool. An agent that holds no ALGO or SOL gets a warning, or passes when the config
+has a fee payer. Nodes too old to take a grant, and operators it doesn't approve, don't count as
+able to serve.
+
+Go's `zs.Diagnose`, `zs.DoctorChecks` and `zs.SolanaDoctorChecks` are the twins, and
 `testdata/doctor_vectors.json` pins the checks' statuses and wording across the two.
 
 ## Errors and events

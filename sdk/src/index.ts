@@ -39,6 +39,7 @@ export {
     diagnose,
     doctorChecks,
 } from './doctor.js'
+export type { DoctorGrant } from './grant-doctor.js'
 export { type SolanaDoctorReadings, solanaDoctorChecks } from './solana/doctor.js'
 export { SolanaTicketGoneError, SolanaWallet, type SolanaWalletOptions, readSolanaConfig } from './solana/wallet.js'
 export {

@@ -24,6 +24,7 @@ import (
 
 	"github.com/TxnLab/zerosignal/go/algod"
 	"github.com/TxnLab/zerosignal/go/escrow"
+	"github.com/TxnLab/zerosignal/go/grant"
 )
 
 func TestDiagnose_RefusesAnAddressItCantRead(t *testing.T) {
@@ -134,6 +135,16 @@ func TestAlgodDoctorChain_ReadsThePause(t *testing.T) {
 	if c := check(rep, "escrow"); c.Status != DoctorPass {
 		t.Errorf("unpaused escrow = %s (%s), want pass", c.Status, c.Message)
 	}
+
+	// An app without grants has no box to look for, which is not the same as a
+	// grant that was never created.
+	cfg.GrantID = "7"
+	if rep, err = Diagnose(context.Background(), cfg, testPayerAddr); err != nil {
+		t.Fatalf("Diagnose: %v", err)
+	}
+	if c := check(rep, "grant"); c.Status != DoctorFail || c.Message != "can't read spending grant 7: escrow app 1 has no spending grants" {
+		t.Errorf("grant = %s (%s), want the app's lack of them", c.Status, c.Message)
+	}
 }
 
 // An endpoint override that keeps the preset's app id is a warning New logs,
@@ -155,8 +166,14 @@ type fakeDoctorChain struct {
 	statusErr, escrowErr, accountErr, poolErr, nodesErr error
 	acct                                                models.Account
 	dep                                                 escrow.PayerDeposit
+	read                                                grantRead
 	ops                                                 []Operator
 	calls                                               []string
+}
+
+func (f *fakeDoctorChain) grant(context.Context) (*grant.Grant, *grant.Key, error) {
+	f.calls = append(f.calls, "grant")
+	return f.read.g, f.read.k, f.read.err
 }
 
 func (f *fakeDoctorChain) status(context.Context) (uint64, uint64, error) {

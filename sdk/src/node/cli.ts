@@ -23,6 +23,10 @@ options:
   --rail <rail>          algorand (default) or solana
   --network <name>       on Algorand mainnet (default), testnet or localnet;
                          on Solana devnet or localnet, with no default
+  --grant <id>           the spending grant that pays, when the address is an
+                         agent key's: its number on Algorand, its account's
+                         address on Solana. It is checked in place of the
+                         account's USDC and ticket pool
   --direct               probe nodes directly instead of through relays
                          (the default on a localnet at a loopback endpoint)
   --allow-staging        count staging nodes as able to serve
@@ -52,7 +56,7 @@ interface Out {
     write(s: string): unknown
 }
 
-const STRING_FLAGS = ['address', 'rail', 'network', 'algod-url', 'algod-token', 'escrow-app-id', 'rpc-url', 'program'] as const
+const STRING_FLAGS = ['address', 'rail', 'network', 'algod-url', 'algod-token', 'escrow-app-id', 'rpc-url', 'program', 'grant'] as const
 
 /** main runs the command line and returns the exit code; see USAGE. run is diagnose, apart for a test. */
 export async function main(
@@ -76,6 +80,7 @@ export async function main(
                 'escrow-app-id': { type: 'string' },
                 'rpc-url': { type: 'string' },
                 program: { type: 'string' },
+                grant: { type: 'string' },
                 direct: { type: 'boolean' },
                 'allow-staging': { type: 'boolean' },
                 'allow-private-hosts': { type: 'boolean' },
@@ -122,6 +127,7 @@ export async function main(
         report = await run(
             {
                 network,
+                ...(values.grant !== undefined && { grantId: values.grant }),
                 // Absent flags leave the settings to the network's defaults,
                 // as a Client's config does.
                 ...(values.direct && { privacy: 'direct' as const }),

@@ -2595,6 +2595,1042 @@
           "message": "1 of 4 nodes can serve a request; the rest: 1 unreachable, 1 on an incompatible protocol version, 1 staging"
         }
       ]
+    },
+    {
+      "name": "a node too old for grants serves a payer's own funds",
+      "readings": {
+        "network": "testnet",
+        "address": "AEBAGBAFAYDQQCIKBMGA2DQPCAIREEYUCULBOGAZDINRYHI6D4QDTYK3BA",
+        "slots": "10",
+        "relayRequired": true,
+        "allowStaging": false,
+        "lastRound": "51234567",
+        "minFee": "1000",
+        "escrowAppId": "765860477",
+        "ticketMbr": "115000",
+        "quotaDue": "0",
+        "usdcAssetId": "10458941",
+        "escrowPaused": false,
+        "amount": "5000000",
+        "minBalance": "471000",
+        "usdcOptedIn": true,
+        "usdcBalance": "2500000",
+        "poolOptedIn": true,
+        "algoBalance": "1150000",
+        "openTickets": "2",
+        "nodes": [
+          {
+            "owner": "OWNER-0",
+            "reachable": true,
+            "protoVersion": "9.15",
+            "staging": false
+          }
+        ]
+      },
+      "checks": [
+        {
+          "id": "algod",
+          "status": "pass",
+          "message": "algod on testnet answers at round 51234567"
+        },
+        {
+          "id": "escrow",
+          "status": "pass",
+          "message": "escrow app 765860477: 0.115 ALGO per ticket, USDC asset 10458941"
+        },
+        {
+          "id": "algo",
+          "status": "pass",
+          "message": "AEBAGBAFAYDQQCIKBMGA2DQPCAIREEYUCULBOGAZDINRYHI6D4QDTYK3BA holds 5 ALGO, 4.529 spendable"
+        },
+        {
+          "id": "usdc_opt_in",
+          "status": "pass",
+          "message": "opted in to USDC (asset 10458941)"
+        },
+        {
+          "id": "usdc_balance",
+          "status": "pass",
+          "message": "holds 2.5 USDC"
+        },
+        {
+          "id": "prepaid_pool",
+          "status": "pass",
+          "message": "1.15 ALGO deposited, backing 10 of 10 tickets, 2 in use"
+        },
+        {
+          "id": "operators",
+          "status": "pass",
+          "message": "1 of 1 nodes can serve a request"
+        }
+      ]
+    },
+    {
+      "name": "grant healthy",
+      "readings": {
+        "network": "testnet",
+        "address": "AEBAGBAFAYDQQCIKBMGA2DQPCAIREEYUCULBOGAZDINRYHI6D4QDTYK3BA",
+        "slots": "10",
+        "relayRequired": true,
+        "allowStaging": false,
+        "grant": {
+          "id": "42",
+          "feePayer": false,
+          "balance": "2500000",
+          "freeSlots": "12",
+          "keySlots": "3"
+        },
+        "lastRound": "51234567",
+        "minFee": "1000",
+        "escrowAppId": "765860477",
+        "ticketMbr": "115000",
+        "quotaDue": "0",
+        "usdcAssetId": "10458941",
+        "escrowPaused": false,
+        "amount": "0",
+        "minBalance": "0",
+        "usdcOptedIn": false,
+        "usdcBalance": "0",
+        "poolOptedIn": false,
+        "algoBalance": "0",
+        "openTickets": "0",
+        "nodes": [
+          {
+            "owner": "OWNER-0",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false,
+            "signerSpendable": "5000000"
+          },
+          {
+            "owner": "OWNER-1",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false,
+            "signerSpendable": "5000000"
+          },
+          {
+            "owner": "OWNER-2",
+            "reachable": false,
+            "protoVersion": "9.16",
+            "staging": false
+          }
+        ]
+      },
+      "checks": [
+        {
+          "id": "algod",
+          "status": "pass",
+          "message": "algod on testnet answers at round 51234567"
+        },
+        {
+          "id": "escrow",
+          "status": "pass",
+          "message": "escrow app 765860477: 0.115 ALGO per ticket, USDC asset 10458941"
+        },
+        {
+          "id": "algo",
+          "status": "warn",
+          "message": "AEBAGBAFAYDQQCIKBMGA2DQPCAIREEYUCULBOGAZDINRYHI6D4QDTYK3BA holds no ALGO on testnet; the grant pays for its turns, but without a fee payer it can't dispute a receipt or end a ticket itself"
+        },
+        {
+          "id": "grant",
+          "status": "pass",
+          "message": "spending grant 42 pays for this agent key: it holds 2.5 USDC and backs 12 more tickets, and the key may open 3 more"
+        },
+        {
+          "id": "operators",
+          "status": "pass",
+          "message": "2 of 3 nodes can serve a request; the rest: 1 unreachable"
+        }
+      ]
+    },
+    {
+      "name": "grant healthy, with a fee payer",
+      "readings": {
+        "network": "testnet",
+        "address": "AEBAGBAFAYDQQCIKBMGA2DQPCAIREEYUCULBOGAZDINRYHI6D4QDTYK3BA",
+        "slots": "10",
+        "relayRequired": true,
+        "allowStaging": false,
+        "grant": {
+          "id": "42",
+          "feePayer": true,
+          "balance": "2500000",
+          "freeSlots": "12",
+          "keySlots": "3"
+        },
+        "lastRound": "51234567",
+        "minFee": "1000",
+        "escrowAppId": "765860477",
+        "ticketMbr": "115000",
+        "quotaDue": "0",
+        "usdcAssetId": "10458941",
+        "escrowPaused": false,
+        "amount": "0",
+        "minBalance": "0",
+        "usdcOptedIn": false,
+        "usdcBalance": "0",
+        "poolOptedIn": false,
+        "algoBalance": "0",
+        "openTickets": "0",
+        "nodes": [
+          {
+            "owner": "OWNER-0",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false,
+            "signerSpendable": "5000000"
+          },
+          {
+            "owner": "OWNER-1",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false,
+            "signerSpendable": "5000000"
+          },
+          {
+            "owner": "OWNER-2",
+            "reachable": false,
+            "protoVersion": "9.16",
+            "staging": false
+          }
+        ]
+      },
+      "checks": [
+        {
+          "id": "algod",
+          "status": "pass",
+          "message": "algod on testnet answers at round 51234567"
+        },
+        {
+          "id": "escrow",
+          "status": "pass",
+          "message": "escrow app 765860477: 0.115 ALGO per ticket, USDC asset 10458941"
+        },
+        {
+          "id": "algo",
+          "status": "pass",
+          "message": "AEBAGBAFAYDQQCIKBMGA2DQPCAIREEYUCULBOGAZDINRYHI6D4QDTYK3BA holds no ALGO on testnet and needs none: the grant pays for its turns, and the fee payer for what it sends itself"
+        },
+        {
+          "id": "grant",
+          "status": "pass",
+          "message": "spending grant 42 pays for this agent key: it holds 2.5 USDC and backs 12 more tickets, and the key may open 3 more"
+        },
+        {
+          "id": "operators",
+          "status": "pass",
+          "message": "2 of 3 nodes can serve a request; the rest: 1 unreachable"
+        }
+      ]
+    },
+    {
+      "name": "grant healthy, the agent holding its own fees",
+      "readings": {
+        "network": "testnet",
+        "address": "AEBAGBAFAYDQQCIKBMGA2DQPCAIREEYUCULBOGAZDINRYHI6D4QDTYK3BA",
+        "slots": "10",
+        "relayRequired": true,
+        "allowStaging": false,
+        "grant": {
+          "id": "42",
+          "feePayer": false,
+          "balance": "2500000",
+          "freeSlots": "12",
+          "keySlots": "3"
+        },
+        "lastRound": "51234567",
+        "minFee": "1000",
+        "escrowAppId": "765860477",
+        "ticketMbr": "115000",
+        "quotaDue": "0",
+        "usdcAssetId": "10458941",
+        "escrowPaused": false,
+        "amount": "300000",
+        "minBalance": "100000",
+        "usdcOptedIn": false,
+        "usdcBalance": "0",
+        "poolOptedIn": false,
+        "algoBalance": "0",
+        "openTickets": "0",
+        "nodes": [
+          {
+            "owner": "OWNER-0",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false,
+            "signerSpendable": "5000000"
+          },
+          {
+            "owner": "OWNER-1",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false,
+            "signerSpendable": "5000000"
+          },
+          {
+            "owner": "OWNER-2",
+            "reachable": false,
+            "protoVersion": "9.16",
+            "staging": false
+          }
+        ]
+      },
+      "checks": [
+        {
+          "id": "algod",
+          "status": "pass",
+          "message": "algod on testnet answers at round 51234567"
+        },
+        {
+          "id": "escrow",
+          "status": "pass",
+          "message": "escrow app 765860477: 0.115 ALGO per ticket, USDC asset 10458941"
+        },
+        {
+          "id": "algo",
+          "status": "pass",
+          "message": "AEBAGBAFAYDQQCIKBMGA2DQPCAIREEYUCULBOGAZDINRYHI6D4QDTYK3BA holds 0.3 ALGO, 0.2 spendable"
+        },
+        {
+          "id": "grant",
+          "status": "pass",
+          "message": "spending grant 42 pays for this agent key: it holds 2.5 USDC and backs 12 more tickets, and the key may open 3 more"
+        },
+        {
+          "id": "operators",
+          "status": "pass",
+          "message": "2 of 3 nodes can serve a request; the rest: 1 unreachable"
+        }
+      ]
+    },
+    {
+      "name": "grant unreadable",
+      "readings": {
+        "network": "testnet",
+        "address": "AEBAGBAFAYDQQCIKBMGA2DQPCAIREEYUCULBOGAZDINRYHI6D4QDTYK3BA",
+        "slots": "10",
+        "relayRequired": true,
+        "allowStaging": false,
+        "grant": {
+          "id": "42",
+          "feePayer": false,
+          "err": "HTTP 503",
+          "balance": "0",
+          "freeSlots": "0",
+          "keySlots": "0"
+        },
+        "lastRound": "51234567",
+        "minFee": "1000",
+        "escrowAppId": "765860477",
+        "ticketMbr": "115000",
+        "quotaDue": "0",
+        "usdcAssetId": "10458941",
+        "escrowPaused": false,
+        "amount": "0",
+        "minBalance": "0",
+        "usdcOptedIn": false,
+        "usdcBalance": "0",
+        "poolOptedIn": false,
+        "algoBalance": "0",
+        "openTickets": "0",
+        "nodes": [
+          {
+            "owner": "OWNER-0",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false,
+            "signerSpendable": "5000000"
+          },
+          {
+            "owner": "OWNER-1",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false,
+            "signerSpendable": "5000000"
+          },
+          {
+            "owner": "OWNER-2",
+            "reachable": false,
+            "protoVersion": "9.16",
+            "staging": false
+          }
+        ]
+      },
+      "checks": [
+        {
+          "id": "algod",
+          "status": "pass",
+          "message": "algod on testnet answers at round 51234567"
+        },
+        {
+          "id": "escrow",
+          "status": "pass",
+          "message": "escrow app 765860477: 0.115 ALGO per ticket, USDC asset 10458941"
+        },
+        {
+          "id": "algo",
+          "status": "warn",
+          "message": "AEBAGBAFAYDQQCIKBMGA2DQPCAIREEYUCULBOGAZDINRYHI6D4QDTYK3BA holds no ALGO on testnet; the grant pays for its turns, but without a fee payer it can't dispute a receipt or end a ticket itself"
+        },
+        {
+          "id": "grant",
+          "status": "fail",
+          "message": "can't read spending grant 42: HTTP 503"
+        },
+        {
+          "id": "operators",
+          "status": "pass",
+          "message": "2 of 3 nodes can serve a request; the rest: 1 unreachable"
+        }
+      ]
+    },
+    {
+      "name": "grant without the escrow",
+      "readings": {
+        "network": "testnet",
+        "address": "AEBAGBAFAYDQQCIKBMGA2DQPCAIREEYUCULBOGAZDINRYHI6D4QDTYK3BA",
+        "slots": "10",
+        "relayRequired": true,
+        "allowStaging": false,
+        "grant": {
+          "id": "42",
+          "feePayer": false,
+          "balance": "0",
+          "freeSlots": "0",
+          "keySlots": "0"
+        },
+        "lastRound": "51234567",
+        "minFee": "1000",
+        "escrowAppId": "765860477",
+        "escrowErr": "escrow: get application 765860477: not found",
+        "ticketMbr": "0",
+        "quotaDue": "0",
+        "usdcAssetId": "0",
+        "escrowPaused": false,
+        "amount": "0",
+        "minBalance": "0",
+        "usdcOptedIn": false,
+        "usdcBalance": "0",
+        "poolOptedIn": false,
+        "algoBalance": "0",
+        "openTickets": "0",
+        "nodes": [
+          {
+            "owner": "OWNER-0",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false,
+            "signerSpendable": "5000000"
+          },
+          {
+            "owner": "OWNER-1",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false,
+            "signerSpendable": "5000000"
+          },
+          {
+            "owner": "OWNER-2",
+            "reachable": false,
+            "protoVersion": "9.16",
+            "staging": false
+          }
+        ]
+      },
+      "checks": [
+        {
+          "id": "algod",
+          "status": "pass",
+          "message": "algod on testnet answers at round 51234567"
+        },
+        {
+          "id": "escrow",
+          "status": "fail",
+          "message": "can't read escrow app 765860477: escrow: get application 765860477: not found"
+        },
+        {
+          "id": "algo",
+          "status": "warn",
+          "message": "AEBAGBAFAYDQQCIKBMGA2DQPCAIREEYUCULBOGAZDINRYHI6D4QDTYK3BA holds no ALGO on testnet; the grant pays for its turns, but without a fee payer it can't dispute a receipt or end a ticket itself"
+        },
+        {
+          "id": "grant",
+          "status": "skip",
+          "message": "needs the escrow read"
+        },
+        {
+          "id": "operators",
+          "status": "pass",
+          "message": "2 of 3 nodes can serve a request; the rest: 1 unreachable"
+        }
+      ]
+    },
+    {
+      "name": "grant not found",
+      "readings": {
+        "network": "testnet",
+        "address": "AEBAGBAFAYDQQCIKBMGA2DQPCAIREEYUCULBOGAZDINRYHI6D4QDTYK3BA",
+        "slots": "10",
+        "relayRequired": true,
+        "allowStaging": false,
+        "grant": {
+          "id": "42",
+          "feePayer": false,
+          "refusal": "grant_not_found",
+          "balance": "0",
+          "freeSlots": "0",
+          "keySlots": "0"
+        },
+        "lastRound": "51234567",
+        "minFee": "1000",
+        "escrowAppId": "765860477",
+        "ticketMbr": "115000",
+        "quotaDue": "0",
+        "usdcAssetId": "10458941",
+        "escrowPaused": false,
+        "amount": "0",
+        "minBalance": "0",
+        "usdcOptedIn": false,
+        "usdcBalance": "0",
+        "poolOptedIn": false,
+        "algoBalance": "0",
+        "openTickets": "0",
+        "nodes": [
+          {
+            "owner": "OWNER-0",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false,
+            "signerSpendable": "5000000"
+          },
+          {
+            "owner": "OWNER-1",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false,
+            "signerSpendable": "5000000"
+          },
+          {
+            "owner": "OWNER-2",
+            "reachable": false,
+            "protoVersion": "9.16",
+            "staging": false
+          }
+        ]
+      },
+      "checks": [
+        {
+          "id": "algod",
+          "status": "pass",
+          "message": "algod on testnet answers at round 51234567"
+        },
+        {
+          "id": "escrow",
+          "status": "pass",
+          "message": "escrow app 765860477: 0.115 ALGO per ticket, USDC asset 10458941"
+        },
+        {
+          "id": "algo",
+          "status": "warn",
+          "message": "AEBAGBAFAYDQQCIKBMGA2DQPCAIREEYUCULBOGAZDINRYHI6D4QDTYK3BA holds no ALGO on testnet; the grant pays for its turns, but without a fee payer it can't dispute a receipt or end a ticket itself"
+        },
+        {
+          "id": "grant",
+          "status": "fail",
+          "message": "spending grant 42 pays for no ticket now: there is no such grant, or its owner closed it"
+        },
+        {
+          "id": "operators",
+          "status": "pass",
+          "message": "2 of 3 nodes can serve a request; the rest: 1 unreachable"
+        }
+      ]
+    },
+    {
+      "name": "grant key revoked",
+      "readings": {
+        "network": "testnet",
+        "address": "AEBAGBAFAYDQQCIKBMGA2DQPCAIREEYUCULBOGAZDINRYHI6D4QDTYK3BA",
+        "slots": "10",
+        "relayRequired": true,
+        "allowStaging": false,
+        "grant": {
+          "id": "42",
+          "feePayer": false,
+          "refusal": "grant_key_revoked",
+          "balance": "2500000",
+          "freeSlots": "12",
+          "keySlots": "3"
+        },
+        "lastRound": "51234567",
+        "minFee": "1000",
+        "escrowAppId": "765860477",
+        "ticketMbr": "115000",
+        "quotaDue": "0",
+        "usdcAssetId": "10458941",
+        "escrowPaused": false,
+        "amount": "0",
+        "minBalance": "0",
+        "usdcOptedIn": false,
+        "usdcBalance": "0",
+        "poolOptedIn": false,
+        "algoBalance": "0",
+        "openTickets": "0",
+        "nodes": [
+          {
+            "owner": "OWNER-0",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false,
+            "signerSpendable": "5000000"
+          },
+          {
+            "owner": "OWNER-1",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false,
+            "signerSpendable": "5000000"
+          },
+          {
+            "owner": "OWNER-2",
+            "reachable": false,
+            "protoVersion": "9.16",
+            "staging": false
+          }
+        ]
+      },
+      "checks": [
+        {
+          "id": "algod",
+          "status": "pass",
+          "message": "algod on testnet answers at round 51234567"
+        },
+        {
+          "id": "escrow",
+          "status": "pass",
+          "message": "escrow app 765860477: 0.115 ALGO per ticket, USDC asset 10458941"
+        },
+        {
+          "id": "algo",
+          "status": "warn",
+          "message": "AEBAGBAFAYDQQCIKBMGA2DQPCAIREEYUCULBOGAZDINRYHI6D4QDTYK3BA holds no ALGO on testnet; the grant pays for its turns, but without a fee payer it can't dispute a receipt or end a ticket itself"
+        },
+        {
+          "id": "grant",
+          "status": "fail",
+          "message": "spending grant 42 pays for no ticket now: its owner revoked this agent key"
+        },
+        {
+          "id": "operators",
+          "status": "pass",
+          "message": "2 of 3 nodes can serve a request; the rest: 1 unreachable"
+        }
+      ]
+    },
+    {
+      "name": "grant out of USDC",
+      "readings": {
+        "network": "testnet",
+        "address": "AEBAGBAFAYDQQCIKBMGA2DQPCAIREEYUCULBOGAZDINRYHI6D4QDTYK3BA",
+        "slots": "10",
+        "relayRequired": true,
+        "allowStaging": false,
+        "grant": {
+          "id": "42",
+          "feePayer": false,
+          "refusal": "grant_balance_too_low",
+          "balance": "0",
+          "freeSlots": "12",
+          "keySlots": "3"
+        },
+        "lastRound": "51234567",
+        "minFee": "1000",
+        "escrowAppId": "765860477",
+        "ticketMbr": "115000",
+        "quotaDue": "0",
+        "usdcAssetId": "10458941",
+        "escrowPaused": false,
+        "amount": "0",
+        "minBalance": "0",
+        "usdcOptedIn": false,
+        "usdcBalance": "0",
+        "poolOptedIn": false,
+        "algoBalance": "0",
+        "openTickets": "0",
+        "nodes": [
+          {
+            "owner": "OWNER-0",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false,
+            "signerSpendable": "5000000"
+          },
+          {
+            "owner": "OWNER-1",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false,
+            "signerSpendable": "5000000"
+          },
+          {
+            "owner": "OWNER-2",
+            "reachable": false,
+            "protoVersion": "9.16",
+            "staging": false
+          }
+        ]
+      },
+      "checks": [
+        {
+          "id": "algod",
+          "status": "pass",
+          "message": "algod on testnet answers at round 51234567"
+        },
+        {
+          "id": "escrow",
+          "status": "pass",
+          "message": "escrow app 765860477: 0.115 ALGO per ticket, USDC asset 10458941"
+        },
+        {
+          "id": "algo",
+          "status": "warn",
+          "message": "AEBAGBAFAYDQQCIKBMGA2DQPCAIREEYUCULBOGAZDINRYHI6D4QDTYK3BA holds no ALGO on testnet; the grant pays for its turns, but without a fee payer it can't dispute a receipt or end a ticket itself"
+        },
+        {
+          "id": "grant",
+          "status": "fail",
+          "message": "spending grant 42 pays for no ticket now: it doesn't hold enough USDC for the price"
+        },
+        {
+          "id": "operators",
+          "status": "pass",
+          "message": "2 of 3 nodes can serve a request; the rest: 1 unreachable"
+        }
+      ]
+    },
+    {
+      "name": "grant key at its open tickets",
+      "readings": {
+        "network": "testnet",
+        "address": "AEBAGBAFAYDQQCIKBMGA2DQPCAIREEYUCULBOGAZDINRYHI6D4QDTYK3BA",
+        "slots": "10",
+        "relayRequired": true,
+        "allowStaging": false,
+        "grant": {
+          "id": "42",
+          "feePayer": false,
+          "refusal": "grant_key_too_many_tickets",
+          "balance": "2500000",
+          "freeSlots": "12",
+          "keySlots": "0"
+        },
+        "lastRound": "51234567",
+        "minFee": "1000",
+        "escrowAppId": "765860477",
+        "ticketMbr": "115000",
+        "quotaDue": "0",
+        "usdcAssetId": "10458941",
+        "escrowPaused": false,
+        "amount": "0",
+        "minBalance": "0",
+        "usdcOptedIn": false,
+        "usdcBalance": "0",
+        "poolOptedIn": false,
+        "algoBalance": "0",
+        "openTickets": "0",
+        "nodes": [
+          {
+            "owner": "OWNER-0",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false,
+            "signerSpendable": "5000000"
+          },
+          {
+            "owner": "OWNER-1",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false,
+            "signerSpendable": "5000000"
+          },
+          {
+            "owner": "OWNER-2",
+            "reachable": false,
+            "protoVersion": "9.16",
+            "staging": false
+          }
+        ]
+      },
+      "checks": [
+        {
+          "id": "algod",
+          "status": "pass",
+          "message": "algod on testnet answers at round 51234567"
+        },
+        {
+          "id": "escrow",
+          "status": "pass",
+          "message": "escrow app 765860477: 0.115 ALGO per ticket, USDC asset 10458941"
+        },
+        {
+          "id": "algo",
+          "status": "warn",
+          "message": "AEBAGBAFAYDQQCIKBMGA2DQPCAIREEYUCULBOGAZDINRYHI6D4QDTYK3BA holds no ALGO on testnet; the grant pays for its turns, but without a fee payer it can't dispute a receipt or end a ticket itself"
+        },
+        {
+          "id": "grant",
+          "status": "warn",
+          "message": "spending grant 42 pays for no ticket now: this agent key has as many tickets open as its limit allows"
+        },
+        {
+          "id": "operators",
+          "status": "pass",
+          "message": "2 of 3 nodes can serve a request; the rest: 1 unreachable"
+        }
+      ]
+    },
+    {
+      "name": "grant deposit in use",
+      "readings": {
+        "network": "testnet",
+        "address": "AEBAGBAFAYDQQCIKBMGA2DQPCAIREEYUCULBOGAZDINRYHI6D4QDTYK3BA",
+        "slots": "10",
+        "relayRequired": true,
+        "allowStaging": false,
+        "grant": {
+          "id": "42",
+          "feePayer": false,
+          "refusal": "grant_deposit_too_low",
+          "balance": "2500000",
+          "freeSlots": "0",
+          "keySlots": "3"
+        },
+        "lastRound": "51234567",
+        "minFee": "1000",
+        "escrowAppId": "765860477",
+        "ticketMbr": "115000",
+        "quotaDue": "0",
+        "usdcAssetId": "10458941",
+        "escrowPaused": false,
+        "amount": "0",
+        "minBalance": "0",
+        "usdcOptedIn": false,
+        "usdcBalance": "0",
+        "poolOptedIn": false,
+        "algoBalance": "0",
+        "openTickets": "0",
+        "nodes": [
+          {
+            "owner": "OWNER-0",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false,
+            "signerSpendable": "5000000"
+          },
+          {
+            "owner": "OWNER-1",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false,
+            "signerSpendable": "5000000"
+          },
+          {
+            "owner": "OWNER-2",
+            "reachable": false,
+            "protoVersion": "9.16",
+            "staging": false
+          }
+        ]
+      },
+      "checks": [
+        {
+          "id": "algod",
+          "status": "pass",
+          "message": "algod on testnet answers at round 51234567"
+        },
+        {
+          "id": "escrow",
+          "status": "pass",
+          "message": "escrow app 765860477: 0.115 ALGO per ticket, USDC asset 10458941"
+        },
+        {
+          "id": "algo",
+          "status": "warn",
+          "message": "AEBAGBAFAYDQQCIKBMGA2DQPCAIREEYUCULBOGAZDINRYHI6D4QDTYK3BA holds no ALGO on testnet; the grant pays for its turns, but without a fee payer it can't dispute a receipt or end a ticket itself"
+        },
+        {
+          "id": "grant",
+          "status": "warn",
+          "message": "spending grant 42 pays for no ticket now: its storage deposit doesn't cover another open ticket"
+        },
+        {
+          "id": "operators",
+          "status": "pass",
+          "message": "2 of 3 nodes can serve a request; the rest: 1 unreachable"
+        }
+      ]
+    },
+    {
+      "name": "grant no node can take",
+      "readings": {
+        "network": "testnet",
+        "address": "AEBAGBAFAYDQQCIKBMGA2DQPCAIREEYUCULBOGAZDINRYHI6D4QDTYK3BA",
+        "slots": "10",
+        "relayRequired": true,
+        "allowStaging": false,
+        "grant": {
+          "id": "42",
+          "feePayer": false,
+          "balance": "2500000",
+          "freeSlots": "12",
+          "keySlots": "3"
+        },
+        "lastRound": "51234567",
+        "minFee": "1000",
+        "escrowAppId": "765860477",
+        "ticketMbr": "115000",
+        "quotaDue": "0",
+        "usdcAssetId": "10458941",
+        "escrowPaused": false,
+        "amount": "0",
+        "minBalance": "0",
+        "usdcOptedIn": false,
+        "usdcBalance": "0",
+        "poolOptedIn": false,
+        "algoBalance": "0",
+        "openTickets": "0",
+        "nodes": [
+          {
+            "owner": "OWNER-0",
+            "reachable": true,
+            "protoVersion": "1.0",
+            "staging": false,
+            "unapproved": true
+          },
+          {
+            "owner": "OWNER-1",
+            "reachable": true,
+            "protoVersion": "9.15",
+            "staging": false,
+            "unapproved": true
+          },
+          {
+            "owner": "OWNER-2",
+            "reachable": true,
+            "protoVersion": "9.15",
+            "staging": false
+          },
+          {
+            "owner": "OWNER-3",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": true,
+            "unapproved": true
+          }
+        ]
+      },
+      "checks": [
+        {
+          "id": "algod",
+          "status": "pass",
+          "message": "algod on testnet answers at round 51234567"
+        },
+        {
+          "id": "escrow",
+          "status": "pass",
+          "message": "escrow app 765860477: 0.115 ALGO per ticket, USDC asset 10458941"
+        },
+        {
+          "id": "algo",
+          "status": "warn",
+          "message": "AEBAGBAFAYDQQCIKBMGA2DQPCAIREEYUCULBOGAZDINRYHI6D4QDTYK3BA holds no ALGO on testnet; the grant pays for its turns, but without a fee payer it can't dispute a receipt or end a ticket itself"
+        },
+        {
+          "id": "grant",
+          "status": "pass",
+          "message": "spending grant 42 pays for this agent key: it holds 2.5 USDC and backs 12 more tickets, and the key may open 3 more"
+        },
+        {
+          "id": "operators",
+          "status": "fail",
+          "message": "no node can serve a request: 1 on an incompatible protocol version, 2 too old to take a spending grant, 1 of an operator the grant doesn't approve"
+        }
+      ]
+    },
+    {
+      "name": "grant one node can take",
+      "readings": {
+        "network": "testnet",
+        "address": "AEBAGBAFAYDQQCIKBMGA2DQPCAIREEYUCULBOGAZDINRYHI6D4QDTYK3BA",
+        "slots": "10",
+        "relayRequired": true,
+        "allowStaging": false,
+        "grant": {
+          "id": "42",
+          "feePayer": false,
+          "balance": "2500000",
+          "freeSlots": "12",
+          "keySlots": "3"
+        },
+        "lastRound": "51234567",
+        "minFee": "1000",
+        "escrowAppId": "765860477",
+        "ticketMbr": "115000",
+        "quotaDue": "0",
+        "usdcAssetId": "10458941",
+        "escrowPaused": false,
+        "amount": "0",
+        "minBalance": "0",
+        "usdcOptedIn": false,
+        "usdcBalance": "0",
+        "poolOptedIn": false,
+        "algoBalance": "0",
+        "openTickets": "0",
+        "nodes": [
+          {
+            "owner": "OWNER-0",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false
+          },
+          {
+            "owner": "OWNER-1",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false,
+            "unapproved": true
+          }
+        ]
+      },
+      "checks": [
+        {
+          "id": "algod",
+          "status": "pass",
+          "message": "algod on testnet answers at round 51234567"
+        },
+        {
+          "id": "escrow",
+          "status": "pass",
+          "message": "escrow app 765860477: 0.115 ALGO per ticket, USDC asset 10458941"
+        },
+        {
+          "id": "algo",
+          "status": "warn",
+          "message": "AEBAGBAFAYDQQCIKBMGA2DQPCAIREEYUCULBOGAZDINRYHI6D4QDTYK3BA holds no ALGO on testnet; the grant pays for its turns, but without a fee payer it can't dispute a receipt or end a ticket itself"
+        },
+        {
+          "id": "grant",
+          "status": "pass",
+          "message": "spending grant 42 pays for this agent key: it holds 2.5 USDC and backs 12 more tickets, and the key may open 3 more"
+        },
+        {
+          "id": "operators",
+          "status": "pass",
+          "message": "1 of 2 nodes can serve a request; the rest: 1 of an operator the grant doesn't approve"
+        }
+      ]
     }
   ],
   "solanaCases": [
@@ -5077,6 +6113,985 @@
           "id": "operators",
           "status": "fail",
           "message": "no node can serve a request: 2 with no relay of another operator"
+        }
+      ]
+    },
+    {
+      "name": "grant healthy",
+      "readings": {
+        "network": "devnet",
+        "address": "4wBqpZM9xaSheZzJSMawUKKwhdpChKbZ5eu5ky4Vigw",
+        "slots": "10",
+        "relayRequired": true,
+        "allowStaging": false,
+        "grant": {
+          "id": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+          "feePayer": false,
+          "balance": "2500000",
+          "freeSlots": "12",
+          "keySlots": "3"
+        },
+        "blockHeight": "312345678",
+        "genesis": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+        "program": "EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47",
+        "configGenesis": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+        "mint": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+        "configPaused": false,
+        "ticketRent": "2282880",
+        "poolRent": "1141440",
+        "lamports": "0",
+        "usdcAccount": false,
+        "usdcFrozen": false,
+        "usdcBalance": "0",
+        "poolExists": false,
+        "poolLamports": "0",
+        "openTickets": "0",
+        "nodes": [
+          {
+            "owner": "OWNER-0",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false,
+            "signerSpendableLamports": "10120"
+          },
+          {
+            "owner": "OWNER-1",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false,
+            "signerSpendableLamports": "10120"
+          },
+          {
+            "owner": "OWNER-2",
+            "reachable": false,
+            "protoVersion": "9.16",
+            "staging": false
+          }
+        ]
+      },
+      "checks": [
+        {
+          "id": "rpc",
+          "status": "pass",
+          "message": "the Solana RPC for devnet answers at block height 312345678"
+        },
+        {
+          "id": "program",
+          "status": "pass",
+          "message": "program EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47: 0.00228288 SOL rent per ticket, USDC mint 4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU"
+        },
+        {
+          "id": "sol",
+          "status": "warn",
+          "message": "4wBqpZM9xaSheZzJSMawUKKwhdpChKbZ5eu5ky4Vigw holds no SOL on devnet; the grant pays for its turns, but without a fee payer it can't dispute a receipt or end a ticket itself"
+        },
+        {
+          "id": "grant",
+          "status": "pass",
+          "message": "spending grant 7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN pays for this agent key: it holds 2.5 USDC and backs 12 more tickets, and the key may open 3 more"
+        },
+        {
+          "id": "operators",
+          "status": "pass",
+          "message": "2 of 3 nodes can serve a request; the rest: 1 unreachable"
+        }
+      ]
+    },
+    {
+      "name": "grant healthy, with a fee payer",
+      "readings": {
+        "network": "devnet",
+        "address": "4wBqpZM9xaSheZzJSMawUKKwhdpChKbZ5eu5ky4Vigw",
+        "slots": "10",
+        "relayRequired": true,
+        "allowStaging": false,
+        "grant": {
+          "id": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+          "feePayer": true,
+          "balance": "2500000",
+          "freeSlots": "12",
+          "keySlots": "3"
+        },
+        "blockHeight": "312345678",
+        "genesis": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+        "program": "EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47",
+        "configGenesis": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+        "mint": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+        "configPaused": false,
+        "ticketRent": "2282880",
+        "poolRent": "1141440",
+        "lamports": "0",
+        "usdcAccount": false,
+        "usdcFrozen": false,
+        "usdcBalance": "0",
+        "poolExists": false,
+        "poolLamports": "0",
+        "openTickets": "0",
+        "nodes": [
+          {
+            "owner": "OWNER-0",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false,
+            "signerSpendableLamports": "10120"
+          },
+          {
+            "owner": "OWNER-1",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false,
+            "signerSpendableLamports": "10120"
+          },
+          {
+            "owner": "OWNER-2",
+            "reachable": false,
+            "protoVersion": "9.16",
+            "staging": false
+          }
+        ]
+      },
+      "checks": [
+        {
+          "id": "rpc",
+          "status": "pass",
+          "message": "the Solana RPC for devnet answers at block height 312345678"
+        },
+        {
+          "id": "program",
+          "status": "pass",
+          "message": "program EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47: 0.00228288 SOL rent per ticket, USDC mint 4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU"
+        },
+        {
+          "id": "sol",
+          "status": "pass",
+          "message": "4wBqpZM9xaSheZzJSMawUKKwhdpChKbZ5eu5ky4Vigw holds no SOL on devnet and needs none: the grant pays for its turns, and the fee payer for what it sends itself"
+        },
+        {
+          "id": "grant",
+          "status": "pass",
+          "message": "spending grant 7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN pays for this agent key: it holds 2.5 USDC and backs 12 more tickets, and the key may open 3 more"
+        },
+        {
+          "id": "operators",
+          "status": "pass",
+          "message": "2 of 3 nodes can serve a request; the rest: 1 unreachable"
+        }
+      ]
+    },
+    {
+      "name": "grant healthy, the agent holding its own fees",
+      "readings": {
+        "network": "devnet",
+        "address": "4wBqpZM9xaSheZzJSMawUKKwhdpChKbZ5eu5ky4Vigw",
+        "slots": "10",
+        "relayRequired": true,
+        "allowStaging": false,
+        "grant": {
+          "id": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+          "feePayer": false,
+          "balance": "2500000",
+          "freeSlots": "12",
+          "keySlots": "3"
+        },
+        "blockHeight": "312345678",
+        "genesis": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+        "program": "EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47",
+        "configGenesis": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+        "mint": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+        "configPaused": false,
+        "ticketRent": "2282880",
+        "poolRent": "1141440",
+        "lamports": "50000000",
+        "usdcAccount": false,
+        "usdcFrozen": false,
+        "usdcBalance": "0",
+        "poolExists": false,
+        "poolLamports": "0",
+        "openTickets": "0",
+        "nodes": [
+          {
+            "owner": "OWNER-0",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false,
+            "signerSpendableLamports": "10120"
+          },
+          {
+            "owner": "OWNER-1",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false,
+            "signerSpendableLamports": "10120"
+          },
+          {
+            "owner": "OWNER-2",
+            "reachable": false,
+            "protoVersion": "9.16",
+            "staging": false
+          }
+        ]
+      },
+      "checks": [
+        {
+          "id": "rpc",
+          "status": "pass",
+          "message": "the Solana RPC for devnet answers at block height 312345678"
+        },
+        {
+          "id": "program",
+          "status": "pass",
+          "message": "program EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47: 0.00228288 SOL rent per ticket, USDC mint 4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU"
+        },
+        {
+          "id": "sol",
+          "status": "pass",
+          "message": "4wBqpZM9xaSheZzJSMawUKKwhdpChKbZ5eu5ky4Vigw holds 0.05 SOL, 0.04910912 spendable"
+        },
+        {
+          "id": "grant",
+          "status": "pass",
+          "message": "spending grant 7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN pays for this agent key: it holds 2.5 USDC and backs 12 more tickets, and the key may open 3 more"
+        },
+        {
+          "id": "operators",
+          "status": "pass",
+          "message": "2 of 3 nodes can serve a request; the rest: 1 unreachable"
+        }
+      ]
+    },
+    {
+      "name": "grant unreadable",
+      "readings": {
+        "network": "devnet",
+        "address": "4wBqpZM9xaSheZzJSMawUKKwhdpChKbZ5eu5ky4Vigw",
+        "slots": "10",
+        "relayRequired": true,
+        "allowStaging": false,
+        "grant": {
+          "id": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+          "feePayer": false,
+          "err": "HTTP 503",
+          "balance": "0",
+          "freeSlots": "0",
+          "keySlots": "0"
+        },
+        "blockHeight": "312345678",
+        "genesis": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+        "program": "EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47",
+        "configGenesis": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+        "mint": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+        "configPaused": false,
+        "ticketRent": "2282880",
+        "poolRent": "1141440",
+        "lamports": "0",
+        "usdcAccount": false,
+        "usdcFrozen": false,
+        "usdcBalance": "0",
+        "poolExists": false,
+        "poolLamports": "0",
+        "openTickets": "0",
+        "nodes": [
+          {
+            "owner": "OWNER-0",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false,
+            "signerSpendableLamports": "10120"
+          },
+          {
+            "owner": "OWNER-1",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false,
+            "signerSpendableLamports": "10120"
+          },
+          {
+            "owner": "OWNER-2",
+            "reachable": false,
+            "protoVersion": "9.16",
+            "staging": false
+          }
+        ]
+      },
+      "checks": [
+        {
+          "id": "rpc",
+          "status": "pass",
+          "message": "the Solana RPC for devnet answers at block height 312345678"
+        },
+        {
+          "id": "program",
+          "status": "pass",
+          "message": "program EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47: 0.00228288 SOL rent per ticket, USDC mint 4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU"
+        },
+        {
+          "id": "sol",
+          "status": "warn",
+          "message": "4wBqpZM9xaSheZzJSMawUKKwhdpChKbZ5eu5ky4Vigw holds no SOL on devnet; the grant pays for its turns, but without a fee payer it can't dispute a receipt or end a ticket itself"
+        },
+        {
+          "id": "grant",
+          "status": "fail",
+          "message": "can't read spending grant 7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN: HTTP 503"
+        },
+        {
+          "id": "operators",
+          "status": "pass",
+          "message": "2 of 3 nodes can serve a request; the rest: 1 unreachable"
+        }
+      ]
+    },
+    {
+      "name": "grant without the escrow",
+      "readings": {
+        "network": "devnet",
+        "address": "4wBqpZM9xaSheZzJSMawUKKwhdpChKbZ5eu5ky4Vigw",
+        "slots": "10",
+        "relayRequired": true,
+        "allowStaging": false,
+        "grant": {
+          "id": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+          "feePayer": false,
+          "balance": "0",
+          "freeSlots": "0",
+          "keySlots": "0"
+        },
+        "blockHeight": "312345678",
+        "genesis": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+        "program": "EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47",
+        "configErr": "program EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47 has no Config",
+        "configGenesis": "",
+        "mint": "",
+        "configPaused": false,
+        "ticketRent": "0",
+        "poolRent": "0",
+        "lamports": "0",
+        "usdcAccount": false,
+        "usdcFrozen": false,
+        "usdcBalance": "0",
+        "poolExists": false,
+        "poolLamports": "0",
+        "openTickets": "0",
+        "nodes": [
+          {
+            "owner": "OWNER-0",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false,
+            "signerSpendableLamports": "10120"
+          },
+          {
+            "owner": "OWNER-1",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false,
+            "signerSpendableLamports": "10120"
+          },
+          {
+            "owner": "OWNER-2",
+            "reachable": false,
+            "protoVersion": "9.16",
+            "staging": false
+          }
+        ]
+      },
+      "checks": [
+        {
+          "id": "rpc",
+          "status": "pass",
+          "message": "the Solana RPC for devnet answers at block height 312345678"
+        },
+        {
+          "id": "program",
+          "status": "fail",
+          "message": "can't read program EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47's Config: program EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47 has no Config"
+        },
+        {
+          "id": "sol",
+          "status": "warn",
+          "message": "4wBqpZM9xaSheZzJSMawUKKwhdpChKbZ5eu5ky4Vigw holds no SOL on devnet; the grant pays for its turns, but without a fee payer it can't dispute a receipt or end a ticket itself"
+        },
+        {
+          "id": "grant",
+          "status": "skip",
+          "message": "needs the program read"
+        },
+        {
+          "id": "operators",
+          "status": "pass",
+          "message": "2 of 3 nodes can serve a request; the rest: 1 unreachable"
+        }
+      ]
+    },
+    {
+      "name": "grant not found",
+      "readings": {
+        "network": "devnet",
+        "address": "4wBqpZM9xaSheZzJSMawUKKwhdpChKbZ5eu5ky4Vigw",
+        "slots": "10",
+        "relayRequired": true,
+        "allowStaging": false,
+        "grant": {
+          "id": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+          "feePayer": false,
+          "refusal": "grant_not_found",
+          "balance": "0",
+          "freeSlots": "0",
+          "keySlots": "0"
+        },
+        "blockHeight": "312345678",
+        "genesis": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+        "program": "EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47",
+        "configGenesis": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+        "mint": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+        "configPaused": false,
+        "ticketRent": "2282880",
+        "poolRent": "1141440",
+        "lamports": "0",
+        "usdcAccount": false,
+        "usdcFrozen": false,
+        "usdcBalance": "0",
+        "poolExists": false,
+        "poolLamports": "0",
+        "openTickets": "0",
+        "nodes": [
+          {
+            "owner": "OWNER-0",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false,
+            "signerSpendableLamports": "10120"
+          },
+          {
+            "owner": "OWNER-1",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false,
+            "signerSpendableLamports": "10120"
+          },
+          {
+            "owner": "OWNER-2",
+            "reachable": false,
+            "protoVersion": "9.16",
+            "staging": false
+          }
+        ]
+      },
+      "checks": [
+        {
+          "id": "rpc",
+          "status": "pass",
+          "message": "the Solana RPC for devnet answers at block height 312345678"
+        },
+        {
+          "id": "program",
+          "status": "pass",
+          "message": "program EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47: 0.00228288 SOL rent per ticket, USDC mint 4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU"
+        },
+        {
+          "id": "sol",
+          "status": "warn",
+          "message": "4wBqpZM9xaSheZzJSMawUKKwhdpChKbZ5eu5ky4Vigw holds no SOL on devnet; the grant pays for its turns, but without a fee payer it can't dispute a receipt or end a ticket itself"
+        },
+        {
+          "id": "grant",
+          "status": "fail",
+          "message": "spending grant 7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN pays for no ticket now: there is no such grant, or its owner closed it"
+        },
+        {
+          "id": "operators",
+          "status": "pass",
+          "message": "2 of 3 nodes can serve a request; the rest: 1 unreachable"
+        }
+      ]
+    },
+    {
+      "name": "grant key revoked",
+      "readings": {
+        "network": "devnet",
+        "address": "4wBqpZM9xaSheZzJSMawUKKwhdpChKbZ5eu5ky4Vigw",
+        "slots": "10",
+        "relayRequired": true,
+        "allowStaging": false,
+        "grant": {
+          "id": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+          "feePayer": false,
+          "refusal": "grant_key_revoked",
+          "balance": "2500000",
+          "freeSlots": "12",
+          "keySlots": "3"
+        },
+        "blockHeight": "312345678",
+        "genesis": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+        "program": "EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47",
+        "configGenesis": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+        "mint": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+        "configPaused": false,
+        "ticketRent": "2282880",
+        "poolRent": "1141440",
+        "lamports": "0",
+        "usdcAccount": false,
+        "usdcFrozen": false,
+        "usdcBalance": "0",
+        "poolExists": false,
+        "poolLamports": "0",
+        "openTickets": "0",
+        "nodes": [
+          {
+            "owner": "OWNER-0",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false,
+            "signerSpendableLamports": "10120"
+          },
+          {
+            "owner": "OWNER-1",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false,
+            "signerSpendableLamports": "10120"
+          },
+          {
+            "owner": "OWNER-2",
+            "reachable": false,
+            "protoVersion": "9.16",
+            "staging": false
+          }
+        ]
+      },
+      "checks": [
+        {
+          "id": "rpc",
+          "status": "pass",
+          "message": "the Solana RPC for devnet answers at block height 312345678"
+        },
+        {
+          "id": "program",
+          "status": "pass",
+          "message": "program EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47: 0.00228288 SOL rent per ticket, USDC mint 4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU"
+        },
+        {
+          "id": "sol",
+          "status": "warn",
+          "message": "4wBqpZM9xaSheZzJSMawUKKwhdpChKbZ5eu5ky4Vigw holds no SOL on devnet; the grant pays for its turns, but without a fee payer it can't dispute a receipt or end a ticket itself"
+        },
+        {
+          "id": "grant",
+          "status": "fail",
+          "message": "spending grant 7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN pays for no ticket now: its owner revoked this agent key"
+        },
+        {
+          "id": "operators",
+          "status": "pass",
+          "message": "2 of 3 nodes can serve a request; the rest: 1 unreachable"
+        }
+      ]
+    },
+    {
+      "name": "grant out of USDC",
+      "readings": {
+        "network": "devnet",
+        "address": "4wBqpZM9xaSheZzJSMawUKKwhdpChKbZ5eu5ky4Vigw",
+        "slots": "10",
+        "relayRequired": true,
+        "allowStaging": false,
+        "grant": {
+          "id": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+          "feePayer": false,
+          "refusal": "grant_balance_too_low",
+          "balance": "0",
+          "freeSlots": "12",
+          "keySlots": "3"
+        },
+        "blockHeight": "312345678",
+        "genesis": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+        "program": "EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47",
+        "configGenesis": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+        "mint": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+        "configPaused": false,
+        "ticketRent": "2282880",
+        "poolRent": "1141440",
+        "lamports": "0",
+        "usdcAccount": false,
+        "usdcFrozen": false,
+        "usdcBalance": "0",
+        "poolExists": false,
+        "poolLamports": "0",
+        "openTickets": "0",
+        "nodes": [
+          {
+            "owner": "OWNER-0",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false,
+            "signerSpendableLamports": "10120"
+          },
+          {
+            "owner": "OWNER-1",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false,
+            "signerSpendableLamports": "10120"
+          },
+          {
+            "owner": "OWNER-2",
+            "reachable": false,
+            "protoVersion": "9.16",
+            "staging": false
+          }
+        ]
+      },
+      "checks": [
+        {
+          "id": "rpc",
+          "status": "pass",
+          "message": "the Solana RPC for devnet answers at block height 312345678"
+        },
+        {
+          "id": "program",
+          "status": "pass",
+          "message": "program EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47: 0.00228288 SOL rent per ticket, USDC mint 4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU"
+        },
+        {
+          "id": "sol",
+          "status": "warn",
+          "message": "4wBqpZM9xaSheZzJSMawUKKwhdpChKbZ5eu5ky4Vigw holds no SOL on devnet; the grant pays for its turns, but without a fee payer it can't dispute a receipt or end a ticket itself"
+        },
+        {
+          "id": "grant",
+          "status": "fail",
+          "message": "spending grant 7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN pays for no ticket now: it doesn't hold enough USDC for the price"
+        },
+        {
+          "id": "operators",
+          "status": "pass",
+          "message": "2 of 3 nodes can serve a request; the rest: 1 unreachable"
+        }
+      ]
+    },
+    {
+      "name": "grant key at its open tickets",
+      "readings": {
+        "network": "devnet",
+        "address": "4wBqpZM9xaSheZzJSMawUKKwhdpChKbZ5eu5ky4Vigw",
+        "slots": "10",
+        "relayRequired": true,
+        "allowStaging": false,
+        "grant": {
+          "id": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+          "feePayer": false,
+          "refusal": "grant_key_too_many_tickets",
+          "balance": "2500000",
+          "freeSlots": "12",
+          "keySlots": "0"
+        },
+        "blockHeight": "312345678",
+        "genesis": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+        "program": "EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47",
+        "configGenesis": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+        "mint": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+        "configPaused": false,
+        "ticketRent": "2282880",
+        "poolRent": "1141440",
+        "lamports": "0",
+        "usdcAccount": false,
+        "usdcFrozen": false,
+        "usdcBalance": "0",
+        "poolExists": false,
+        "poolLamports": "0",
+        "openTickets": "0",
+        "nodes": [
+          {
+            "owner": "OWNER-0",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false,
+            "signerSpendableLamports": "10120"
+          },
+          {
+            "owner": "OWNER-1",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false,
+            "signerSpendableLamports": "10120"
+          },
+          {
+            "owner": "OWNER-2",
+            "reachable": false,
+            "protoVersion": "9.16",
+            "staging": false
+          }
+        ]
+      },
+      "checks": [
+        {
+          "id": "rpc",
+          "status": "pass",
+          "message": "the Solana RPC for devnet answers at block height 312345678"
+        },
+        {
+          "id": "program",
+          "status": "pass",
+          "message": "program EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47: 0.00228288 SOL rent per ticket, USDC mint 4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU"
+        },
+        {
+          "id": "sol",
+          "status": "warn",
+          "message": "4wBqpZM9xaSheZzJSMawUKKwhdpChKbZ5eu5ky4Vigw holds no SOL on devnet; the grant pays for its turns, but without a fee payer it can't dispute a receipt or end a ticket itself"
+        },
+        {
+          "id": "grant",
+          "status": "warn",
+          "message": "spending grant 7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN pays for no ticket now: this agent key has as many tickets open as its limit allows"
+        },
+        {
+          "id": "operators",
+          "status": "pass",
+          "message": "2 of 3 nodes can serve a request; the rest: 1 unreachable"
+        }
+      ]
+    },
+    {
+      "name": "grant deposit in use",
+      "readings": {
+        "network": "devnet",
+        "address": "4wBqpZM9xaSheZzJSMawUKKwhdpChKbZ5eu5ky4Vigw",
+        "slots": "10",
+        "relayRequired": true,
+        "allowStaging": false,
+        "grant": {
+          "id": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+          "feePayer": false,
+          "refusal": "grant_deposit_too_low",
+          "balance": "2500000",
+          "freeSlots": "0",
+          "keySlots": "3"
+        },
+        "blockHeight": "312345678",
+        "genesis": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+        "program": "EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47",
+        "configGenesis": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+        "mint": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+        "configPaused": false,
+        "ticketRent": "2282880",
+        "poolRent": "1141440",
+        "lamports": "0",
+        "usdcAccount": false,
+        "usdcFrozen": false,
+        "usdcBalance": "0",
+        "poolExists": false,
+        "poolLamports": "0",
+        "openTickets": "0",
+        "nodes": [
+          {
+            "owner": "OWNER-0",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false,
+            "signerSpendableLamports": "10120"
+          },
+          {
+            "owner": "OWNER-1",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false,
+            "signerSpendableLamports": "10120"
+          },
+          {
+            "owner": "OWNER-2",
+            "reachable": false,
+            "protoVersion": "9.16",
+            "staging": false
+          }
+        ]
+      },
+      "checks": [
+        {
+          "id": "rpc",
+          "status": "pass",
+          "message": "the Solana RPC for devnet answers at block height 312345678"
+        },
+        {
+          "id": "program",
+          "status": "pass",
+          "message": "program EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47: 0.00228288 SOL rent per ticket, USDC mint 4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU"
+        },
+        {
+          "id": "sol",
+          "status": "warn",
+          "message": "4wBqpZM9xaSheZzJSMawUKKwhdpChKbZ5eu5ky4Vigw holds no SOL on devnet; the grant pays for its turns, but without a fee payer it can't dispute a receipt or end a ticket itself"
+        },
+        {
+          "id": "grant",
+          "status": "warn",
+          "message": "spending grant 7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN pays for no ticket now: its storage deposit doesn't cover another open ticket"
+        },
+        {
+          "id": "operators",
+          "status": "pass",
+          "message": "2 of 3 nodes can serve a request; the rest: 1 unreachable"
+        }
+      ]
+    },
+    {
+      "name": "grant no node can take",
+      "readings": {
+        "network": "devnet",
+        "address": "4wBqpZM9xaSheZzJSMawUKKwhdpChKbZ5eu5ky4Vigw",
+        "slots": "10",
+        "relayRequired": true,
+        "allowStaging": false,
+        "grant": {
+          "id": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+          "feePayer": false,
+          "balance": "2500000",
+          "freeSlots": "12",
+          "keySlots": "3"
+        },
+        "blockHeight": "312345678",
+        "genesis": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+        "program": "EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47",
+        "configGenesis": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+        "mint": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+        "configPaused": false,
+        "ticketRent": "2282880",
+        "poolRent": "1141440",
+        "lamports": "0",
+        "usdcAccount": false,
+        "usdcFrozen": false,
+        "usdcBalance": "0",
+        "poolExists": false,
+        "poolLamports": "0",
+        "openTickets": "0",
+        "nodes": [
+          {
+            "owner": "OWNER-0",
+            "reachable": true,
+            "protoVersion": "1.0",
+            "staging": false,
+            "unapproved": true
+          },
+          {
+            "owner": "OWNER-1",
+            "reachable": true,
+            "protoVersion": "9.15",
+            "staging": false,
+            "unapproved": true
+          },
+          {
+            "owner": "OWNER-2",
+            "reachable": true,
+            "protoVersion": "9.15",
+            "staging": false
+          },
+          {
+            "owner": "OWNER-3",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": true,
+            "unapproved": true
+          }
+        ]
+      },
+      "checks": [
+        {
+          "id": "rpc",
+          "status": "pass",
+          "message": "the Solana RPC for devnet answers at block height 312345678"
+        },
+        {
+          "id": "program",
+          "status": "pass",
+          "message": "program EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47: 0.00228288 SOL rent per ticket, USDC mint 4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU"
+        },
+        {
+          "id": "sol",
+          "status": "warn",
+          "message": "4wBqpZM9xaSheZzJSMawUKKwhdpChKbZ5eu5ky4Vigw holds no SOL on devnet; the grant pays for its turns, but without a fee payer it can't dispute a receipt or end a ticket itself"
+        },
+        {
+          "id": "grant",
+          "status": "pass",
+          "message": "spending grant 7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN pays for this agent key: it holds 2.5 USDC and backs 12 more tickets, and the key may open 3 more"
+        },
+        {
+          "id": "operators",
+          "status": "fail",
+          "message": "no node can serve a request: 1 on an incompatible protocol version, 2 too old to take a spending grant, 1 of an operator the grant doesn't approve"
+        }
+      ]
+    },
+    {
+      "name": "grant one node can take",
+      "readings": {
+        "network": "devnet",
+        "address": "4wBqpZM9xaSheZzJSMawUKKwhdpChKbZ5eu5ky4Vigw",
+        "slots": "10",
+        "relayRequired": true,
+        "allowStaging": false,
+        "grant": {
+          "id": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+          "feePayer": false,
+          "balance": "2500000",
+          "freeSlots": "12",
+          "keySlots": "3"
+        },
+        "blockHeight": "312345678",
+        "genesis": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+        "program": "EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47",
+        "configGenesis": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+        "mint": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+        "configPaused": false,
+        "ticketRent": "2282880",
+        "poolRent": "1141440",
+        "lamports": "0",
+        "usdcAccount": false,
+        "usdcFrozen": false,
+        "usdcBalance": "0",
+        "poolExists": false,
+        "poolLamports": "0",
+        "openTickets": "0",
+        "nodes": [
+          {
+            "owner": "OWNER-0",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false
+          },
+          {
+            "owner": "OWNER-1",
+            "reachable": true,
+            "protoVersion": "9.16",
+            "staging": false,
+            "unapproved": true
+          }
+        ]
+      },
+      "checks": [
+        {
+          "id": "rpc",
+          "status": "pass",
+          "message": "the Solana RPC for devnet answers at block height 312345678"
+        },
+        {
+          "id": "program",
+          "status": "pass",
+          "message": "program EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47: 0.00228288 SOL rent per ticket, USDC mint 4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU"
+        },
+        {
+          "id": "sol",
+          "status": "warn",
+          "message": "4wBqpZM9xaSheZzJSMawUKKwhdpChKbZ5eu5ky4Vigw holds no SOL on devnet; the grant pays for its turns, but without a fee payer it can't dispute a receipt or end a ticket itself"
+        },
+        {
+          "id": "grant",
+          "status": "pass",
+          "message": "spending grant 7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN pays for this agent key: it holds 2.5 USDC and backs 12 more tickets, and the key may open 3 more"
+        },
+        {
+          "id": "operators",
+          "status": "pass",
+          "message": "1 of 2 nodes can serve a request; the rest: 1 of an operator the grant doesn't approve"
         }
       ]
     }

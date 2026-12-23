@@ -1996,25 +1996,35 @@ opt-in: it signs, and the grant pays (SPEC §3a "Spending grants").
 - **Refusals.** A node answers `403` with the limit the grant met as the code (`grant.Reason` ↔
   `GrantReason`), `503 grant_unavailable` when it can't read the grant, `400 invalid_grant_id` for a
   misspelled id, and `400 grants_unsupported` when its escrow has no grants. `Reason.EveryNode` ↔
-  `everyNodeRefuses` tells a payer which reasons every node would give, so it stops, and which turn
-  on this node's price, operator or ticket length, so another may serve.
+  `everyNodeRefuses` tells the reasons every node would give from those that turn on this node's
+  price, operator or ticket length, where another may serve. A refusal of the open itself for one of
+  the grant's limits names it the same way, in the error's `reason`.
 - **The contracts gain grants after this.** A 9.16 node may run against an escrow without them, and
   its payers without a grant see no change. The ABI these bindings embed stays the deployed
   contract's, so the two grant calls are written out by signature until the contract is updated.
-- **API.** Go: package `grant` (`Check`, `CheckStanding`, `ParseReason`); `escrow.ParseGrantID`,
-  `ReadGrantBox`, `ReadGrantKeyBox`, `Client.CheckGrant` and `Client.HasGrants`; a `GrantID` on the
-  open, settle, lapse and refund arguments; and in `zsescrow` `Grant`, `GrantKey`, their decoders
-  and builders, and a `Grant` on `OpenOfferSpec`, `AckSpec` and `Ending`. TS mirrors each, with the
-  chain reads in `sdk/`. `grant_vectors.json`, `escrow_vectors.json`, `escrow_group_vectors.json`
-  and the `solana_*` fixtures pin them.
+- **API.** Go: package `grant` (`Check`, `CheckStanding`, `CheckAnyTicket`, `ParseReason`);
+  `escrow.ParseGrantID`, `ReadGrantBox`, `ReadGrantKeyBox`, `Client.CheckGrant` and
+  `Client.HasGrants`; a `GrantID` on the open, settle, lapse and refund arguments; and in `zsescrow`
+  `Grant`, `GrantKey`, their decoders and builders, and a `Grant` on `OpenOfferSpec`, `AckSpec` and
+  `Ending`. TS mirrors each, with the chain reads in `sdk/`. `grant_vectors.json`,
+  `escrow_vectors.json`, `escrow_group_vectors.json` and the `solana_*` fixtures pin them.
 - **The payer SDKs.** `Config.GrantID` ↔ `Config.grantId` pays for every turn from a grant, and the
   payer's key is then the agent's. Before any reserve the SDK reads the grant and the key (at most
   every 30 s) and ends the turn with the reason if neither could pay any node. It passes over nodes
   below 9.16, operators the grant doesn't approve and, on Algorand, free offers. The limits are the
-  node's to check, at its price. A reason that turns on the node sends the turn to the next one; if
-  none serves, the turn ends with the first reason a node gave, or `no_grant_capacity` when every
-  node was too old. All are refusals of kind `funds`, but `grant_key_too_many_tickets` and
-  `grant_deposit_too_low` are `busy`, since they clear as turns in flight settle.
+  node's to check, at its price. A node's refusal sends the turn to the next node, unless every node
+  would give the reason and the SDK, reading the grant again, finds it would pay for no ticket at
+  all; then the turn ends there. If none serves, the turn ends with a reason a node gave, or
+  `no_grant_capacity` when no node opens tickets from grants, being too old or started before the
+  escrow had them. All are refusals of kind `funds`, but `grant_key_too_many_tickets` and
+  `grant_deposit_too_low` are `busy`, since they clear as turns in flight settle. A node that refuses
+  the open for one of the grant's limits ends the turn with it too, still paid.
+- **The doctor.** With `Config.GrantID` ↔ `grantId` set, or `--grant <id>` on the `zerosignal doctor`
+  command, the doctor judges an agent key: a `grant` check takes the place of the USDC and pool
+  checks, an account holding none of the fee coin is no failure, and the `operators` check counts out
+  nodes below 9.16 and operators the grant doesn't approve. `DoctorReadings` and
+  `SolanaDoctorReadings` gain `Grant` (`DoctorGrant`), and `DoctorNode` `Unapproved`. Without a grant
+  nothing changes.
 - **Tickets an agent can't end.** A standalone ack, a protest, a refund or a lapse needs a fee. An
   agent key with a balance of zero sends none of them (`ErrAgentUnfunded` ↔ `AgentUnfundedError`);
   the refund watchdog and the reconciler leave its ticket to the node or the grant's owner.

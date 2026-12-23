@@ -19,6 +19,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/TxnLab/zerosignal/go/grant"
 	"github.com/TxnLab/zerosignal/go/selection"
 	"github.com/TxnLab/zerosignal/go/solana"
 	"github.com/TxnLab/zerosignal/go/solana/rpc"
@@ -173,9 +174,16 @@ type fakeSolanaDoctorChain struct {
 	clusterErr, configErr, usdcErr, balanceErr, poolErr, nodesErr error
 	usdc                                                          *zsescrow.TokenAccount
 	pool                                                          rentPoolReading
+	read                                                          grantRead
 	ops                                                           []Operator
 	calls                                                         []string
 	mint                                                          solana.PublicKey
+}
+
+func (f *fakeSolanaDoctorChain) grant(_ context.Context, mint solana.PublicKey) (*grant.Grant, *grant.Key, error) {
+	f.calls = append(f.calls, "grant")
+	f.mint = mint
+	return f.read.g, f.read.k, f.read.err
 }
 
 func (f *fakeSolanaDoctorChain) cluster(context.Context) (uint64, solana.Hash, error) {

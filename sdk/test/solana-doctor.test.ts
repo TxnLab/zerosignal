@@ -11,10 +11,12 @@ import { readFileSync } from 'node:fs'
 
 import { sha256 } from '@noble/hashes/sha2.js'
 import { base64 } from '@scure/base'
+import { grantReasonText } from '@txnlab/zs-proto/grant'
 import { TOKEN_PROGRAM_ID, encodeBase58, publicKeyBytes } from '@txnlab/zs-proto/solana'
 import {
     DEVNET_PROGRAM_ID,
     Deployment,
+    GRANT_SIZE,
     PROGRAM_ID,
     RENT_POOL_SIZE,
     TICKET_SIZE,
@@ -23,6 +25,8 @@ import {
     type Config as SolanaConfig,
     type TokenAccount,
     decodeConfig,
+    decodeGrant,
+    decodeGrantKey,
 } from '@txnlab/zs-proto/solana/zsescrow'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -43,6 +47,7 @@ import {
     solanaDoctorBase,
 } from '../src/solana/doctor.js'
 import type { RentPoolReading } from '../src/solana/rent.js'
+import { doctorGrantOf } from './fixtures.js'
 
 type Raw = Record<string, unknown> & { nodes: Record<string, unknown>[] | null }
 
@@ -59,6 +64,7 @@ function readings(raw: Raw): SolanaDoctorReadings {
         const { signerSpendableLamports, ...rest } = n
         return signerSpendableLamports === undefined ? rest : { ...rest, signerSpendableLamports: BigInt(signerSpendableLamports as string) }
     })
+    if (raw.grant !== undefined) r.grant = doctorGrantOf(raw.grant as Record<string, unknown>)
     return r as unknown as SolanaDoctorReadings
 }
 
@@ -152,6 +158,10 @@ function fakeChain(o: {
             calls.push('pool')
             fail(o.poolErr)
             return o.pool ?? { exists: false, lamports: 0n, openTickets: 0n }
+        },
+        async grant() {
+            calls.push('grant')
+            throw new Error('unused')
         },
         async nodes() {
             fail(o.nodesErr)
@@ -256,7 +266,7 @@ describe('gatherSolanaDoctorReadings', () => {
 })
 
 const accountVectors = JSON.parse(readFileSync(new URL('../../testdata/solana_account_vectors.json', import.meta.url), 'utf8')) as {
-    accounts: { name: string; data_base64: string }[]
+    accounts: { name: string; address: string; data_base64: string }[]
 }
 const CONFIG_DATA = accountVectors.accounts.find((a) => a.name === 'config_initialized')!.data_base64
 const CONFIG = decodeConfig(base64.decode(CONFIG_DATA))
@@ -428,6 +438,51 @@ describe('diagnose on Solana', () => {
         expect(rep.checks).toEqual(solanaDoctorChecks({ ...want, ...readout }))
         // An empty fleet fails it.
         expect(rep).toMatchObject({ network: 'localnet', address: PAYER, failed: true })
+    })
+
+    // TestDiagnose_SolanaReadsTheGrant: the program's own grant, its USDC and
+    // its agent's key, found from the addresses given. The fixtures' expiry is
+    // moved to where the clock never reaches.
+    it('reads the grant', async () => {
+        const unending = (name: string): [string, StubAccount] => {
+            const a = accountVectors.accounts.find((x) => x.name === name)!
+            const data = base64.decode(a.data_base64)
+            const was = new Uint8Array(8)
+            new DataView(was.buffer).setBigInt64(0, name === 'grant' ? decodeGrant(data).expiresAt : decodeGrantKey(data).expiresAt, true)
+            const at = data.findIndex((_, i) => was.every((b, j) => data[i + j] === b))
+            expect(at).toBeGreaterThan(0)
+            new DataView(data.buffer, data.byteOffset).setBigInt64(at, 2n ** 63n - 1n, true)
+            return [a.address, { owner: PROGRAM_ID, lamports: 1n, data }]
+        }
+        const [grant, record] = unending('grant')
+        const [keyAddr, agentKey] = unending('grant_key')
+        const { agent } = decodeGrantKey(agentKey.data)
+        // Its own rent, and that of two more tickets.
+        record.lamports = BigInt((128 + GRANT_SIZE) * 6_960) + 2n * TICKET_RENT
+        const token = tokenAccount(TOKEN_INITIALIZED)
+        token.set(publicKeyBytes(grant), 32)
+        stubCluster(
+            CONFIG.genesisHash,
+            new Map([
+                [D.config(), { owner: PROGRAM_ID, lamports: 1n, data: base64.decode(CONFIG_DATA) }],
+                [grant, record],
+                [keyAddr, agentKey],
+                [D.tokenAccount(grant), { owner: TOKEN_PROGRAM_ID, lamports: 1n, data: token }],
+            ]),
+            undefined,
+            new Map([
+                [agent, 0n],
+                [key(8), 0n],
+            ]),
+        )
+        for (const [address, status, message] of [
+            [agent, 'pass', 'pays for this agent key: it holds 2.5 USDC and backs 2 more tickets, and the key may open 3 more'],
+            [key(8), 'fail', `pays for no ticket now: ${grantReasonText('grant_key_not_found')}`],
+        ] as const) {
+            const rep = await diagnose({ network, disableTee: true, grantId: grant }, address)
+            expect(rep.checks.map((c) => c.id)).toEqual(['rpc', 'program', 'sol', 'grant', 'operators'])
+            expect(rep.checks[3]).toEqual({ id: 'grant', status, message: `spending grant ${grant} ${message}` })
+        }
     })
 
     // The command line reaches the same report through --rail solana.
