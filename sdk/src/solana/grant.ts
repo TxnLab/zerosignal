@@ -61,9 +61,12 @@ export async function readSolanaGrant(
     return { grant: g, key: k }
 }
 
-// What an open can take from the grant's token account: 0 for one that doesn't
-// exist or is frozen, which the token program refuses to debit.
-function spendableUsdc(acct: Account | null, d: Deployment, owner: PublicKey): bigint {
+/**
+ * What an open can take from the grant's token account: 0 for one that doesn't
+ * exist or is frozen, which the token program refuses to debit. Go's
+ * rpc.SpendableUSDC.
+ */
+export function spendableUsdc(acct: Account | null, d: Deployment, owner: PublicKey): bigint {
     if (acct === null || acct.owner !== TOKEN_PROGRAM_ID) return 0n
     const t = decodeTokenAccount(acct.data)
     return t.mint === d.mint && t.owner === owner && t.state === TOKEN_INITIALIZED ? t.amount : 0n

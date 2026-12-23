@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "comment": "Whether a spending grant would pay for a ticket, and the limit named when it wouldn't; standing is the answer for the grant and key alone, and any_ticket the answer for a ticket of any price from any node. reasons: which error codes are one, which of those every node would give, and each in words. Regenerate via: cd proto/go \u0026\u0026 go test ./grant -run TestGrantVectors -update. Loaded by proto/go/grant/vectors_test.go and proto/ts/test/grant-vectors.test.ts.",
+  "comment": "Whether a spending grant would pay for a ticket, and the limit named when it wouldn't; standing is the answer for the grant and key alone, any_ticket the answer for a ticket of any price from any node, and the two spent_today what counts against each daily limit. reasons: which error codes are one, which of those every node would give, and each in words. Regenerate via: cd proto/go \u0026\u0026 go test ./grant -run TestGrantVectors -update. Loaded by proto/go/grant/vectors_test.go and proto/ts/test/grant-vectors.test.ts.",
   "check": [
     {
       "name": "allowed",
@@ -44,7 +44,9 @@
       "now": "1800000000",
       "reason": "",
       "standing": "",
-      "any_ticket": ""
+      "any_ticket": "",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     },
     {
       "name": "ends_at_24_hours",
@@ -88,7 +90,9 @@
       "now": "1800000000",
       "reason": "",
       "standing": "",
-      "any_ticket": ""
+      "any_ticket": "",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     },
     {
       "name": "ends_past_24_hours",
@@ -132,7 +136,9 @@
       "now": "1800000000",
       "reason": "grant_ticket_too_long",
       "standing": "",
-      "any_ticket": ""
+      "any_ticket": "",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     },
     {
       "name": "grace_alone_past_24_hours",
@@ -176,7 +182,9 @@
       "now": "1800000000",
       "reason": "grant_ticket_too_long",
       "standing": "",
-      "any_ticket": ""
+      "any_ticket": "",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     },
     {
       "name": "end_wraps",
@@ -220,7 +228,9 @@
       "now": "1800000000",
       "reason": "grant_ticket_too_long",
       "standing": "",
-      "any_ticket": ""
+      "any_ticket": "",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     },
     {
       "name": "free",
@@ -264,7 +274,9 @@
       "now": "1800000000",
       "reason": "grant_free_ticket",
       "standing": "",
-      "any_ticket": ""
+      "any_ticket": "",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     },
     {
       "name": "no_grant",
@@ -290,7 +302,9 @@
       "now": "1800000000",
       "reason": "grant_not_found",
       "standing": "grant_not_found",
-      "any_ticket": "grant_not_found"
+      "any_ticket": "grant_not_found",
+      "grant_spent_today": null,
+      "key_spent_today": "50000"
     },
     {
       "name": "grant_revoked",
@@ -334,7 +348,9 @@
       "now": "1800000000",
       "reason": "grant_revoked",
       "standing": "grant_revoked",
-      "any_ticket": "grant_revoked"
+      "any_ticket": "grant_revoked",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     },
     {
       "name": "grant_last_second",
@@ -378,7 +394,9 @@
       "now": "1800000000",
       "reason": "",
       "standing": "",
-      "any_ticket": ""
+      "any_ticket": "",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     },
     {
       "name": "grant_expired",
@@ -422,7 +440,9 @@
       "now": "1800000000",
       "reason": "grant_expired",
       "standing": "grant_expired",
-      "any_ticket": "grant_expired"
+      "any_ticket": "grant_expired",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     },
     {
       "name": "no_key",
@@ -455,7 +475,9 @@
       "now": "1800000000",
       "reason": "grant_key_not_found",
       "standing": "grant_key_not_found",
-      "any_ticket": "grant_key_not_found"
+      "any_ticket": "grant_key_not_found",
+      "grant_spent_today": "100000",
+      "key_spent_today": null
     },
     {
       "name": "key_revoked",
@@ -499,7 +521,9 @@
       "now": "1800000000",
       "reason": "grant_key_revoked",
       "standing": "grant_key_revoked",
-      "any_ticket": "grant_key_revoked"
+      "any_ticket": "grant_key_revoked",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     },
     {
       "name": "key_last_second",
@@ -543,7 +567,9 @@
       "now": "1800000000",
       "reason": "",
       "standing": "",
-      "any_ticket": ""
+      "any_ticket": "",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     },
     {
       "name": "key_expired",
@@ -587,7 +613,9 @@
       "now": "1800000000",
       "reason": "grant_key_expired",
       "standing": "grant_key_expired",
-      "any_ticket": "grant_key_expired"
+      "any_ticket": "grant_key_expired",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     },
     {
       "name": "at_ticket_limit",
@@ -631,7 +659,9 @@
       "now": "1800000000",
       "reason": "",
       "standing": "",
-      "any_ticket": ""
+      "any_ticket": "",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     },
     {
       "name": "over_ticket_limit",
@@ -675,7 +705,9 @@
       "now": "1800000000",
       "reason": "grant_key_ticket_limit",
       "standing": "",
-      "any_ticket": ""
+      "any_ticket": "",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     },
     {
       "name": "operator_in_a_later_slot",
@@ -719,7 +751,9 @@
       "now": "1800000000",
       "reason": "",
       "standing": "",
-      "any_ticket": ""
+      "any_ticket": "",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     },
     {
       "name": "operator_not_listed",
@@ -763,7 +797,9 @@
       "now": "1800000000",
       "reason": "grant_operator_not_approved",
       "standing": "",
-      "any_ticket": ""
+      "any_ticket": "",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     },
     {
       "name": "no_operators_listed",
@@ -807,7 +843,9 @@
       "now": "1800000000",
       "reason": "",
       "standing": "",
-      "any_ticket": ""
+      "any_ticket": "",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     },
     {
       "name": "operator_in_the_last_slot",
@@ -851,7 +889,55 @@
       "now": "1800000000",
       "reason": "",
       "standing": "",
-      "any_ticket": ""
+      "any_ticket": "",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
+    },
+    {
+      "name": "every_slot_listed",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "900000",
+        "window_start": "1799999000",
+        "window_spent": "100000",
+        "operators": [
+          "7",
+          "8",
+          "9",
+          "10",
+          "11",
+          "12",
+          "13",
+          "14"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": "",
+      "standing": "",
+      "any_ticket": "",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     },
     {
       "name": "only_the_last_slot_listed",
@@ -895,7 +981,9 @@
       "now": "1800000000",
       "reason": "grant_operator_not_approved",
       "standing": "",
-      "any_ticket": ""
+      "any_ticket": "",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     },
     {
       "name": "at_grant_daily_limit",
@@ -939,7 +1027,9 @@
       "now": "1800000000",
       "reason": "",
       "standing": "",
-      "any_ticket": ""
+      "any_ticket": "",
+      "grant_spent_today": "860000",
+      "key_spent_today": "50000"
     },
     {
       "name": "over_grant_daily_limit",
@@ -983,7 +1073,9 @@
       "now": "1800000000",
       "reason": "grant_daily_limit",
       "standing": "",
-      "any_ticket": ""
+      "any_ticket": "",
+      "grant_spent_today": "860001",
+      "key_spent_today": "50000"
     },
     {
       "name": "grant_window_last_second",
@@ -1027,7 +1119,9 @@
       "now": "1800000000",
       "reason": "grant_daily_limit",
       "standing": "",
-      "any_ticket": "grant_daily_limit"
+      "any_ticket": "grant_daily_limit",
+      "grant_spent_today": "900000",
+      "key_spent_today": "50000"
     },
     {
       "name": "grant_window_over",
@@ -1071,7 +1165,9 @@
       "now": "1800000000",
       "reason": "",
       "standing": "",
-      "any_ticket": ""
+      "any_ticket": "",
+      "grant_spent_today": "0",
+      "key_spent_today": "50000"
     },
     {
       "name": "grant_never_spent",
@@ -1115,7 +1211,9 @@
       "now": "1800000000",
       "reason": "",
       "standing": "",
-      "any_ticket": ""
+      "any_ticket": "",
+      "grant_spent_today": "0",
+      "key_spent_today": "50000"
     },
     {
       "name": "grant_window_starts_after_now",
@@ -1159,7 +1257,9 @@
       "now": "1800000000",
       "reason": "grant_daily_limit",
       "standing": "",
-      "any_ticket": "grant_daily_limit"
+      "any_ticket": "grant_daily_limit",
+      "grant_spent_today": "900000",
+      "key_spent_today": "50000"
     },
     {
       "name": "grant_limit_lowered_below_spent",
@@ -1203,7 +1303,9 @@
       "now": "1800000000",
       "reason": "grant_daily_limit",
       "standing": "",
-      "any_ticket": "grant_daily_limit"
+      "any_ticket": "grant_daily_limit",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     },
     {
       "name": "over_grant_daily_limit_in_a_new_window",
@@ -1247,7 +1349,9 @@
       "now": "1800000000",
       "reason": "grant_daily_limit",
       "standing": "",
-      "any_ticket": ""
+      "any_ticket": "",
+      "grant_spent_today": "0",
+      "key_spent_today": "50000"
     },
     {
       "name": "at_key_daily_limit",
@@ -1291,7 +1395,9 @@
       "now": "1800000000",
       "reason": "",
       "standing": "",
-      "any_ticket": ""
+      "any_ticket": "",
+      "grant_spent_today": "100000",
+      "key_spent_today": "760000"
     },
     {
       "name": "over_key_daily_limit",
@@ -1335,7 +1441,9 @@
       "now": "1800000000",
       "reason": "grant_key_daily_limit",
       "standing": "",
-      "any_ticket": ""
+      "any_ticket": "",
+      "grant_spent_today": "100000",
+      "key_spent_today": "760001"
     },
     {
       "name": "key_window_last_second",
@@ -1379,7 +1487,9 @@
       "now": "1800000000",
       "reason": "grant_key_daily_limit",
       "standing": "",
-      "any_ticket": "grant_key_daily_limit"
+      "any_ticket": "grant_key_daily_limit",
+      "grant_spent_today": "100000",
+      "key_spent_today": "800000"
     },
     {
       "name": "key_window_over",
@@ -1423,7 +1533,9 @@
       "now": "1800000000",
       "reason": "",
       "standing": "",
-      "any_ticket": ""
+      "any_ticket": "",
+      "grant_spent_today": "100000",
+      "key_spent_today": "0"
     },
     {
       "name": "key_limit_lowered_below_spent",
@@ -1467,7 +1579,9 @@
       "now": "1800000000",
       "reason": "grant_key_daily_limit",
       "standing": "",
-      "any_ticket": "grant_key_daily_limit"
+      "any_ticket": "grant_key_daily_limit",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     },
     {
       "name": "at_key_total_limit",
@@ -1511,7 +1625,9 @@
       "now": "1800000000",
       "reason": "",
       "standing": "",
-      "any_ticket": ""
+      "any_ticket": "",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     },
     {
       "name": "over_key_total_limit",
@@ -1555,7 +1671,9 @@
       "now": "1800000000",
       "reason": "grant_key_total_limit",
       "standing": "",
-      "any_ticket": ""
+      "any_ticket": "",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     },
     {
       "name": "last_open_ticket",
@@ -1599,7 +1717,9 @@
       "now": "1800000000",
       "reason": "",
       "standing": "",
-      "any_ticket": ""
+      "any_ticket": "",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     },
     {
       "name": "too_many_open_tickets",
@@ -1643,7 +1763,9 @@
       "now": "1800000000",
       "reason": "grant_key_too_many_tickets",
       "standing": "",
-      "any_ticket": "grant_key_too_many_tickets"
+      "any_ticket": "grant_key_too_many_tickets",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     },
     {
       "name": "whole_balance",
@@ -1687,7 +1809,9 @@
       "now": "1800000000",
       "reason": "",
       "standing": "",
-      "any_ticket": ""
+      "any_ticket": "",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     },
     {
       "name": "balance_too_low",
@@ -1731,7 +1855,9 @@
       "now": "1800000000",
       "reason": "grant_balance_too_low",
       "standing": "",
-      "any_ticket": ""
+      "any_ticket": "",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     },
     {
       "name": "last_slot",
@@ -1775,7 +1901,9 @@
       "now": "1800000000",
       "reason": "",
       "standing": "",
-      "any_ticket": ""
+      "any_ticket": "",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     },
     {
       "name": "no_slots",
@@ -1819,7 +1947,9 @@
       "now": "1800000000",
       "reason": "grant_deposit_too_low",
       "standing": "",
-      "any_ticket": "grant_deposit_too_low"
+      "any_ticket": "grant_deposit_too_low",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     },
     {
       "name": "no_limits",
@@ -1863,7 +1993,9 @@
       "now": "1800000000",
       "reason": "",
       "standing": "",
-      "any_ticket": ""
+      "any_ticket": "",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     },
     {
       "name": "grant_daily_sum_wraps",
@@ -1907,7 +2039,9 @@
       "now": "1800000000",
       "reason": "grant_daily_limit",
       "standing": "",
-      "any_ticket": ""
+      "any_ticket": "",
+      "grant_spent_today": "18446744073709551605",
+      "key_spent_today": "50000"
     },
     {
       "name": "key_total_sum_wraps",
@@ -1951,7 +2085,9 @@
       "now": "1800000000",
       "reason": "grant_key_total_limit",
       "standing": "",
-      "any_ticket": ""
+      "any_ticket": "",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     },
     {
       "name": "too_long_before_free",
@@ -1995,7 +2131,9 @@
       "now": "1800000000",
       "reason": "grant_ticket_too_long",
       "standing": "",
-      "any_ticket": ""
+      "any_ticket": "",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     },
     {
       "name": "free_before_no_grant",
@@ -2021,7 +2159,9 @@
       "now": "1800000000",
       "reason": "grant_free_ticket",
       "standing": "grant_not_found",
-      "any_ticket": "grant_not_found"
+      "any_ticket": "grant_not_found",
+      "grant_spent_today": null,
+      "key_spent_today": "50000"
     },
     {
       "name": "grant_revoked_before_expired",
@@ -2065,7 +2205,9 @@
       "now": "1800000000",
       "reason": "grant_revoked",
       "standing": "grant_revoked",
-      "any_ticket": "grant_revoked"
+      "any_ticket": "grant_revoked",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     },
     {
       "name": "grant_expired_before_no_key",
@@ -2098,7 +2240,9 @@
       "now": "1800000000",
       "reason": "grant_expired",
       "standing": "grant_expired",
-      "any_ticket": "grant_expired"
+      "any_ticket": "grant_expired",
+      "grant_spent_today": "100000",
+      "key_spent_today": null
     },
     {
       "name": "grant_before_key",
@@ -2142,7 +2286,9 @@
       "now": "1800000000",
       "reason": "grant_revoked",
       "standing": "grant_revoked",
-      "any_ticket": "grant_revoked"
+      "any_ticket": "grant_revoked",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     },
     {
       "name": "key_revoked_before_expired",
@@ -2186,7 +2332,9 @@
       "now": "1800000000",
       "reason": "grant_key_revoked",
       "standing": "grant_key_revoked",
-      "any_ticket": "grant_key_revoked"
+      "any_ticket": "grant_key_revoked",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     },
     {
       "name": "key_expired_before_ticket_limit",
@@ -2230,7 +2378,9 @@
       "now": "1800000000",
       "reason": "grant_key_expired",
       "standing": "grant_key_expired",
-      "any_ticket": "grant_key_expired"
+      "any_ticket": "grant_key_expired",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     },
     {
       "name": "ticket_limit_before_operator",
@@ -2274,7 +2424,9 @@
       "now": "1800000000",
       "reason": "grant_key_ticket_limit",
       "standing": "",
-      "any_ticket": ""
+      "any_ticket": "",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     },
     {
       "name": "operator_before_grant_daily",
@@ -2318,7 +2470,9 @@
       "now": "1800000000",
       "reason": "grant_operator_not_approved",
       "standing": "",
-      "any_ticket": "grant_daily_limit"
+      "any_ticket": "grant_daily_limit",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     },
     {
       "name": "grant_daily_before_key_daily",
@@ -2362,7 +2516,9 @@
       "now": "1800000000",
       "reason": "grant_daily_limit",
       "standing": "",
-      "any_ticket": "grant_daily_limit"
+      "any_ticket": "grant_daily_limit",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     },
     {
       "name": "key_daily_before_key_total",
@@ -2406,7 +2562,9 @@
       "now": "1800000000",
       "reason": "grant_key_daily_limit",
       "standing": "",
-      "any_ticket": "grant_key_daily_limit"
+      "any_ticket": "grant_key_daily_limit",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     },
     {
       "name": "key_total_before_open_tickets",
@@ -2450,7 +2608,9 @@
       "now": "1800000000",
       "reason": "grant_key_total_limit",
       "standing": "",
-      "any_ticket": "grant_key_total_limit"
+      "any_ticket": "grant_key_total_limit",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     },
     {
       "name": "open_tickets_before_balance",
@@ -2494,7 +2654,9 @@
       "now": "1800000000",
       "reason": "grant_key_too_many_tickets",
       "standing": "",
-      "any_ticket": "grant_key_too_many_tickets"
+      "any_ticket": "grant_key_too_many_tickets",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     },
     {
       "name": "balance_before_deposit",
@@ -2538,7 +2700,9 @@
       "now": "1800000000",
       "reason": "grant_balance_too_low",
       "standing": "",
-      "any_ticket": "grant_balance_too_low"
+      "any_ticket": "grant_balance_too_low",
+      "grant_spent_today": "100000",
+      "key_spent_today": "50000"
     }
   ],
   "reasons": [

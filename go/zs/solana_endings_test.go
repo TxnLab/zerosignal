@@ -116,7 +116,7 @@ func TestSolanaHandle_ProtestPastTheDeadline(t *testing.T) {
 	custom := func(code string) json.RawMessage {
 		return json.RawMessage(`{"InstructionError":[2,{"Custom":` + code + `}]}`)
 	}
-	preflight := func(code string) error {
+	preflight := func(code string) *rpc.Error {
 		return &rpc.Error{Method: "sendTransaction", Code: rpc.CodePreflightFailure, Message: "m",
 			Data: json.RawMessage(`{"err":` + string(custom(code)) + `,"logs":[]}`)}
 	}
@@ -127,6 +127,11 @@ func TestSolanaHandle_ProtestPastTheDeadline(t *testing.T) {
 		fee      uint64
 	}{
 		{"preflight past the deadline", func(f *solanaProtestFixture) { f.cluster.sendErr = preflight("6011") }, true, 0},
+		{"preflight past the deadline, after a lost answer", func(f *solanaProtestFixture) {
+			err := preflight("6011")
+			err.AnswerLost = true
+			f.cluster.sendErr, f.wallet.rpc = err, &walletClusterNoStatus{f.cluster}
+		}, true, 0},
 		{"landed past the deadline", func(f *solanaProtestFixture) {
 			f.cluster.ackLand = &rpc.SignatureStatus{Slot: 5, ConfirmationStatus: rpc.Confirmed, Err: custom("6011")}
 		}, true, 2 * solanaSignatureFee},

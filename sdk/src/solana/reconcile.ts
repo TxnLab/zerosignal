@@ -8,7 +8,8 @@
 import { type SettleArgs, type TicketRecord, solanaClaimArgs, zeroClaimArgs } from '../reconcile.js'
 import type { SweepChain, SweptTicket } from '../reconciler.js'
 import { decodeTicketId } from '../wallet.js'
-import { SOLANA_ENDING_TIMEOUT_MS, type SolanaWallet } from './wallet.js'
+import { SOLANA_ENDING_TIMEOUT_MS } from './send.js'
+import type { SolanaWallet } from './wallet.js'
 
 /**
  * solanaSweep is the reconciler's SweepChain over w: each call is the payer's

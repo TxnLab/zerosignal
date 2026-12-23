@@ -187,7 +187,7 @@ func (w *Wallet) Backend() string { return w.backend }
 // stores the phrase and writes the descriptor. It refuses to replace an
 // existing wallet unless force is set.
 func (w *Wallet) Generate(network string, force bool) (Metadata, error) {
-	m, err := newMnemonic24()
+	m, err := NewPhrase()
 	if err != nil {
 		return Metadata{}, fmt.Errorf("generate mnemonic: %w", err)
 	}
@@ -436,8 +436,10 @@ func solanaAddress(phrase string) (string, error) {
 	return keystore.SolanaAddress(priv)
 }
 
-// newMnemonic24 generates a 24-word BIP-39 phrase (256 bits of entropy).
-func newMnemonic24() (string, error) {
+// NewPhrase generates a 24-word BIP-39 phrase (256 bits of entropy), a key on
+// either rail, and stores it nowhere: a host that hands the key to someone else,
+// such as an agent on a spending grant, has no wallet to keep it in.
+func NewPhrase() (string, error) {
 	entropy, err := bip39.NewEntropy(256)
 	if err != nil {
 		return "", err

@@ -72,6 +72,9 @@ type Error struct {
 	Message string
 	// Data is the error's data member as sent, nil when absent.
 	Data json.RawMessage
+	// AnswerLost is whether an attempt before this answer may have reached the
+	// cluster (see SendRefused).
+	AnswerLost bool
 }
 
 func (e *Error) Error() string {
@@ -106,6 +109,8 @@ type HTTPError struct {
 	Status int
 	// Body is the answer's start, for a log line.
 	Body []byte
+	// AnswerLost is Error's.
+	AnswerLost bool
 }
 
 func (e *HTTPError) Error() string {
@@ -220,6 +225,7 @@ func (c *HTTPClient) call(ctx context.Context, method string, params []any, out 
 	if err != nil {
 		return fmt.Errorf("solana rpc %s: encode params: %w", method, err)
 	}
+	var lost bool
 	for attempt := 0; ; attempt++ {
 		result, status, retryAfter, err := c.post(ctx, method, body)
 		if err == nil {
@@ -231,13 +237,16 @@ func (c *HTTPClient) call(ctx context.Context, method string, params []any, out 
 			}
 			return nil
 		}
-		if ctx.Err() != nil {
-			return err
-		}
 		rpcErr, _ := errors.AsType[*Error](err)
-		if !shouldRetry(method, status, rpcErr) || attempt >= c.retry.MaxRetries {
+		if ctx.Err() != nil || !shouldRetry(method, status, rpcErr) || attempt >= c.retry.MaxRetries {
+			if rpcErr != nil {
+				rpcErr.AnswerLost = lost
+			} else if httpErr, ok := errors.AsType[*HTTPError](err); ok {
+				httpErr.AnswerLost = lost
+			}
 			return err
 		}
+		lost = lost || !attemptRefused(err)
 		wait := httpx.LinearBackoff(attempt, retryAfter, time.Now(), c.retry.WaitMin, c.retry.WaitMax)
 		slog.Default().Debug("solana rpc retry",
 			slog.String("method", method),

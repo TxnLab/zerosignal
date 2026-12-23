@@ -7,10 +7,13 @@ package solanastub_test
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
+	"math"
 	"testing"
 	"time"
 
+	"github.com/TxnLab/zerosignal/go/escrow"
 	"github.com/TxnLab/zerosignal/go/grant"
 	"github.com/TxnLab/zerosignal/go/internal/solanastub"
 	"github.com/TxnLab/zerosignal/go/solana"
@@ -205,6 +208,119 @@ func TestSolanaE2E_AnAgentProtestsThroughAFeePayer(t *testing.T) {
 		t.Errorf("the grant paid %d after the resolve, want the award and its fee, %d", got, paid)
 	}
 	l.checkReleased(t, a, before, paid)
+}
+
+// An owner runs a grant from its creation to its close through the SDK, around a
+// ticket its agent leaves stuck: the agent holds nothing to pay a refund's fee
+// with, so the owner sends it. All the owner put in comes back but the fees.
+func TestSolanaE2E_AnOwnerRunsAGrant(t *testing.T) {
+	l := setup(t)
+	t.Parallel()
+	ctx := t.Context()
+	owner, key := newKey(), newKey()
+	l.sweep(t, owner)
+	ownerKey, agentKey := solanastub.PublicKey(owner), solanastub.PublicKey(key)
+	if err := l.Chain.FundSOL(ctx, l.Funding, ownerKey, 50_000_000); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Chain.FundUSDC(ctx, l.Funding, ownerKey, payerUSDC); err != nil {
+		t.Fatal(err)
+	}
+	o, err := zs.NewSolanaGrantOwner(zs.SolanaGrantOwnerConfig{RPC: l.Chain.RPC, Deployment: l.Chain.Deployment, Owner: ownerKey, Signer: payerSigner{owner}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	costs, err := o.Costs(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	must := func(tx string, err error) {
+		t.Helper()
+		if err != nil || tx == "" {
+			t.Fatalf("transaction %q: %v", tx, err)
+		}
+	}
+	expires := uint64(time.Now().Add(time.Hour).Unix())
+	terms := grant.Terms{ExpiresAt: expires, DailyLimit: math.MaxUint64}
+	limits := grant.Limits{ExpiresAt: expires, MaxPerTicket: math.MaxUint64, DailyLimit: math.MaxUint64, TotalLimit: math.MaxUint64, MaxOpenTickets: 1}
+
+	id, tx, err := o.Create(ctx, terms, payerUSDC/2, costs.Ticket)
+	if solanastub.IsNoGrants(err) && l.Funding.Funder != nil {
+		t.Log(solanastub.ErrNoGrants)
+		return
+	}
+	must(tx, err)
+	must(o.AddKey(ctx, id, agentKey.String(), limits))
+	must(o.Fund(ctx, id, payerUSDC/4, costs.Ticket))
+
+	l.Node.SetBehavior(agentKey, solanastub.Behavior{NoReceipt: true, TicketLifetime: 10 * time.Second})
+	a := l.newClient(t, key, func(cfg *zs.Config, _ solana.PublicKey) { cfg.GrantID = id })
+	if _, _, err, _ := a.ask(t, false); err == nil {
+		t.Fatal("turn succeeded, want the node's failure")
+	}
+	ticket := l.onlyTicket(t, a)
+	g, err := o.Grant(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	price := payerUSDC/2 + payerUSDC/4 - g.Balance
+	if k := g.Key(agentKey.String()); g.OpenTickets != 1 || g.FreeSlots != 1 || price == 0 || k == nil || k.OpenTickets != 1 || k.TotalSpent != price {
+		t.Errorf("with a ticket open the grant is %+v, want one ticket at the price it lost", g)
+	}
+	tickets, err := o.Tickets(ctx, id)
+	if err != nil || len(tickets) != 1 || tickets[0].ID != base64.StdEncoding.EncodeToString(ticket[:]) || tickets[0].Agent != agentKey.String() || tickets[0].MaxPrice != price {
+		t.Fatalf("tickets = %+v, %v; want the agent's", tickets, err)
+	}
+	if _, err := o.EndTicket(ctx, tickets[0]); err == nil {
+		t.Error("ended a ticket still in its window")
+	}
+
+	// Everything but the ticket can change around it.
+	must(o.Update(ctx, id, grant.Terms{ExpiresAt: expires, DailyLimit: 5, Operators: [grant.MaxOperators]uint64{1, 2}}))
+	limits.MaxOpenTickets = 3
+	must(o.UpdateKey(ctx, id, agentKey.String(), limits))
+	must(o.RevokeKey(ctx, id, agentKey.String()))
+	must(o.Revoke(ctx, id))
+	must(o.Withdraw(ctx, id, g.Balance, g.FreeDeposit))
+	if g, err = o.Grant(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if k := g.Key(agentKey.String()); g.Active || g.DailyLimit != 5 || g.Operators != [grant.MaxOperators]uint64{1, 2} || g.Balance != 0 || g.FreeDeposit != 0 || k.Active || k.MaxOpenTickets != 3 {
+		t.Errorf("the grant is %+v, want it revoked, changed and empty", g)
+	}
+	if _, err := o.Close(ctx, id); !errors.Is(err, zs.ErrGrantHasTickets) {
+		t.Errorf("close with a ticket open: %v", err)
+	}
+
+	deadline := time.Now().Add(10*time.Second + time.Duration(l.Chain.Config.DefaultGrace)*time.Second + 2*time.Minute)
+	for {
+		if tickets, err = o.Tickets(ctx, id); err != nil || len(tickets) != 1 {
+			t.Fatalf("tickets = %+v, %v", tickets, err)
+		}
+		// The validator's clock can trail this one, and it then refuses the
+		// refund as early.
+		if tickets[0].Verdict == escrow.VerdictRefund {
+			if _, err = o.EndTicket(ctx, tickets[0]); err == nil {
+				break
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the ticket is %v and won't end: %v", tickets[0].Verdict, err)
+		}
+		time.Sleep(time.Second)
+	}
+	l.waitTicket(t, ticket, time.Minute, "refunded", closed)
+	must(o.Close(ctx, id))
+	if _, err := o.Grant(ctx, id); !errors.Is(err, zs.ErrGrantNotFound) {
+		t.Errorf("the closed grant reads as %v", err)
+	}
+	if got := l.usdc(t, ownerKey); got != payerUSDC {
+		t.Errorf("the owner holds %d micro-USDC at the end, want the %d it started with", got, payerUSDC)
+	}
+	// Its own token account's rent was the harness's; the rest is fees.
+	if got, err := l.Chain.RPC.GetBalance(ctx, ownerKey, rpc.Confirmed); err != nil || got < 50_000_000-20*5_000 {
+		t.Errorf("the owner holds %d lamports at the end, %v; want all but the fees back", got, err)
+	}
 }
 
 // The watchdog refunds an unserved ticket to the grant in full, its fee paid by

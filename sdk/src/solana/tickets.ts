@@ -58,10 +58,21 @@ export interface SolanaPayerTickets {
  * that fails fails the listing, so a flaky RPC doesn't mark tickets
  * unreadable. Go's FetchSolanaPayerTickets.
  */
-export async function fetchSolanaPayerTickets(
+export function fetchSolanaPayerTickets(
     rpc: SolanaRpc,
     d: Deployment,
     payer: PublicKey,
+    signal?: AbortSignal,
+): Promise<SolanaPayerTickets> {
+    return fetchSolanaTickets(rpc, d, TICKET_PAYER_OFFSET, payer, signal)
+}
+
+/** fetchSolanaPayerTickets for the tickets with key at offset. Go's fetchSolanaTickets. */
+export async function fetchSolanaTickets(
+    rpc: SolanaRpc,
+    d: Deployment,
+    offset: number,
+    key: PublicKey,
     signal?: AbortSignal,
 ): Promise<SolanaPayerTickets> {
     let accts
@@ -70,7 +81,7 @@ export async function fetchSolanaPayerTickets(
             commitment: COMMITMENT,
             filters: [
                 { memcmp: { offset: 0, bytes: discriminator('account', 'Ticket') } },
-                { memcmp: { offset: TICKET_PAYER_OFFSET, bytes: publicKeyBytes(payer) } },
+                { memcmp: { offset, bytes: publicKeyBytes(key) } },
             ],
             signal,
         })

@@ -52,6 +52,17 @@ const (
 // spending grants.
 var ErrNoGrants = errors.New("solanastub: this cluster's program has no spending grants")
 
+// IsNoGrants is whether err, from sending a grant instruction, is a program
+// without them refusing it.
+func IsNoGrants(err error) bool {
+	rpcErr, ok := errors.AsType[*rpc.Error](err)
+	if !ok {
+		return false
+	}
+	code, ok := rpc.TxCustomError(rpcErr.TxErr())
+	return ok && code == anchorFallbackNotFound
+}
+
 // NewGrant makes a grant under an owner of its own, with agent's key on it.
 // agent gets nothing: it has no account on chain before or after.
 func (s *Stub) NewGrant(ctx context.Context, agent solana.PublicKey, o GrantOptions) (*Grant, error) {
@@ -80,11 +91,8 @@ func (s *Stub) NewGrant(ctx context.Context, agent solana.PublicKey, o GrantOpti
 		}),
 		solana.SystemTransfer(ownerKey, g.Account, grantSlots*ticketRent),
 	}, owner)
-	var rpcErr *rpc.Error
-	if errors.As(err, &rpcErr) {
-		if code, ok := rpc.TxCustomError(rpcErr.TxErr()); ok && code == anchorFallbackNotFound {
-			return nil, errors.Join(ErrNoGrants, ch.returnTo(ctx, s.Funding, owner))
-		}
+	if IsNoGrants(err) {
+		return nil, errors.Join(ErrNoGrants, ch.returnTo(ctx, s.Funding, owner))
 	}
 	if err != nil {
 		return nil, fmt.Errorf("solanastub: create grant: %w", err)

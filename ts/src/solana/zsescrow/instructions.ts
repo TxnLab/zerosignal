@@ -11,7 +11,7 @@
 
 import { sha256 } from '@noble/hashes/sha2.js'
 
-import { MAX_GRANT_OPERATORS } from '../../grant/index.js'
+import { type GrantKeyLimits, type GrantTerms, MAX_GRANT_OPERATORS } from '../../grant/index.js'
 import { BPF_LOADER_UPGRADEABLE_PROGRAM_ID, SYSTEM_PROGRAM_ID, SYSVAR_INSTRUCTIONS_ID, TOKEN_PROGRAM_ID, type Hash, type PublicKey, decodeBase58, publicKeyBytes } from '../key.js'
 import type { AccountMeta, Instruction } from '../message.js'
 import { findProgramAddress } from '../pda.js'
@@ -67,26 +67,8 @@ export interface OpenArgs {
     grace: number
 }
 
-/** What the owner sets on a spending grant, and can change. */
-export interface GrantTerms {
-    expiresAt: bigint
-    dailyLimit: bigint
-    /** At most 8 approved operator ids, 0 for an empty slot; none approves every operator. */
-    operators: readonly bigint[]
-}
-
-/**
- * What the owner sets on an agent key, and can change. The program refuses a
- * 0, which would read as either "nothing" or "no limit": an owner who wants
- * no cap passes the largest u64.
- */
-export interface GrantKeyLimits {
-    expiresAt: bigint
-    maxPerTicket: bigint
-    dailyLimit: bigint
-    totalLimit: bigint
-    maxOpenTickets: bigint
-}
+// The program keeps an expiry as an i64, so one past 2^63 - 1 is refused here.
+export type { GrantKeyLimits, GrantTerms }
 
 function putGrantTerms(w: Writer, a: GrantTerms): void {
     if (a.operators.length > MAX_GRANT_OPERATORS) throw new RangeError(`zsescrow: ${a.operators.length} approved operators, at most ${MAX_GRANT_OPERATORS}`)

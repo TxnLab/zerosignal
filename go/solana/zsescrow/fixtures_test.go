@@ -189,6 +189,9 @@ func TestAccountFixtures(t *testing.T) {
 				if got := solana.PublicKey(data[zsescrow.TicketPayerOffset : zsescrow.TicketPayerOffset+32]); got != v.Payer {
 					t.Errorf("TicketPayerOffset reads %s, the ticket's payer is %s", got, v.Payer)
 				}
+				if got := solana.PublicKey(data[zsescrow.TicketRentPayerOffset : zsescrow.TicketRentPayerOffset+32]); got != v.RentPayer {
+					t.Errorf("TicketRentPayerOffset reads %s, the ticket's rent payer is %s", got, v.RentPayer)
+				}
 				// Only the ticket opened from the fixtures' grant names one.
 				var grant solana.PublicKey
 				if a.Name == "ticket_from_grant" {
@@ -200,8 +203,14 @@ func TestAccountFixtures(t *testing.T) {
 				}
 			case *zsescrow.Grant:
 				want = d.Grant(v.Owner, v.ID)
+				if got := solana.PublicKey(data[zsescrow.GrantOwnerOffset : zsescrow.GrantOwnerOffset+32]); got != v.Owner {
+					t.Errorf("GrantOwnerOffset reads %s, the grant's owner is %s", got, v.Owner)
+				}
 			case *zsescrow.GrantKey:
 				want = d.GrantKey(v.Grant, v.Agent)
+				if got := solana.PublicKey(data[zsescrow.GrantKeyGrantOffset : zsescrow.GrantKeyGrantOffset+32]); got != v.Grant {
+					t.Errorf("GrantKeyGrantOffset reads %s, the key's grant is %s", got, v.Grant)
+				}
 			case *zsescrow.RentPool:
 				want = d.RentPool(v.Payer)
 				if _, bump, _ := solana.FindProgramAddress([][]byte{[]byte(zsescrow.RentPoolSeed), v.Payer[:]}, d.Program); v.Bump != bump {

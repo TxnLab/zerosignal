@@ -151,12 +151,18 @@ type SolanaPayerTickets struct {
 // by reading the node's account. A ticket account exists only until its
 // ticket ends, so this is what still holds the payer's USDC and rent.
 func FetchSolanaPayerTickets(ctx context.Context, rc rpc.Client, d zsescrow.Deployment, payer solana.PublicKey) (SolanaPayerTickets, error) {
+	return fetchSolanaTickets(ctx, rc, d, zsescrow.TicketPayerOffset, payer)
+}
+
+// fetchSolanaTickets is FetchSolanaPayerTickets for the tickets holding key at
+// offset, the payer's or the rent payer's.
+func fetchSolanaTickets(ctx context.Context, rc rpc.Client, d zsescrow.Deployment, offset uint64, key solana.PublicKey) (SolanaPayerTickets, error) {
 	var out SolanaPayerTickets
 	if rc == nil {
 		return out, errors.New("solana tickets: RPC is required")
 	}
 	accts, err := rc.GetProgramAccounts(ctx, d.Program, rentCommitment,
-		solanaAccountFilter("Ticket"), rpc.Memcmp(zsescrow.TicketPayerOffset, payer[:]))
+		solanaAccountFilter("Ticket"), rpc.Memcmp(offset, key[:]))
 	if err != nil {
 		return out, fmt.Errorf("solana tickets: %w", err)
 	}

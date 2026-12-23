@@ -568,8 +568,8 @@ func (w *Wallet) resolvesFrozen() bool {
 // AckResult is what one AckSettle did.
 type AckResult struct {
 	// TxID is the payer's settle, or the node's group on Algorand. A payer's
-	// settle that failed has one when it was sent: on Solana it may have
-	// landed, or may still.
+	// settle that failed has one when it was sent, and on Solana when it may
+	// have been: there it may have landed, or may still.
 	TxID string
 	// FeeMicroalgos is the network fee the payer's own transactions paid, in
 	// base units of the deployment's FeeUnit (lamports on Solana): 0 on the

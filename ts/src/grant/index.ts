@@ -62,6 +62,30 @@ export interface GrantKey {
     openTickets: bigint
 }
 
+/** What the owner sets on a grant, and can change until revoking it. */
+export interface GrantTerms {
+    /** Unix seconds. */
+    expiresAt: bigint
+    /** Micro-USDC; the contract refuses 0. */
+    dailyLimit: bigint
+    /** At most MAX_GRANT_OPERATORS approved operator ids, 0 for an empty slot; none approves every operator. */
+    operators: readonly bigint[]
+}
+
+/**
+ * What the owner sets on an agent key, and can change until revoking it. The
+ * contract refuses a 0 in all but expiresAt, which would read as either
+ * "nothing" or "no limit": an owner who wants no cap passes the largest u64.
+ */
+export interface GrantKeyLimits {
+    /** Unix seconds. */
+    expiresAt: bigint
+    maxPerTicket: bigint
+    dailyLimit: bigint
+    totalLimit: bigint
+    maxOpenTickets: bigint
+}
+
 /** The ticket an agent asks a grant to pay for. */
 export interface GrantTicket {
     operatorId: bigint
@@ -157,8 +181,8 @@ export function checkGrant(g: Grant | null, k: GrantKey | null, t: GrantTicket, 
     if (standing) return standing
     if (t.maxPrice > k.maxPerTicket) return 'grant_key_ticket_limit'
     if (!approvesOperator(g, t.operatorId)) return 'grant_operator_not_approved'
-    if (spentInWindow(g, now) + t.maxPrice > g.dailyLimit) return 'grant_daily_limit'
-    if (spentInWindow(k, now) + t.maxPrice > k.dailyLimit) return 'grant_key_daily_limit'
+    if (grantSpentToday(g, now) + t.maxPrice > g.dailyLimit) return 'grant_daily_limit'
+    if (grantSpentToday(k, now) + t.maxPrice > k.dailyLimit) return 'grant_key_daily_limit'
     if (k.totalSpent + t.maxPrice > k.totalLimit) return 'grant_key_total_limit'
     if (k.openTickets >= k.maxOpenTickets) return 'grant_key_too_many_tickets'
     if (t.maxPrice > g.balance) return 'grant_balance_too_low'
@@ -189,7 +213,10 @@ export function checkAnyGrantTicket(g: Grant | null, k: GrantKey | null, now: bi
     return checkGrant(g, k, { operatorId: g?.operators[0] ?? 0n, maxPrice: 1n, expiresAt: 0n, graceSeconds: 0n }, now)
 }
 
-/** What counts against a daily limit at now: nothing once the window has ended. */
-function spentInWindow(w: { windowStart: bigint; windowSpent: bigint }, now: bigint): bigint {
+/**
+ * What counts against a grant's or a key's daily limit at now: nothing once the
+ * window has ended. Go's Grant.SpentToday and Key.SpentToday.
+ */
+export function grantSpentToday(w: Pick<Grant | GrantKey, 'windowStart' | 'windowSpent'>, now: bigint): bigint {
     return now - w.windowStart >= WINDOW_SECONDS ? 0n : w.windowSpent
 }

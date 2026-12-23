@@ -745,6 +745,28 @@ The approval does nothing on its own. The agent's signature covers the group id,
 
 **Nodes must not assume the escrow has grants.** The contract gains them in an update. A node probes once at startup, by looking for `openFromGrant`'s selector in the deployed program (`escrow.Client.HasGrants`), and answers a reserve naming a grant with `400 grants_unsupported` when it is absent. A payer then tries the next node, since one started after the update has them, and ends with `no_grant_capacity` when no node it could ask does.
 
+**The owner's calls.** The owner signs these and pays their fees. None of them can send a grant's money to anyone else.
+
+| Algorand | Solana | What it does |
+|---|---|---|
+| `createGrant(pay,axfer,uint64,uint64,uint64[8])uint64` | `create_grant` | Makes an active grant with an expiry, a 24-hour limit and the approved operators. |
+| `fundGrant(uint64,pay,axfer)void` | plain transfers | Adds USDC to the balance, or storage deposit. Anyone may. |
+| `updateGrant(uint64,uint64,uint64,uint64[8])void` | `update_grant` | Replaces an active grant's terms. |
+| `withdrawGrant(uint64,uint64,uint64)void` | `withdraw_grant` | Sends the owner any of the balance, and any deposit no open ticket holds, whatever the grant's status. |
+| `revokeGrant(uint64)void` | `revoke_grant` | Stops new tickets for good. It moves no money. |
+| `closeGrant(uint64)void` | `close_grant` | Deletes a grant with no open tickets and no keys, and sends the owner everything left. |
+| `addGrantKey(uint64,address,pay,uint64,uint64,uint64,uint64,uint64)void` | `add_grant_key` | Lists an agent key on an active grant, with an expiry, a limit per ticket, a 24-hour limit, a lifetime limit and a limit on open tickets. |
+| `updateGrantKey(uint64,address,uint64,uint64,uint64,uint64,uint64)void` | `update_grant_key` | Replaces an active key's limits. What it has spent still counts. |
+| `revokeGrantKey(uint64,address)void` | `revoke_grant_key` | Stops a key's new tickets. The agent may send it too, so one that knows its key leaked can cut itself off. |
+| `deleteGrantKey(uint64,address)void` | `delete_grant_key` | Removes a key with no open tickets, and returns its storage to the owner. |
+
+- A limit of 0 is refused, and 2^64−1 is no limit. On Solana an expiry is an `i64`, so 2^63−1 is the latest.
+- **Storage.** On Algorand the owner pays 83,700 µALGO for the grant's box and 61,300 µALGO for each key's, and the deposit holds `mbrForTicket()` for each open ticket. On Solana it is the rent of the same accounts, with the grant's token account beside them. All of it comes back.
+- **Ids.** Algorand numbers grants from 1, in the global `ngid`. A create names the box it is about to write, so one that another create beats to its number reverts, and can be sent again under the next. Send it again only when every send of it was answered with a refusal. The counter also moves when the owner's own create lands, so after a lost answer a moved counter may mean the grant exists, and the transaction has to be looked up first. A second send of that create doesn't settle it, whatever it is told: algod refuses one for its last valid round, its fee or a full pool before it looks for a duplicate, and another node behind the same endpoint may not have the first. On Solana the owner picks the id. The SDK uses the time in milliseconds, so that a closed grant's address isn't used again by a later one, which an agent still configured with it would then spend from.
+- **Getting the money back** takes four steps: revoke the grant, withdraw its balance, end the tickets its agents left open, and close it. A ticket past its deadline ends by `refundInactive` or `settleLapsed`, which the owner may send, and it must end before its key can be deleted. The SDK's `GrantOwner` lists a grant's open tickets and which call each allows. A frozen ticket waits for the admin.
+
+Reference: `zs.GrantOwner` (`NewGrantOwner`, `NewSolanaGrantOwner`) ↔ `GrantOwner` (`algorandGrantOwner`, `solanaGrantOwner`).
+
 **Privacy.** Grants and keys are public. They link every ticket an agent key opened to that key, and to the grant's owner. A fresh key per job, each added to the grant, keeps the jobs from sharing a key, but the grant still links them all to the owner.
 
 Reference: `proto/go/grant` ↔ `@txnlab/zs-proto/grant`, pinned by `testdata/grant_vectors.json`; `proto/go/escrow/grants.go`; `proto/go/solana/zsescrow/grants.go`.

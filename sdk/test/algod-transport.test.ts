@@ -171,6 +171,23 @@ describe('RetryingAlgodClient', () => {
         expect(a.seen).toHaveLength(1)
     })
 
+    // A request is refused only if every attempt was, whatever the last was told.
+    const reset: Handler = (req) => req.socket.destroy()
+    it.each<[string, Handler[], boolean]>([
+        ['refused at once', [status(400)], true],
+        ['rate limited, then refused', [status(429), status(400)], true],
+        ['rate limited every time', [status(429)], true],
+        ['a 408', [status(408)], false],
+        ["a gateway's 502, then 400", [status(502), status(400)], false],
+        ['no answer, then 400', [reset, status(400)], false],
+        ['a 503 every time', [status(503)], false],
+    ])('reads every attempt at a request: %s', async (_name, handlers, want) => {
+        const a = await fakeAlgod(...handlers)
+        const err = await new RetryingAlgodClient({ endpoint: a.endpoint, ...quick }).post('/v2/transactions', new Uint8Array([1])).catch((e: unknown) => e)
+        expect(err).toBeInstanceOf(AlgodHTTPError)
+        expect((err as AlgodHTTPError).refused).toBe(want)
+    })
+
     it('gives up after maxRetries, answering with the last failure', async () => {
         const a = await fakeAlgod(status(503, {}, '{"message":"down"}'))
         const err = await new RetryingAlgodClient({ endpoint: a.endpoint, ...quick }).get('/v2/status').catch((e: unknown) => e)

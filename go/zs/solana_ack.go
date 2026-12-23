@@ -267,9 +267,11 @@ func (w *SolanaWallet) ownsTicket(what string, t *zsescrow.Ticket) error {
 // confirm. fee is what the transaction costs the payer: it sets no priority
 // fee, so it is the signature fee for each signature the runtime verifies, its
 // own and any precompile's. A fee payer signs the same message beside the payer
-// and pays instead, so it is then 0. A transaction sent but not confirmed returns its
-// signature beside the error, so a caller can look before it sends another;
-// rpc.ErrExpired in the chain says it never can land.
+// and pays instead, so it is then 0. A transaction that went out, or may have,
+// and wasn't seen to confirm returns its signature beside the error, so a caller
+// can look before it sends another; rpc.ErrExpired in the chain says it never
+// can land. The wait ends by solanaEndingTimeout, since on a node whose height
+// stands still nothing else would end it.
 func (w *SolanaWallet) send(ctx context.Context, what string, ixs []solana.Instruction, fee uint64) (solanaAck, error) {
 	if err := w.canPayFee(ctx); err != nil {
 		return solanaAck{}, fmt.Errorf("solana wallet: %s: %w", what, err)
@@ -299,14 +301,22 @@ func (w *SolanaWallet) send(ctx context.Context, what string, ixs []solana.Instr
 	if err != nil {
 		return solanaAck{}, fmt.Errorf("solana wallet: %s: %w", what, err)
 	}
+	ctx, cancel := context.WithTimeout(ctx, solanaEndingTimeout)
+	defer cancel()
 	// Preflight at the commitment the ticket was read at, which the RPC's
 	// finalized default may not have reached.
-	sig, err := w.rpc.SendTransaction(ctx, raw, rpc.SendOptions{PreflightCommitment: rentCommitment})
-	if err != nil {
-		return solanaAck{}, fmt.Errorf("solana wallet: send %s: %w", what, err)
+	_, sent := w.rpc.SendTransaction(ctx, raw, rpc.SendOptions{PreflightCommitment: rentCommitment})
+	if sent != nil && rpc.SendRefused(sent) {
+		return solanaAck{}, fmt.Errorf("solana wallet: send %s: %w", what, sent)
 	}
+	// The first signature names a transaction, so one whose answer was lost
+	// can still be looked for.
+	sig := tx.Signatures[0]
 	r, err := rpc.Confirm(ctx, w.rpc, sig, bh.LastValidBlockHeight, rentCommitment, w.confirm)
 	if err != nil {
+		if sent != nil {
+			return solanaAck{Sig: sig.String()}, fmt.Errorf("solana wallet: %s %s may have been sent: %w; looking for it: %w", what, sig, sent, err)
+		}
 		return solanaAck{Sig: sig.String()}, fmt.Errorf("solana wallet: %s %s: %w", what, sig, err)
 	}
 	res := solanaAck{Sig: sig.String(), FeeLamports: fee}

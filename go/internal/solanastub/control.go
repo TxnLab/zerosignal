@@ -63,6 +63,7 @@ func (s *Stub) handler() http.Handler {
 	mux.HandleFunc("GET /stub/payers/{address}", s.payerState)
 	mux.HandleFunc("POST /stub/grants", s.addGrant)
 	mux.HandleFunc("DELETE /stub/grants/{address}", s.closeGrant)
+	mux.HandleFunc("POST /stub/behavior", s.setBehavior)
 	mux.HandleFunc("POST /stub/fund", s.fund)
 	mux.HandleFunc("POST /stub/lapse", s.lapse)
 	mux.HandleFunc("POST /stub/resolve", s.resolve)
@@ -99,6 +100,26 @@ func (s *Stub) addPayer(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.FundPayer(r.Context(), payer, usdc); err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	s.Node.SetBehavior(payer, req.Behavior.behavior())
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// setBehavior picks an address's Behavior and gives it nothing, for an agent key
+// on a grant the test made itself.
+func (s *Stub) setBehavior(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Address  string       `json:"address"`
+		Behavior behaviorJSON `json:"behavior"`
+	}
+	if err := decodeStrict(r, &req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	payer, err := solana.ParsePublicKey(req.Address)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	s.Node.SetBehavior(payer, req.Behavior.behavior())

@@ -69,8 +69,9 @@ import type { NodeRef } from '../src/types.js'
 import { solanaClaimFields } from '../src/solana/claim.js'
 import { TransactionExpiredError } from '../src/solana/confirm.js'
 import { SOLANA_SIGNATURE_FEE } from '../src/solana/rent.js'
-import { type Account, CODE_PREFLIGHT_FAILURE, type SignatureStatus, type SolanaRpc, SolanaRpcError } from '../src/solana/rpc.js'
-import { SOLANA_ENDING_TIMEOUT_MS, SolanaAckSendError, SolanaTicketGoneError, SolanaWallet, solanaSettleBaselineTiming } from '../src/solana/wallet.js'
+import { type Account, CODE_PREFLIGHT_FAILURE, type SignatureStatus, SolanaHttpError, type SolanaRpc, SolanaRpcError } from '../src/solana/rpc.js'
+import { SOLANA_ENDING_TIMEOUT_MS, SolanaAckSendError } from '../src/solana/send.js'
+import { SolanaTicketGoneError, SolanaWallet, solanaSettleBaselineTiming } from '../src/solana/wallet.js'
 
 type Json = Record<string, any>
 
@@ -283,6 +284,42 @@ describe('SolanaWallet ack', () => {
         expect(expired).toBeInstanceOf(SolanaAckSendError)
         expect(expired).toMatchObject({ signature: ACK.signatures[0], feeLamports: 0n, txErr: null })
         expect((expired as Error).cause).toBeInstanceOf(TransactionExpiredError)
+    })
+
+    // An ack whose answer was lost is looked for by its signature: it landed,
+    // and the payer paid for it.
+    it('looks for a lost answer', async () => {
+        const f = await fixture()
+        const send = f.rpc.sendTransaction
+        f.rpc.sendTransaction = async (raw, o) => {
+            await send(raw, o)
+            throw new SolanaHttpError('sendTransaction', 502, '')
+        }
+        expect(await f.ack(await f.ticket())).toEqual({ signature: ACK.signatures[0], feeLamports: SOLANA_SIGNATURE_FEE })
+        expect(f.state.sent).toHaveLength(1)
+    })
+
+    // A node whose height stands still never says that the transaction
+    // expired, so the wait has an end of its own.
+    it('stops waiting on a stuck node', async () => {
+        const f = await fixture()
+        f.state.land = null
+        f.rpc.getBlockHeight = async () => 1n
+        const t = await f.ticket()
+        const late = new DOMException('timed out', 'TimeoutError')
+        const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => {
+            const c = new AbortController()
+            setTimeout(() => c.abort(late), 20)
+            return c.signal
+        })
+        try {
+            const err = await f.ack(t).catch((e: unknown) => e)
+            expect(timeout.mock.calls).toEqual([[SOLANA_ENDING_TIMEOUT_MS]])
+            expect(err).toBeInstanceOf(SolanaAckSendError)
+            expect(err).toMatchObject({ signature: ACK.signatures[0], cause: late })
+        } finally {
+            timeout.mockRestore()
+        }
     })
 
     // A forfeit needs the Config's treasury; without a Config to read it
@@ -544,8 +581,15 @@ describe('Solana handle protest', () => {
     const custom = (code: number) => ({ InstructionError: [2, { Custom: code }] })
     const preflight = (err: unknown) => new SolanaRpcError('sendTransaction', CODE_PREFLIGHT_FAILURE, 'm', { err, logs: [] })
     const landed = (err: unknown): SignatureStatus => ({ slot: 5n, confirmations: 1n, err, confirmationStatus: 'confirmed' })
+    const lostFirst = (err: SolanaRpcError) => Object.assign(err, { answerLost: true })
     const refusals: [string, (f: Awaited<ReturnType<typeof protestFixture>>) => void, boolean, bigint | null][] = [
         ['preflight past the deadline', (f) => (f.state.sendErr = preflight(custom(6011))), true, null],
+        [
+            'preflight past the deadline, after a lost answer',
+            (f) => Object.assign(f.state, { sendErr: lostFirst(preflight(custom(6011))), land: null }),
+            true,
+            0n,
+        ],
         ['landed past the deadline', (f) => (f.state.land = landed(custom(6011))), true, 2n * SOLANA_SIGNATURE_FEE],
         ['preflight on another code', (f) => (f.state.sendErr = preflight(custom(6052))), false, null],
         ['landed on another code', (f) => (f.state.land = landed(custom(6052))), false, 2n * SOLANA_SIGNATURE_FEE],

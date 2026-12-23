@@ -84,6 +84,22 @@ export { FETCH_BASE_URL, type FetchOptions, type FetchTarget, MAX_CLIENT_BODY_BY
 export { type CatalogSource, MODELS_OWNED_BY } from './fetch/models.js'
 export { USAGE_FRAME_EVENT, USAGE_FRAME_HEADER } from './fetch/usage.js'
 export { AgentUnfundedError } from './grant.js'
+export {
+    GrantCallSentError,
+    type GrantCosts,
+    type GrantFunds,
+    GrantHasTicketsError,
+    GrantNotFoundError,
+    type GrantOwner,
+    NoGrantsError,
+    NoOwnerKeyError,
+    NotGrantOwnerError,
+    type OwnedGrant,
+    type OwnedGrantKey,
+    type OwnedGrantTicket,
+} from './grant-owner.js'
+export { type AlgorandGrantOwnerOptions, algorandGrantOwner } from './escrow/grant-owner.js'
+export { type SolanaGrantOwnerOptions, solanaGrantOwner } from './solana/grant-owner.js'
 export * from './hostguard.js'
 export { DEFAULT_STREAM_IDLE, type StreamIdle, type StreamIdlePhase, StreamIdleTimeoutError } from './idle.js'
 export * from './privateip.js'

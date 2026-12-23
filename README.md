@@ -93,7 +93,7 @@ The canonical implementation; it generates every golden vector.
 | `inject` | Body mutators applied before sealing (`DefaultStoreFalse`, `DropEmptyTools`, `DropRoutingPreferences`, `InjectSafetyIdentifier`, `InjectStreamOptionsIncludeUsage`) plus `FitsContextWindow`; discovery shapes (`OperatorDetails` / `OperatorDetailsModel` / `ModelReasoning`, `TEEAdvertisement` / `TEEEvidenceBundle`). None touch message/reasoning/tool history. |
 | `tools` | Built-in tool registry + tool-loop helpers (chat/responses rewriters, frame stitchers, marker/effect/status frame marshaling). |
 | `settle` | The settlement rules every payment rail shares: the ticket view, `Classify` (what call a live ticket allows now), and the protocol fee math (`NetFee`, `ComputeFeeBreakdown`). |
-| `grant` | The spending-grant rules every payment rail shares: `Check`, whether a grant and one agent key on it would pay for a ticket now, in the Algorand contract's order, and the `Reason` when not; `CheckStanding`, for the grant and key alone; and `CheckAnyTicket`, whether they would pay for any ticket at all. |
+| `grant` | The spending-grant rules every payment rail shares: `Check`, whether a grant and one agent key on it would pay for a ticket now, in the Algorand contract's order, and the `Reason` when not; `CheckStanding`, for the grant and key alone; and `CheckAnyTicket`, whether they would pay for any ticket at all. Also `Terms` and `Limits`, what an owner sets on a grant and a key, and `SpentToday`, what counts against a daily limit now. |
 | `escrow` | `ZeroSignalEscrow` ABI client (embedded ARC-56 JSON). `ComposeOpen` / `ComposeSettle` / `ComposeProtest`, `VerifyOpenAppCall` / `VerifyOpenGroup`, box decoders, operator-registry helpers. |
 | `solana` | The Solana rail's wire layer: keys and base58, program derived addresses, the transaction message codec (legacy, and v0 without lookup tables), and the token and compute-budget instructions the rail needs, all checked against the transactions the `zs_escrow` program's own tests build, whose token and compute-budget instructions come from those programs' interface crates. Hand-rolled rather than `solana-go`, whose dependencies every consumer would build. `TransactionSigner` is the custody seam for a transaction signature, and `Transaction.SignWith` puts one in its signer's slot. `solana/idl` holds the program's IDL. |
 | `solana/zsescrow` | The `zs_escrow` program: its addresses, a builder per instruction (each deriving the program addresses from operator and node ids), its account and event decoders, its spending grants (addresses, builders, the mapping onto `grant`'s rules, and which grant paid for a ticket), `VerifyOpenOffer` and `VerifyRelayedAck`, the payer's checks of a node's open offer and a relayer's ack before it co-signs, and `CompleteOpenOffer` / `CompleteRelayedAck`, which run those checks and only then sign. Also the cluster presets (`ClusterPreset`: RPC endpoint and program id per cluster), which the payer SDK and the node share. |
@@ -103,7 +103,7 @@ The canonical implementation; it generates every golden vector.
 | `wallet` | A payer's local wallet: generate or import a recovery phrase, held in the OS keychain or a passphrase-encrypted file, shared by every zerosignal program on the machine. Feeds `keystore` through `Wallet.Provider`; `LoadPayer` loads it with the environment's keys and picks a `zs.Signer`, and `LoadSolanaPayer` a `zs.SolanaSigner`. `LoadKeys` / `LoadSolanaKeys` load the same keys unchosen, and `ChoosePayer` / `ChooseSolanaPayer` pick among them, for a host that signs as several addresses; `ReadEnvKeys` reads the environment once for a host that decides something from it before loading. |
 | `httpx` | A tuned, shared `http.Transport` for node↔node and payer↔node calls, with a private-address dial guard. |
 | `gcplog` | `slog` attribute names for Google Cloud Logging. |
-| `zs` | The Go payer SDK: operator discovery, routing, reserve, escrow `open` / settle / refund, receipts, and `Diagnose`, the read-only doctor. Used by `zs-proxy`, the TUI's `-direct` mode, and `cmd/zschat`. |
+| `zs` | The Go payer SDK: operator discovery, routing, reserve, escrow `open` / settle / refund, receipts, `Diagnose`, the read-only doctor, and `GrantOwner`, which makes and manages spending grants. Used by `zs-proxy`, the TUI's `-direct` mode, and `cmd/zschat`. |
 | `zs/handler` | The OpenAI-compatible HTTP surface over a `zs.Client`: chat completions, responses, the emulated `/v1/completions`, image generation and edits, model discovery, `/v1/zs/details`. |
 | `zs/tee` | Verifies a node's published attestation evidence: the bundle checks every platform shares, the dstack TDX verifier, and the process-wide Intel collateral cache. |
 | `zs/tokenize` | The safe input-token upper bound a payer reserves against. |
@@ -190,10 +190,11 @@ The Solana rail also runs end to end on a local validator: each SDK against a st
 a protest, an over-claim freeze and the admin's resolve of it, a refund of an unserved ticket, a
 refund forfeited to the treasury by a payer whose USDC account is closed, a lapse, an open sent
 after its blockhash expired, two concurrent turns the payer can afford one of, free turns with
-and without a free credit from the stub's issuer, and an agent key that holds nothing spending from
-a grant, its protest and refund paid for by a fee payer. The Go scenarios
-run the stub in-process; the TS ones build and spawn it (`go/cmd/solanastub`) and check the chain
-through its `/stub/` routes. Start the validator with `make localnet` in zerosignal-contracts' `solana/`, then:
+and without a free credit from the stub's issuer, an agent key that holds nothing spending from
+a grant, its protest and refund paid for by a fee payer, and a grant's owner running one from its
+creation to its close. The Go scenarios run the stub in-process; the TS ones build and spawn it
+(`go/cmd/solanastub`) and check the chain through its `/stub/` routes. Start the validator with
+`make localnet` in zerosignal-contracts' `solana/`, then:
 
 ```bash
 # The localnet's own deploy key, from the zerosignal-contracts checkout beside this one

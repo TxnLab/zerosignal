@@ -69,7 +69,7 @@ func ReadGrant(ctx context.Context, c Client, d zsescrow.Deployment, grantAddr, 
 		if ticketRent > 0 {
 			free = (record.Lamports - min(record.Lamports, grantRent)) / ticketRent
 		}
-		balance, err := spendableUSDC(usdc, d, grantAddr)
+		balance, err := SpendableUSDC(usdc, d, grantAddr)
 		if err != nil {
 			return nil, nil, fmt.Errorf("solana rpc: token account of grant %s: %w", grantAddr, err)
 		}
@@ -86,10 +86,10 @@ func ReadGrant(ctx context.Context, c Client, d zsescrow.Deployment, grantAddr, 
 	return gv, kv, nil
 }
 
-// spendableUSDC is what an open can take from the grant's token account: 0 for
-// one that doesn't exist or is frozen, which the token program refuses to
-// debit.
-func spendableUSDC(acct *Account, d zsescrow.Deployment, owner solana.PublicKey) (uint64, error) {
+// SpendableUSDC is what an open can take from the grant's token account, read as
+// acct: 0 for one that doesn't exist or is frozen, which the token program
+// refuses to debit.
+func SpendableUSDC(acct *Account, d zsescrow.Deployment, owner solana.PublicKey) (uint64, error) {
 	if acct == nil || acct.Owner != solana.TokenProgramID {
 		return 0, nil
 	}

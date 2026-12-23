@@ -158,6 +158,51 @@ func TestRetryRoundTripper_NoRetryOn4xx(t *testing.T) {
 // where a retried POST sent an empty body because Request.Body had
 // already been consumed by the first attempt. Every attempt MUST see
 // the original payload.
+// A request is refused only if every attempt was, whatever the last was told.
+func TestAttempts_Refused(t *testing.T) {
+	const reset = 0
+	for name, tc := range map[string]struct {
+		answers []int
+		want    bool
+	}{
+		"refused at once":            {[]int{400}, true},
+		"rate limited, then refused": {[]int{429, 400}, true},
+		"rate limited every time":    {[]int{429, 429, 429}, true},
+		"taken":                      {[]int{200}, false},
+		"a 408":                      {[]int{408}, false},
+		"a gateway's 502, then 400":  {[]int{502, 400}, false},
+		"no answer, then 400":        {[]int{reset, 400}, false},
+		"a 503 every time":           {[]int{503, 503, 503}, false},
+	} {
+		var calls atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			status := tc.answers[calls.Add(1)-1]
+			if status == reset {
+				panic(http.ErrAbortHandler)
+			}
+			w.WriteHeader(status)
+		}))
+		ctx, attempts := WithAttempts(t.Context())
+		if attempts.Refused() {
+			t.Errorf("%s: refused before it was sent", name)
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL, strings.NewReader("group"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := newTestRetry(t).RoundTrip(req)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+		} else {
+			res.Body.Close()
+		}
+		if n := int(calls.Load()); n != len(tc.answers) || attempts.Refused() != tc.want {
+			t.Errorf("%s: refused %v after %d attempts, want %v after %d", name, !tc.want, n, tc.want, len(tc.answers))
+		}
+		srv.Close()
+	}
+}
+
 func TestRetryRoundTripper_PostBodyRewound(t *testing.T) {
 	const want = `{"hello":"world"}`
 	var (

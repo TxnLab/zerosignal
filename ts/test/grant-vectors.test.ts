@@ -23,6 +23,7 @@ import {
     checkGrantStanding,
     everyNodeRefuses,
     grantReasonText,
+    grantSpentToday,
     isGrantReason,
 } from '../src/grant/index.js'
 
@@ -109,6 +110,9 @@ describe('grant_vectors.json', () => {
             expect(checkGrant(grantOf(c.grant), keyOf(c.key), t, BigInt(c.now)) ?? '').toBe(c.reason)
             expect(checkGrantStanding(grantOf(c.grant), keyOf(c.key), BigInt(c.now)) ?? '').toBe(c.standing)
             expect(checkAnyGrantTicket(grantOf(c.grant), keyOf(c.key), BigInt(c.now)) ?? '').toBe(c.any_ticket)
+            const spent = (w: Grant | GrantKey | null) => w && grantSpentToday(w, BigInt(c.now)).toString()
+            expect(spent(grantOf(c.grant))).toBe(c.grant_spent_today)
+            expect(spent(keyOf(c.key))).toBe(c.key_spent_today)
         })
     }
 })

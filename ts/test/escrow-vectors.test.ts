@@ -27,6 +27,8 @@ import {
     endingBoxReferences,
     freeQuotaBoxKey,
     grantBoxKey,
+    grantBoxPrefix,
+    grantIdFromBoxName,
     grantKeyBoxKey,
     grantKeyBoxPrefixForGrant,
     grantKeyView,
@@ -52,6 +54,8 @@ import {
     settleInnerCount,
     TICKET_RECORD_SIZE,
     ticketBoxKey,
+    ticketBoxPrefix,
+    ticketIdFromBoxName,
     windowedRingRevenue,
     type RecordMetrics,
 } from '../src/escrow/index.js'
@@ -148,6 +152,7 @@ describe('escrow_vectors.json', () => {
         for (const c of v.box_keys.ticket) {
             it(`ticket ${c.ticket_id_hex}`, () => {
                 expect(hex.encode(ticketBoxKey(hex.decode(c.ticket_id_hex)))).toBe(c.key_hex)
+                expect(hex.encode(ticketIdFromBoxName(hex.decode(c.key_hex))!)).toBe(c.ticket_id_hex)
             })
         }
         for (const c of v.box_keys.operator) {
@@ -495,6 +500,14 @@ describe('escrow input guards (TS only)', () => {
         expect(nodeIdsFromBoxName(op)).toBeUndefined()
         expect(nodeIdsFromBoxName(node.subarray(0, node.length - 1))).toBeUndefined()
         expect(nodeIdsFromBoxName(new Uint8Array([0x6f, ...node.subarray(1)]))).toBeUndefined()
+        const ticket = ticketBoxKey(new Uint8Array(16).fill(7))
+        const grant = grantBoxKey(42n)
+        expect(grantIdFromBoxName(grant)).toBe(42n)
+        for (const name of [ticket.subarray(1), new Uint8Array([...ticket, 0]), new Uint8Array([0x6f, ...ticket.subarray(1)]), grant]) {
+            expect(ticketIdFromBoxName(name)).toBeUndefined()
+        }
+        for (const name of [grant.subarray(1), new Uint8Array([...grant, 0]), op, ticket]) expect(grantIdFromBoxName(name)).toBeUndefined()
+        expect([ticketBoxPrefix(), grantBoxPrefix()].map((b) => new TextDecoder().decode(b))).toEqual(['t:', 'g:'])
         // The ids are read where they sit, not from the start of a larger buffer.
         expect(nodeIdsFromBoxName(new Uint8Array([0xff, ...node]).subarray(1))).toEqual({ operatorId: 7n, nodeId: 3n })
     })

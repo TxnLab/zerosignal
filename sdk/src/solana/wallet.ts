@@ -14,14 +14,10 @@ import {
     type Instruction,
     type PublicKey,
     TOKEN_PROGRAM_ID,
-    compileMessage,
     createAssociatedTokenAccountIdempotent,
     ed25519Verify,
-    encodeTransaction,
-    newTransaction,
     publicKeyBytes,
     setComputeUnitLimit,
-    signTransactionWith,
 } from '@txnlab/zs-proto/solana'
 import {
     type Config as SolanaConfig,
@@ -29,14 +25,12 @@ import {
     type Ending,
     ERR_PAST_DEADLINE,
     type OpenOfferSpec,
-    TOKEN_INITIALIZED,
     type Ticket as TicketAccount,
     classify,
     completeOpenOffer,
     decodeConfig,
     decodeOpenOffer,
     decodeTicket,
-    decodeTokenAccount,
     encodeOpenPayment,
     parseOpenSeq,
     signReceiptAck,
@@ -51,7 +45,6 @@ import {
     type AckSettleResult,
     NoSettleAckRouteError,
     ProtestAfterDeadlineError,
-    SentSettleError,
     type SettleSubmission,
     ackSettle,
     settleArgsOf,
@@ -67,10 +60,11 @@ import { refundSources } from '../refund-watchdog.js'
 import { untilAborted } from '../sleep.js'
 import { decodeReceiptSig, decodeTicketId, followUpSignal, slotCount } from '../wallet.js'
 import { solanaClaimFields } from './claim.js'
-import { type ConfirmOptions, confirmSignature } from './confirm.js'
+import type { ConfirmOptions } from './confirm.js'
 import { readSolanaGrant } from './grant.js'
 import { RentDepositBelowTargetError, SOLANA_SIGNATURE_FEE, SolanaRentPool } from './rent.js'
-import { type Account, type SolanaRpc, SolanaRpcError, txCustomError, txErrorName } from './rpc.js'
+import { type Account, type SolanaRpc, SolanaRpcError, txCustomError } from './rpc.js'
+import { SOLANA_ENDING_TIMEOUT_MS, type SolanaAck, SolanaAckSendError, refundFallback, sendSolana } from './send.js'
 
 // Confirmed, as the rent pool reads and sends.
 const COMMITMENT = 'confirmed'
@@ -82,16 +76,6 @@ const COMMITMENT = 'confirmed'
  * the wallet one map entry. Go's signedOpenRetention.
  */
 export const SIGNED_OPEN_RETENTION_MS = 10 * 60_000
-
-/**
- * Bounds the refund watchdog's refund_inactive or settle_lapsed, which waits
- * for its transaction to confirm. A blockhash lives about 150 blocks, a
- * minute or so, and the wait ends once the confirmed height passes it, so this
- * outlasts it: cut short, a refund that landed late would read as a ticket
- * gone and the watchdog would never report it refunded, where Algorand's
- * returns once algod accepts it. Go's solanaEndingTimeout.
- */
-export const SOLANA_ENDING_TIMEOUT_MS = 3 * 60_000
 
 /**
  * @internal Bounds the read before an ack goes to the node, which holds up the
@@ -494,9 +478,10 @@ export class SolanaWallet implements WalletOpener {
      * not; on an open ticket it is the first half, which the node answers or
      * refund_inactive refunds. What to send is the caller's decision; this
      * only refuses a ticket that isn't the payer's before asking the signer,
-     * since the program refuses it. Once sent, a failure throws
-     * SolanaAckSendError, carrying the signature to look for, and the fee and
-     * program error of a transaction that landed and failed. Go's sendAck.
+     * since the program refuses it. Once it was sent, or may have been, a
+     * failure throws SolanaAckSendError, carrying the signature to look for,
+     * and the fee and program error of a transaction that landed and failed.
+     * Go's sendAck.
      */
     async sendAck(t: TicketAccount | null, operatorId: bigint, nodeId: bigint, ticketId: Uint8Array, a: SettleArgs, signal?: AbortSignal): Promise<SolanaAck> {
         const e = await this.#ending('ack', t, operatorId, nodeId, ticketId, signal)
@@ -512,7 +497,8 @@ export class SolanaWallet implements WalletOpener {
         const owned = this.#ownsTicket(what, t)
         const payer = this.#signer.address
         const grant = ticketGrant(this.#deployment, owned)
-        return { submitter: payer, operatorId, nodeId, ticketId, rentPayer: owned.rentPayer, payer, grant, ...(await this.#refundFallback(what, grant, signal)) }
+        const fallback = await refundFallback(this.#rpc, this.#deployment, what, grant ?? payer, signal)
+        return { submitter: payer, operatorId, nodeId, ticketId, rentPayer: owned.rentPayer, payer, grant, ...fallback }
     }
 
     #ownsTicket(what: string, t: TicketAccount | null): TicketAccount {
@@ -522,86 +508,15 @@ export class SolanaWallet implements WalletOpener {
         return t
     }
 
-    // Signs ixs as the payer's own transaction, sends it and waits for it to
-    // confirm. cost is what the transaction costs: the payer sets no priority
-    // fee, so it is the signature fee for each signature the runtime
-    // verifies, its own and any precompile's. A fee payer signs the same
-    // message beside the payer and pays instead, so the payer's fee is then 0.
-    // Once sent, a failure throws SolanaAckSendError. Go's send.
+    // sendSolana as the payer, or as an agent whose fee payer pays, once
+    // someone can pay.
     async #send(what: string, ixs: Instruction[], cost: bigint, signal: AbortSignal | undefined): Promise<SolanaAck> {
-        const payer = this.#signer.address
-        const sponsor = this.#feePayer
-        const fee = sponsor === undefined ? cost : 0n
         try {
             await this.#canPayFee(signal)
         } catch (err) {
             throw new Error(`solana wallet: ${what}: ${message(err)}`, { cause: err })
         }
-        let bh
-        try {
-            bh = await this.#rpc.getLatestBlockhash({ commitment: COMMITMENT, signal })
-        } catch (err) {
-            throw new Error(`solana wallet: ${what}: blockhash: ${message(err)}`, { cause: err })
-        }
-        let tx
-        try {
-            tx = newTransaction(compileMessage(sponsor?.address ?? payer, bh.blockhash, ixs, 'legacy'))
-            await signTransactionWith(tx, payer, this.#signer)
-            if (sponsor !== undefined) await signTransactionWith(tx, sponsor.address, sponsor)
-        } catch (err) {
-            throw new Error(`solana wallet: ${what}: ${message(err)}`, { cause: err })
-        }
-        let signature: string
-        try {
-            // Preflight at the commitment the ticket was read at, which the
-            // RPC's finalized default may not have reached.
-            signature = await this.#rpc.sendTransaction(encodeTransaction(tx), { preflightCommitment: COMMITMENT, signal })
-        } catch (err) {
-            throw new Error(`solana wallet: send ${what}: ${message(err)}`, { cause: err })
-        }
-        let r
-        try {
-            r = await confirmSignature(this.#rpc, signature, bh.lastValidBlockHeight, COMMITMENT, { ...this.#confirm, signal })
-        } catch (err) {
-            throw new SolanaAckSendError(signature, 0n, null, `solana wallet: ${what} ${signature}: ${message(err)}`, err)
-        }
-        if (r.err !== null) {
-            throw new SolanaAckSendError(signature, fee, r.err, `solana wallet: ${what} ${signature} failed: ${txErrorName(r.err)} ${JSON.stringify(r.err)}`)
-        }
-        return { signature, feeLamports: fee }
-    }
-
-    // The treasury's USDC account, writable, when the token account a refund
-    // goes to (the payer's, or that of the grant that paid) can't take one, so
-    // the refund is forfeited to it as Algorand's payOrForfeit forfeits it.
-    // Otherwise the ending leaves it out: a write lock on the one protocol-wide
-    // account would put every settle in one lane. The treasury comes from the
-    // Config, which set_config can change. Go's refundFallback.
-    async #refundFallback(what: string, grant: PublicKey | undefined, signal: AbortSignal | undefined): Promise<Pick<Ending, 'treasury' | 'fallback'>> {
-        const d = this.#deployment
-        const owner = grant ?? this.#signer.address
-        const usdc = grant === undefined ? this.#payerUsdc : d.tokenAccount(grant)
-        let acct
-        try {
-            acct = await this.#rpc.getAccountInfo(usdc, { commitment: COMMITMENT, signal })
-        } catch (err) {
-            throw new Error(`solana wallet: ${what}: read the token account the refund goes to: ${message(err)}`, { cause: err })
-        }
-        if (canReceiveRefund(acct, d.mint, owner)) return {}
-        let cfg
-        try {
-            cfg = await this.#rpc.getAccountInfo(d.config(), { commitment: COMMITMENT, signal })
-        } catch (err) {
-            throw new Error(`solana wallet: ${what}: read config: ${message(err)}`, { cause: err })
-        }
-        if (cfg === null || cfg.owner !== d.program) throw new Error(`solana wallet: ${what}: program ${d.program} has no Config`)
-        let config
-        try {
-            config = decodeConfig(cfg.data)
-        } catch (err) {
-            throw new Error(`solana wallet: ${what}: ${message(err)}`, { cause: err })
-        }
-        return { treasury: config.treasury, fallback: 'writable' }
+        return sendSolana({ rpc: this.#rpc, signer: this.#signer, feePayer: this.#feePayer, confirm: this.#confirm }, what, ixs, cost, signal)
     }
 
     // The ending ix builds for h's ticket, read first for the rent payer the
@@ -888,35 +803,6 @@ export class SolanaWallet implements WalletOpener {
     }
 }
 
-/** The payer's own ack transaction once sent. Go's solanaAck. */
-export interface SolanaAck {
-    signature: string
-    /** What the payer paid for it. */
-    feeLamports: bigint
-}
-
-/**
- * An ack sent that didn't settle: it landed and failed, having paid
- * feeLamports, with txErr the TransactionError whose custom code tells a
- * deadline the ack lost to apart from a refund it couldn't route; or it never
- * confirmed (feeLamports 0, txErr null), and unless the cause is a
- * TransactionExpiredError it may still land, so the signature lets the caller
- * look before it sends another.
- */
-export class SolanaAckSendError extends SentSettleError {
-    override readonly name = 'SolanaAckSendError'
-
-    constructor(
-        readonly signature: string,
-        readonly feeLamports: bigint,
-        readonly txErr: unknown,
-        msg: string,
-        cause?: unknown,
-    ) {
-        super({ txid: signature, payerFeeMicroalgos: feeLamports }, msg, cause)
-    }
-}
-
 /** A ticket with no account: never opened, or ended. Go's ErrSolanaTicketGone. */
 export class SolanaTicketGoneError extends Error {
     override readonly name = 'SolanaTicketGoneError'
@@ -943,17 +829,6 @@ export async function readSolanaConfig(rpc: SolanaRpc, d: Deployment, signal?: A
     return decodeConfig(acct.data)
 }
 
-/** The program's can_receive: a token account of mint, owned by owner and not frozen, which the token program owns. Go's canReceiveRefund. */
-export function canReceiveRefund(acct: { owner: PublicKey; data: Uint8Array } | null, mint: PublicKey, owner: PublicKey): boolean {
-    if (acct === null || acct.owner !== TOKEN_PROGRAM_ID) return false
-    try {
-        const t = decodeTokenAccount(acct.data)
-        return t.mint === mint && t.owner === owner && t.state === TOKEN_INITIALIZED
-    } catch {
-        return false
-    }
-}
-
 // Caps a protest's compute, the limit the program's own tests send it under.
 // A protest uses about a quarter of it; with no priority fee the limit costs
 // nothing. Go's protestComputeUnits.
@@ -971,9 +846,9 @@ function handleIds(what: string, h: OpenHandle): { ticketId: Uint8Array; opId: b
 // simulation, which sendTransaction's preflight runs, or once landed. Go's
 // refusedAs.
 function refusedAs(err: unknown, code: number): boolean {
-    const landed = findError(err, SolanaAckSendError)
-    const txErr = landed !== undefined ? landed.txErr : findError(err, SolanaRpcError)?.txErr
-    return txCustomError(txErr) === code
+    const sent = findError(err, SolanaAckSendError)
+    const preflight = findError(sent === undefined ? err : sent.sendErr, SolanaRpcError)
+    return txCustomError(sent?.txErr ?? preflight?.txErr) === code
 }
 
 function railNeutralNamesError(op: Pick<Operator, 'protoVersion'>): Error {

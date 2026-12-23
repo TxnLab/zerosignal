@@ -105,6 +105,8 @@ var cases = []struct {
 		in.g.Operators = [grant.MaxOperators]uint64{7: 9}
 		in.t.OperatorID = 9
 	}, grant.Allowed},
+	// With no empty slot, operator 0 isn't one CheckAnyTicket can ask about.
+	{"every_slot_listed", func(in *input) { in.g.Operators = [grant.MaxOperators]uint64{7, 8, 9, 10, 11, 12, 13, 14} }, grant.Allowed},
 	{"only_the_last_slot_listed", func(in *input) { in.g.Operators = [grant.MaxOperators]uint64{7: 9} }, grant.ReasonOperatorNotApproved},
 
 	{"at_grant_daily_limit", func(in *input) { in.g.WindowSpent = 860_000 }, grant.Allowed},
@@ -203,6 +205,9 @@ type checkVector struct {
 	Standing grant.Reason `json:"standing"`
 	// AnyTicket is CheckAnyTicket's.
 	AnyTicket grant.Reason `json:"any_ticket"`
+	// What each has spent today, null for a record that isn't on chain.
+	GrantSpentToday *string `json:"grant_spent_today"`
+	KeySpentToday   *string `json:"key_spent_today"`
 }
 
 // reasonVector is an error code: whether it is a Reason, and if so whether
@@ -356,18 +361,42 @@ func TestCheckAnyTicket(t *testing.T) {
 	}
 }
 
+// A window lasts a day from its first ticket, and one that starts after now, by
+// a chain clock ahead of this one, still counts.
+func TestSpentToday(t *testing.T) {
+	for _, c := range []struct {
+		start, want uint64
+	}{{now, 9}, {now - day + 1, 9}, {now - day, 0}, {0, 0}, {now + 5, 9}} {
+		g, k := grant.Grant{WindowStart: c.start, WindowSpent: 9}, grant.Key{WindowStart: c.start, WindowSpent: 9}
+		if got := g.SpentToday(now); got != c.want {
+			t.Errorf("grant from %d: %d, want %d", c.start, got, c.want)
+		}
+		if got := k.SpentToday(now); got != c.want {
+			t.Errorf("key from %d: %d, want %d", c.start, got, c.want)
+		}
+	}
+}
+
 func TestGrantVectors(t *testing.T) {
 	f := vectorsFile{
 		Version: 1,
 		Comment: "Whether a spending grant would pay for a ticket, and the limit named when it wouldn't; standing is the answer for the grant and key alone, " +
-			"and any_ticket the answer for a ticket of any price from any node. " +
+			"any_ticket the answer for a ticket of any price from any node, and the two spent_today what counts against each daily limit. " +
 			"reasons: which error codes are one, which of those every node would give, and each in words. " +
 			"Regenerate via: cd proto/go && go test ./grant -run TestGrantVectors -update. " +
 			"Loaded by proto/go/grant/vectors_test.go and proto/ts/test/grant-vectors.test.ts.",
 	}
 	for _, c := range cases {
 		in := inputFor(c.edit)
+		var grantSpent, keySpent *string
+		if in.g != nil {
+			grantSpent = new(u64(in.g.SpentToday(in.now)))
+		}
+		if in.k != nil {
+			keySpent = new(u64(in.k.SpentToday(in.now)))
+		}
 		f.Check = append(f.Check, checkVector{
+			GrantSpentToday: grantSpent, KeySpentToday: keySpent,
 			Name: c.name, Grant: grantOf(in.g), Key: keyOf(in.k),
 			Ticket: ticketVector{
 				OperatorID: u64(in.t.OperatorID), MaxPrice: u64(in.t.MaxPrice),

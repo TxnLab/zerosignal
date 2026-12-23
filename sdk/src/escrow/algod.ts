@@ -54,8 +54,8 @@ import { enrichSubmitError } from './revert.js'
 export interface AlgodEscrowChainOptions {
     algod: algosdk.Algodv2
     appId: bigint
-    /** The payer's signer; every call that acts as the payer signs with it. */
-    signer: Signer
+    /** The payer's signer; every call that acts as the payer signs with it. Only its transaction half is used. */
+    signer: Pick<Signer, 'address' | 'signTransactions'>
     /**
      * The most one algod request may take; absent, zero or negative is 30 s.
      * The pool calls take no signal and run under the wallet's deposit lock,
@@ -151,7 +151,7 @@ export class AlgodEscrowChain implements EscrowChain {
     readonly #algod: algosdk.Algodv2
     readonly #appId: bigint
     readonly #appAddress: string
-    readonly #signer: Signer
+    readonly #signer: AlgodEscrowChainOptions['signer']
     readonly #timeoutMs: number
     readonly #log: Logger
     readonly #clock: Clock
@@ -488,7 +488,7 @@ export class AlgodEscrowChain implements EscrowChain {
         checkAddr('refundInactive payer addr', c.payer)
         const g = await this.#readGlobalsOnce(signal)
         const r = await this.#single(
-            c.payer,
+            c.sender ?? c.payer,
             {
                 method: 'refundInactive',
                 args: [c.ticketIdRaw],
@@ -530,7 +530,7 @@ export class AlgodEscrowChain implements EscrowChain {
         }
         const gap = await this.#gapSettleOpUps(c.operatorId, c.nodeId, signal)
         const r = await this.#single(
-            c.payer,
+            c.sender ?? c.payer,
             {
                 method: 'settleLapsed',
                 args: [c.ticketIdRaw],
@@ -605,7 +605,7 @@ export class AlgodEscrowChain implements EscrowChain {
     }
 
     /**
-     * One app call signed by the payer, its fee pooling c.inners (Go's
+     * One app call signed by payer, its sender, its fee pooling c.inners (Go's
      * submitSingleOC). A fee payer makes it a group of two, its payment after
      * the call and carrying the fee of both. fee is what the payer pays.
      */

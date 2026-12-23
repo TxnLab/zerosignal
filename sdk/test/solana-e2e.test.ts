@@ -47,13 +47,23 @@ import {
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { solanaSigner } from '../src/accounts/solana.js'
-import { Client, ZsError, httpCreditIssuer, solanaDevnet, solanaLocalnet } from '../src/index.js'
+import { findError } from '../src/errors.js'
+import {
+    Client,
+    GrantHasTicketsError,
+    GrantNotFoundError,
+    ZsError,
+    httpCreditIssuer,
+    solanaDevnet,
+    solanaGrantOwner,
+    solanaLocalnet,
+} from '../src/index.js'
 import type { Config, ReceiptVerified, SettleResult } from '../src/index.js'
 import type { SolanaSigner } from '../src/ports.js'
 import { confirmSignature } from '../src/solana/confirm.js'
 import { readSolanaGrant } from '../src/solana/grant.js'
 import { SolanaRentPool, rentPoolAvailable, rentPoolFreeSlots } from '../src/solana/rent.js'
-import { SolanaRpcClient } from '../src/solana/rpc.js'
+import { SolanaRpcClient, SolanaRpcError, txCustomError } from '../src/solana/rpc.js'
 import { fetchSolanaPayerTickets } from '../src/solana/tickets.js'
 import { SolanaTicketGoneError, SolanaWallet, readSolanaConfig } from '../src/solana/wallet.js'
 
@@ -420,6 +430,11 @@ async function newKey(): Promise<Key> {
 
 // A one-signature transaction's fee on every cluster today.
 const SIGNATURE_FEE = 5_000n
+
+const U64_MAX = (1n << 64n) - 1n
+
+// How a program refuses an instruction it doesn't have, as solanastub reads it.
+const ANCHOR_FALLBACK_NOT_FOUND = 101
 
 /**
  * Hands back what k holds when a funder paid for it: SOL and test USDC on a
@@ -879,6 +894,88 @@ describe.skipIf(RPC === '' || (AUTHORITY === '' && FUNDER === '')).concurrent('S
         expect(BigInt(stub.payer_usdc) - (await grantUsdc(a)), 'what the grant paid after the resolve').toBe(paid)
         await expectReleased(a, before, paid)
     }, TURN_MS)
+
+    // An owner runs a grant from its creation to its close through the SDK,
+    // around a ticket its agent leaves stuck: the agent holds nothing to pay a
+    // refund's fee with, so the owner sends it. All the owner put in comes back
+    // but the fees.
+    it('runs a grant as its owner', async () => {
+        const rpc = new SolanaRpcClient({ endpoint: RPC })
+        const d = await deployment(rpc)
+        const [owner, key] = [await newKey(), await newKey()]
+        await control('/stub/payers', { method: 'POST', body: JSON.stringify({ address: owner.address, behavior: {} }) })
+        const usdc = BigInt(stub.payer_usdc)
+        const lamports = await rpc.getBalance(owner.address, { commitment: 'confirmed' })
+        const o = solanaGrantOwner({ rpc, deployment: d, owner: owner.address, signer: owner.signer })
+        const costs = await o.costs()
+        const expiresAt = BigInt(Math.floor(Date.now() / 1000) + 3600)
+        const limits = { expiresAt, maxPerTicket: U64_MAX, dailyLimit: U64_MAX, totalLimit: U64_MAX, maxOpenTickets: 1n }
+
+        let id: string
+        try {
+            ;({ id } = await o.create({ expiresAt, dailyLimit: U64_MAX, operators: [] }, { usdc: usdc / 2n, deposit: costs.ticket }))
+        } catch (e) {
+            // As newAgent's: a funder's cluster may predate grants.
+            if (!(FUNDER && txCustomError(findError(e, SolanaRpcError)?.txErr) === ANCHOR_FALLBACK_NOT_FOUND)) throw e
+            console.info("this cluster's program has no spending grants")
+            return
+        }
+        await o.addKey(id, key.address, limits)
+        await o.fund(id, { usdc: usdc / 4n, deposit: costs.ticket })
+
+        await control('/stub/behavior', {
+            method: 'POST',
+            body: JSON.stringify({ address: key.address, behavior: { no_receipt: true, ticket_lifetime_ms: 10_000 } }),
+        })
+        const p = await Payer.connect(key, { grantId: id })
+        payers.push(p)
+        expect((await p.ask(false)).err, "the node's failure").toBeDefined()
+        const ticketId = await p.onlyTicket()
+        const g = await o.grant(id)
+        const price = usdc / 2n + usdc / 4n - g.balance
+        expect(price).toBeGreaterThan(0n)
+        expect(g).toMatchObject({ openTickets: 1n, freeSlots: 1n, keys: [{ agent: key.address, openTickets: 1n, totalSpent: price }] })
+        let [ticket, ...more] = await o.tickets(id)
+        expect(ticket).toMatchObject({ id: ticketId, grantId: id, agent: key.address, maxPrice: price })
+        expect(more).toEqual([])
+        await expect(o.endTicket(ticket!)).rejects.toThrow(/nothing can end/)
+
+        // Everything but the ticket can change around it.
+        await o.update(id, { expiresAt, dailyLimit: 5n, operators: [1n, 2n] })
+        await o.updateKey(id, key.address, { ...limits, maxOpenTickets: 3n })
+        await o.revokeKey(id, key.address)
+        await o.revoke(id)
+        await o.withdraw(id, { usdc: g.balance, deposit: g.freeDeposit })
+        expect(await o.grant(id)).toMatchObject({
+            active: false,
+            dailyLimit: 5n,
+            operators: [1n, 2n, 0n, 0n, 0n, 0n, 0n, 0n],
+            balance: 0n,
+            freeDeposit: 0n,
+            keys: [{ active: false, maxOpenTickets: 3n }],
+        })
+        await expect(o.close(id)).rejects.toThrow(GrantHasTicketsError)
+
+        const deadline = Date.now() + 10_000 + stub.default_grace * 1000 + 120_000
+        for (;;) {
+            ;[ticket] = await o.tickets(id)
+            // The validator's clock can trail this one, and it then refuses
+            // the refund as early.
+            let refused: unknown
+            if (ticket!.verdict === 'refundInactive') {
+                refused = await o.endTicket(ticket!).then(() => undefined, (e: unknown) => e)
+                if (refused === undefined) break
+            }
+            if (Date.now() >= deadline) throw new Error(`the ticket is ${ticket!.verdict} and won't end`, { cause: refused })
+            await sleep(1000)
+        }
+        await p.waitTicket(ticketId, CONFIRM_MS, 'refunded', closed)
+        await o.close(id)
+        await expect(o.grant(id)).rejects.toThrow(GrantNotFoundError)
+        expect(BigInt((await payerState(owner.address)).usdc), "the owner's USDC at the end").toBe(usdc)
+        const left = await rpc.getBalance(owner.address, { commitment: 'confirmed' })
+        expect(left, "the owner's lamports at the end").toBeGreaterThanOrEqual(lamports - 20n * SIGNATURE_FEE)
+    }, ENDING_MS)
 
     // The watchdog refunds an unserved ticket to the grant in full, its fee
     // paid by the fee payer.

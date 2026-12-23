@@ -96,6 +96,9 @@ export function txCustomError(err: unknown): number | null {
 
 /** A JSON-RPC error in a 2xx answer. */
 export class SolanaRpcError extends Error {
+    /** Whether an attempt before this answer may have reached the cluster (see solanaSendRefused). */
+    answerLost = false
+
     constructor(
         readonly method: string,
         readonly code: number,
@@ -127,6 +130,9 @@ export class SolanaRpcError extends Error {
 
 /** A non-2xx answer. */
 export class SolanaHttpError extends Error {
+    /** SolanaRpcError's. */
+    answerLost = false
+
     constructor(
         readonly method: string,
         readonly status: number,
@@ -158,6 +164,31 @@ export function solanaRpcShouldRetry(method: string, status: number | undefined,
             return method === 'getAccountInfo'
     }
     return false
+}
+
+/**
+ * solanaSendRefused is whether a failed sendTransaction was refused on every
+ * attempt, so the transaction isn't on chain and won't be. After any other
+ * failure it may have landed, and is looked for by its signature. Go's
+ * SendRefused.
+ */
+export function solanaSendRefused(err: unknown): boolean {
+    if ((err instanceof SolanaHttpError || err instanceof SolanaRpcError) && err.answerLost) return false
+    return attemptRefused(err)
+}
+
+// The refusals known to come before the RPC passes a transaction on, beside a
+// failed preflight and CODE_NODE_UNHEALTHY: a signature that doesn't verify, a
+// request it can't read or doesn't serve, and a rate limit.
+const REFUSED_CODES = new Set([CODE_NODE_UNHEALTHY, -32003, -32600, -32601, -32602, 429])
+
+// Whether err is the RPC's refusal of one attempt to send. Go's attemptRefused,
+// whose comment gives the reasons.
+function attemptRefused(err: unknown): boolean {
+    if (err instanceof SolanaHttpError) return err.status < 500 && err.status !== 408
+    if (!(err instanceof SolanaRpcError)) return false
+    if (err.code === CODE_PREFLIGHT_FAILURE) return err.txErrName !== 'AlreadyProcessed'
+    return REFUSED_CODES.has(err.code)
 }
 
 /**
@@ -466,6 +497,7 @@ export class SolanaRpcClient implements SolanaRpc {
     async #call(method: string, params: unknown[], signal: AbortSignal | undefined): Promise<unknown> {
         const body = JSON.stringify({ jsonrpc: '2.0', id: ++this.#id, method, params })
         const fetch = this.#fetch ?? globalThis.fetch
+        let lost = false
         for (let attempt = 0; ; attempt++) {
             let status: number | undefined
             let retryAfter: string | null = null
@@ -482,10 +514,13 @@ export class SolanaRpcClient implements SolanaRpc {
             } catch (e) {
                 err = e
             }
-            // A call the caller ended is not a transient failure.
-            if (signal?.aborted) throw err
             const rpcError = err instanceof SolanaRpcError ? err : undefined
-            if (!solanaRpcShouldRetry(method, status, rpcError) || attempt >= this.#maxRetries) throw err
+            // A call the caller ended is not a transient failure.
+            if (signal?.aborted || !solanaRpcShouldRetry(method, status, rpcError) || attempt >= this.#maxRetries) {
+                if (err instanceof SolanaRpcError || err instanceof SolanaHttpError) err.answerLost = lost
+                throw err
+            }
+            lost ||= !attemptRefused(err)
 
             const wait = solanaRpcBackoffMs(attempt, retryAfter, Date.now(), this.#waitMin, this.#waitMax)
             this.#log.debug('solana rpc retry', {

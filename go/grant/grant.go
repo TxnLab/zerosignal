@@ -61,6 +61,34 @@ type Key struct {
 	MaxOpenTickets, OpenTickets          uint64
 }
 
+// Terms are what the owner sets on a grant, and can change until revoking it.
+type Terms struct {
+	ExpiresAt  uint64 // unix seconds
+	DailyLimit uint64 // micro-USDC; the contract refuses 0
+	Operators  [MaxOperators]uint64
+}
+
+// Limits are what the owner sets on an agent key, and can change until revoking
+// it. The contract refuses a 0 in all but ExpiresAt, which would read as either
+// "nothing" or "no limit": an owner who wants no cap passes the largest uint64.
+type Limits struct {
+	ExpiresAt      uint64 // unix seconds
+	MaxPerTicket   uint64
+	DailyLimit     uint64
+	TotalLimit     uint64
+	MaxOpenTickets uint64
+}
+
+// SpentToday is what counts against the grant's daily limit at now.
+func (g *Grant) SpentToday(now uint64) uint64 {
+	return spentInWindow(g.WindowStart, g.WindowSpent, now)
+}
+
+// SpentToday is what counts against the key's daily limit at now.
+func (k *Key) SpentToday(now uint64) uint64 {
+	return spentInWindow(k.WindowStart, k.WindowSpent, now)
+}
+
 // Ticket is the ticket an agent asks a grant to pay for.
 type Ticket struct {
 	OperatorID uint64
@@ -162,9 +190,9 @@ func Check(g *Grant, k *Key, t Ticket, now uint64) Reason {
 		return ReasonOverTicketLimit
 	case !g.ApprovesOperator(t.OperatorID):
 		return ReasonOperatorNotApproved
-	case !fits(spentInWindow(g.WindowStart, g.WindowSpent, now), t.MaxPrice, g.DailyLimit):
+	case !fits(g.SpentToday(now), t.MaxPrice, g.DailyLimit):
 		return ReasonOverGrantDailyLimit
-	case !fits(spentInWindow(k.WindowStart, k.WindowSpent, now), t.MaxPrice, k.DailyLimit):
+	case !fits(k.SpentToday(now), t.MaxPrice, k.DailyLimit):
 		return ReasonOverKeyDailyLimit
 	case !fits(k.TotalSpent, t.MaxPrice, k.TotalLimit):
 		return ReasonOverKeyTotalLimit

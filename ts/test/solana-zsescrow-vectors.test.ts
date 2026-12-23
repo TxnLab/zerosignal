@@ -45,6 +45,8 @@ import {
     GRANT_SIZE,
     type GrantKeyLimits,
     type GrantTerms,
+    GRANT_KEY_GRANT_OFFSET,
+    GRANT_OWNER_OFFSET,
     NODE_SIZE,
     OPERATOR_SIZE,
     PROGRAM_ID,
@@ -52,6 +54,7 @@ import {
     RENT_POOL_SIZE,
     STAKE_VAULT_SEED,
     TICKET_PAYER_OFFSET,
+    TICKET_RENT_PAYER_OFFSET,
     TICKET_SIZE,
     TOKEN_ACCOUNT_SIZE,
     VAULT_SEED,
@@ -173,6 +176,7 @@ describe('solana_account_vectors.json', () => {
                     // The offset a payer's ticket listing filters on, against
                     // the program's own bytes.
                     expect(hex.encode(data.subarray(TICKET_PAYER_OFFSET, TICKET_PAYER_OFFSET + 32))).toBe(hex.encode(publicKeyBytes(v.payer)))
+                    expect(hex.encode(data.subarray(TICKET_RENT_PAYER_OFFSET, TICKET_RENT_PAYER_OFFSET + 32))).toBe(hex.encode(publicKeyBytes(v.rentPayer)))
                     // Only the ticket opened from the fixtures' grant names one.
                     expect(ticketGrant(d, v as Parameters<typeof ticketGrant>[1])).toBe(
                         a.name === 'ticket_from_grant' ? d.grant(accounts.context.keys.owner2.pubkey, 7n) : undefined,
@@ -180,9 +184,11 @@ describe('solana_account_vectors.json', () => {
                     break
                 case 'Grant':
                     want = d.grant(v.owner, v.id)
+                    expect(hex.encode(data.subarray(GRANT_OWNER_OFFSET, GRANT_OWNER_OFFSET + 32))).toBe(hex.encode(publicKeyBytes(v.owner)))
                     break
                 case 'GrantKey':
                     want = d.grantKey(v.grant, v.agent)
+                    expect(hex.encode(data.subarray(GRANT_KEY_GRANT_OFFSET, GRANT_KEY_GRANT_OFFSET + 32))).toBe(hex.encode(publicKeyBytes(v.grant)))
                     break
                 case 'RentPool':
                     want = d.rentPool(v.payer)

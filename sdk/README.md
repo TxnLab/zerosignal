@@ -25,7 +25,7 @@ with algosdk `Transaction` objects, so the SDK and your wallet must share one co
 The protocol primitives (`@txnlab/zs-proto`) come with it, at exactly the version this release
 was built with, under `@txnlab/zerosignal/proto` and `@txnlab/zerosignal/proto/<name>`
 (`wire`, `ticket`, `selection`, `steering`, `relay`, `transient`, `inject`, `pricing`,
-`tokenize`, `imageprice`, `escrow`, `settle`, `attest`, `tools`).
+`tokenize`, `imageprice`, `escrow`, `settle`, `grant`, `attest`, `tools`).
 
 ## Ports
 
@@ -164,6 +164,55 @@ owner, either of whom can end it, and its money returns to the grant.
 nothing else. It takes an address and a signer, so any `Signer` or `SolanaSigner` will do. It signs
 whatever this process asks, so give it a small balance, or a signer that checks the transactions it
 is handed.
+
+### Owning a spending grant
+
+A `GrantOwner` makes grants and manages the agent keys on them. `algorandGrantOwner` builds one for
+Algorand and `solanaGrantOwner` one for Solana; from there every call is the same on both. Without a
+`signer` it only reads.
+
+```ts
+import { algorandGrantOwner } from '@txnlab/zerosignal'
+
+const owner = await algorandGrantOwner({ algod, appId, owner: wallet.address, signer: wallet })
+const costs = await owner.costs()
+const nextMonth = BigInt(Math.floor(Date.now() / 1000) + 30 * 86_400)
+
+// 20 USDC to spend, and storage for 4 tickets open at once.
+const { id } = await owner.create(
+    { expiresAt: nextMonth, dailyLimit: 5_000_000n, operators: [] },
+    { usdc: 20_000_000n, deposit: 4n * costs.ticket },
+)
+await owner.addKey(id, agentAddress, {
+    expiresAt: nextMonth,
+    maxPerTicket: 500_000n,
+    dailyLimit: 2_000_000n,
+    totalLimit: 10_000_000n,
+    maxOpenTickets: 4n,
+})
+```
+
+The agent then runs with `grantId: id` and its own key. A limit can't be 0; `2n ** 64n - 1n` is no
+limit. `grants()` and `grant(id)` read back the balance, the keys and what each has spent, and
+`grantSpentToday` from `@txnlab/zerosignal/proto/grant` is what counts against a daily limit now.
+
+To take the money back:
+
+```ts
+await owner.revoke(id) // no new tickets, for good
+const { balance } = await owner.grant(id)
+if (balance > 0n) await owner.withdraw(id, { usdc: balance })
+for (const t of await owner.tickets(id)) {
+    if (t.verdict === 'refundInactive' || t.verdict === 'settleLapsed') await owner.endTicket(t)
+}
+await owner.close(id) // GrantHasTicketsError while a ticket is still open
+```
+
+`close` revokes the grant if you haven't, deletes the keys and returns everything left. A ticket can
+end once its `deadline` has passed, at most 24 hours after it opened, unless a dispute froze it: that
+one waits for the protocol's admin. Each call resolves once the chain has confirmed it. A
+`GrantCallSentError` is one that was sent, or may have been, and then failed or was never seen to
+confirm. Look its `txid` up before calling again: a second `create` or `fund` would pay twice.
 
 ## Client
 

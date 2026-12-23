@@ -664,7 +664,7 @@ func writeDescriptor(t *testing.T, dir, body string) {
 
 func mustPhrase(t *testing.T) string {
 	t.Helper()
-	m, err := newMnemonic24()
+	m, err := NewPhrase()
 	if err != nil {
 		t.Fatal(err)
 	}

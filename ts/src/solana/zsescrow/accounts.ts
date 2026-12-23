@@ -300,6 +300,16 @@ export interface Ticket {
  */
 export const TICKET_PAYER_OFFSET = 131
 
+/**
+ * Where a Ticket account's rent payer sits, which is the grant on a grant's
+ * ticket: what lists one grant's tickets. Go's TicketRentPayerOffset.
+ */
+export const TICKET_RENT_PAYER_OFFSET = 227
+
+/** Where a Grant account's owner sits, and a GrantKey account's grant. Go's GrantOwnerOffset and GrantKeyGrantOffset. */
+export const GRANT_OWNER_OFFSET = 11
+export const GRANT_KEY_GRANT_OFFSET = 11
+
 const I64_MAX = (1n << 63n) - 1n
 
 /** The last moment either half, a cooperative settle or a protest is accepted; settle_lapsed and refund_inactive open after it. */

@@ -118,6 +118,8 @@ export interface ProtestCall extends SponsoredCall {
 }
 
 export interface RefundInactiveCall extends SponsoredCall {
+    /** Who sends the call, which anyone may, such as a grant's owner; absent is the payer. */
+    sender?: string
     ticketIdRaw: Uint8Array
     operatorId: bigint
     nodeId: bigint
@@ -127,6 +129,8 @@ export interface RefundInactiveCall extends SponsoredCall {
 }
 
 export interface SettleLapsedCall extends SponsoredCall {
+    /** As RefundInactiveCall's. */
+    sender?: string
     ticketIdRaw: Uint8Array
     operatorId: bigint
     nodeId: bigint

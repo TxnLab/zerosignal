@@ -56,15 +56,24 @@ export function nodeBoxPrefixForOperator(operatorId: bigint): Uint8Array {
     return concatBytes(NODE_PREFIX, be64(operatorId))
 }
 
-// operatorBoxPrefix and nodeBoxPrefix are the names every operator and every
-// node box starts with, for a prefix-filtered box listing. Each call returns a
-// fresh copy, so a caller can't rewrite the prefix for every other one.
+// operatorBoxPrefix and the three after it are the names every operator, node,
+// ticket and grant box starts with, for a prefix-filtered box listing. Each
+// call returns a fresh copy, so a caller can't rewrite the prefix for every
+// other one.
 export function operatorBoxPrefix(): Uint8Array {
     return OPERATOR_PREFIX.slice()
 }
 
 export function nodeBoxPrefix(): Uint8Array {
     return NODE_PREFIX.slice()
+}
+
+export function ticketBoxPrefix(): Uint8Array {
+    return TICKET_PREFIX.slice()
+}
+
+export function grantBoxPrefix(): Uint8Array {
+    return GRANT_PREFIX.slice()
 }
 
 function hasPrefix(name: Uint8Array, prefix: Uint8Array): boolean {
@@ -88,6 +97,20 @@ export function operatorIdFromBoxName(name: Uint8Array): bigint | undefined {
 export function nodeIdsFromBoxName(name: Uint8Array): { operatorId: bigint; nodeId: bigint } | undefined {
     if (name.length !== NODE_PREFIX.length + 16 || !hasPrefix(name, NODE_PREFIX)) return undefined
     return { operatorId: readBe64(name, NODE_PREFIX.length), nodeId: readBe64(name, NODE_PREFIX.length + 8) }
+}
+
+// ticketIdFromBoxName is the inverse of ticketBoxKey, the ticket's 16-byte raw
+// id, undefined for a name that isn't a well-formed ticket box.
+export function ticketIdFromBoxName(name: Uint8Array): Uint8Array | undefined {
+    if (name.length !== TICKET_PREFIX.length + TICKET_ID_SIZE || !hasPrefix(name, TICKET_PREFIX)) return undefined
+    return name.slice(TICKET_PREFIX.length)
+}
+
+// grantIdFromBoxName is the inverse of grantBoxKey, undefined for a name that
+// isn't a well-formed grant box.
+export function grantIdFromBoxName(name: Uint8Array): bigint | undefined {
+    if (name.length !== GRANT_PREFIX.length + 8 || !hasPrefix(name, GRANT_PREFIX)) return undefined
+    return readBe64(name, GRANT_PREFIX.length)
 }
 
 // freeQuotaBoxKey returns "q:" + the payer's raw 32-byte public key — the
