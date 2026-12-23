@@ -23,6 +23,7 @@ import (
 	"filippo.io/age"
 
 	"github.com/TxnLab/zerosignal/go/freecredit"
+	"github.com/TxnLab/zerosignal/go/grant"
 	"github.com/TxnLab/zerosignal/go/inject"
 	"github.com/TxnLab/zerosignal/go/pricing"
 	"github.com/TxnLab/zerosignal/go/solana"
@@ -100,8 +101,9 @@ type entry struct {
 	id        [16]byte
 	k         [wire.ResponseKeySize]byte
 	payer     solana.PublicKey
-	credit    string // the SpentKey of the credit its free reserve carried, if any
-	offer     []byte // the offer's message bytes
+	grant     solana.PublicKey // the spending grant that pays, zero for the payer itself
+	credit    string           // the SpentKey of the credit its free reserve carried, if any
+	offer     []byte           // the offer's message bytes
 	lastValid uint64
 	opened    bool
 	openSeq   uint64
@@ -349,7 +351,29 @@ func (n *Node) reserve(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	maxPrice, err := pricing.ExpectedMaxPrice(req.InputCount, req.MaxOutputCount, inRate, outRate, 0, 0, uint64(n.chain.Config.FeeBps))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_size", err.Error())
+		return
+	}
+	lifetime := n.behaviorFor(payer).TicketLifetime
+	if lifetime <= 0 {
+		lifetime = time.Minute
+	}
+	expiresAt := time.Now().Add(lifetime).Unix()
+
 	e := &entry{payer: payer, credit: credit}
+	if req.GrantID != "" {
+		if e.grant, err = solana.ParsePublicKey(req.GrantID); err != nil || e.grant.IsZero() {
+			writeError(w, http.StatusBadRequest, "invalid_grant_id", "grant_id is not a grant's account")
+			return
+		}
+		if !n.checkGrant(ctx, w, e.grant, payer, grant.Ticket{
+			OperatorID: n.operatorID, MaxPrice: maxPrice, ExpiresAt: uint64(expiresAt), GraceSeconds: uint64(n.chain.Config.DefaultGrace),
+		}) {
+			return
+		}
+	}
 	copy(e.id[:], idRaw)
 	if _, err := rand.Read(e.k[:]); err != nil {
 		writeError(w, http.StatusInternalServerError, "internal", err.Error())
@@ -364,21 +388,12 @@ func (n *Node) reserve(w http.ResponseWriter, r *http.Request) {
 	n.tickets[req.TicketID] = e
 	n.mu.Unlock()
 
-	maxPrice, err := pricing.ExpectedMaxPrice(req.InputCount, req.MaxOutputCount, inRate, outRate, 0, 0, uint64(n.chain.Config.FeeBps))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "bad_size", err.Error())
-		return
-	}
-	lifetime := n.behaviorFor(payer).TicketLifetime
-	if lifetime <= 0 {
-		lifetime = time.Minute
-	}
 	commit := ticket.CommitResponseKey(e.k)
 	e.ticket = ticket.Ticket{
 		TicketID: req.TicketID, OperatorID: n.operatorID, NodeID: n.nodeID,
 		InputCount: req.InputCount, MaxOutputCount: req.MaxOutputCount,
 		InputRate: inRate, OutputRate: outRate, CacheReadRate: inRate,
-		MaxPrice: maxPrice, ExpiresAt: time.Now().Add(lifetime).Unix(),
+		MaxPrice: maxPrice, ExpiresAt: expiresAt,
 		Model: req.Model, Stream: req.Stream, CommitK: base64.StdEncoding.EncodeToString(commit[:]),
 		InputUsageType: ticket.UsageTypeTokens, OutputUsageType: ticket.UsageTypeTokens,
 		Deployment: req.Deployment,
@@ -432,14 +447,18 @@ func (n *Node) reserve(w http.ResponseWriter, r *http.Request) {
 }
 
 // openOffer builds and node-signs the open for e: the payer's transfer of
-// max_price into the node's vault and the node's open, with the payer's
-// signature slot left empty.
+// max_price into the node's vault and the node's open, or the one open from
+// the grant that pays, with the payer's signature slot left empty.
 func (n *Node) openOffer(ctx context.Context, e *entry) (string, error) {
 	d, cfg, node := n.chain.Deployment, n.chain.Config, PublicKey(n.signing)
 	vault := d.Vault(d.Node(n.operatorID, n.nodeID))
+	args := zsescrow.OpenArgs{TicketID: e.id, Payer: e.payer, MaxPrice: e.ticket.MaxPrice, ExpiresAt: e.ticket.ExpiresAt}
 	ixs := []solana.Instruction{
 		solana.TransferChecked(d.TokenAccount(e.payer), d.Mint, vault, e.payer, e.ticket.MaxPrice, cfg.USDCDecimals),
-		d.Open(node, n.operatorID, n.nodeID, zsescrow.OpenArgs{TicketID: e.id, Payer: e.payer, MaxPrice: e.ticket.MaxPrice, ExpiresAt: e.ticket.ExpiresAt}),
+		d.Open(node, n.operatorID, n.nodeID, args),
+	}
+	if !e.grant.IsZero() {
+		ixs = []solana.Instruction{d.OpenFromGrant(node, n.operatorID, n.nodeID, e.grant, args)}
 	}
 	bh, err := n.chain.RPC.GetLatestBlockhash(ctx, rpc.Confirmed)
 	if err != nil {
@@ -730,7 +749,7 @@ func (n *Node) ending(ctx context.Context, e *entry) (zsescrow.Ending, error) {
 	}
 	return zsescrow.Ending{
 		Submitter: PublicKey(n.signing), OperatorID: n.operatorID, NodeID: n.nodeID,
-		TicketID: e.id, RentPayer: t.RentPayer, Payer: e.payer,
+		TicketID: e.id, RentPayer: t.RentPayer, Payer: e.payer, Grant: t.Grant(n.chain.Deployment),
 	}, nil
 }
 

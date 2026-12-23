@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"sync"
 
 	"github.com/tyler-smith/go-bip39"
 
@@ -55,6 +56,11 @@ type Stub struct {
 	URL        string
 	srv        *http.Server
 	serveErr   chan error
+
+	mu sync.Mutex
+	// grants are the ones /stub/grants made, whose owners' keys only this
+	// process holds.
+	grants map[solana.PublicKey]*Grant
 }
 
 // Options is where a stub runs and what it runs with.
@@ -124,7 +130,7 @@ func Start(ctx context.Context, o Options) (*Stub, error) {
 }
 
 func start(ctx context.Context, o Options, ln net.Listener) (*Stub, error) {
-	s := &Stub{Funding: o.Funding, serveErr: make(chan error, 1)}
+	s := &Stub{Funding: o.Funding, serveErr: make(chan error, 1), grants: map[solana.PublicKey]*Grant{}}
 	var signing ed25519.PrivateKey
 	if o.Identity == nil {
 		signing = newKey()

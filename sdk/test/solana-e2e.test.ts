@@ -24,6 +24,7 @@ import { promisify } from 'node:util'
 
 import * as ed25519 from '@noble/ed25519'
 import { base64 } from '@scure/base'
+import type { Grant, GrantKey } from '@txnlab/zs-proto/grant'
 import {
     type Instruction,
     TOKEN_PROGRAM_ID,
@@ -47,9 +48,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { solanaSigner } from '../src/accounts/solana.js'
 import { Client, ZsError, httpCreditIssuer, solanaDevnet, solanaLocalnet } from '../src/index.js'
-import type { ReceiptVerified, SettleResult } from '../src/index.js'
+import type { Config, ReceiptVerified, SettleResult } from '../src/index.js'
 import type { SolanaSigner } from '../src/ports.js'
 import { confirmSignature } from '../src/solana/confirm.js'
+import { readSolanaGrant } from '../src/solana/grant.js'
 import { SolanaRentPool, rentPoolAvailable, rentPoolFreeSlots } from '../src/solana/rent.js'
 import { SolanaRpcClient } from '../src/solana/rpc.js'
 import { fetchSolanaPayerTickets } from '../src/solana/tickets.js'
@@ -155,9 +157,19 @@ async function startStub(): Promise<Stub> {
     return JSON.parse(line) as Stub
 }
 
+class ControlError extends Error {
+    constructor(
+        path: string,
+        readonly status: number,
+        text: string,
+    ) {
+        super(`stub ${path}: ${status} ${text}`)
+    }
+}
+
 async function control<T>(path: string, init?: RequestInit): Promise<T> {
     const r = await fetch(stub.url + path, init)
-    if (!r.ok) throw new Error(`stub ${path}: ${r.status} ${await r.text()}`)
+    if (!r.ok) throw new ControlError(path, r.status, await r.text())
     return (r.status === 204 ? undefined : await r.json()) as T
 }
 
@@ -202,8 +214,13 @@ class Payer {
                   },
               }
             : undefined
+        return Payer.connect(key, freeCredits ? { freeCredits } : {})
+    }
+
+    /** The payer holding key, funded or not. */
+    static async connect(key: Key, extra: Partial<Config>): Promise<Payer> {
         const client = await Client.create({
-            ...(freeCredits ? { freeCredits } : {}),
+            ...extra,
             solanaSigner: key.signer,
             network: { ...(CLUSTER === 'devnet' ? solanaDevnet() : solanaLocalnet()), rpcEndpoint: RPC, program: stub.program },
             // One node can't be its own relay.
@@ -282,6 +299,85 @@ async function newPayer(b: Behavior, credits = false, usdc?: bigint): Promise<Pa
     const p = await Payer.create(b, credits, usdc)
     payers.push(p)
     return p
+}
+
+/** A payer whose key holds nothing and spends from a grant. */
+interface Agent {
+    p: Payer
+    grant: string
+}
+
+const grants: string[] = []
+
+/**
+ * Makes a grant with a fresh key on it and a Client on that key. sponsored
+ * also gives the Client a funded fee payer. It is undefined when the cluster's
+ * program predates grants, which ends the scenario: devnet's is upgraded on
+ * its own schedule. A local validator runs the program under test, so there it
+ * is a failure.
+ */
+async function newAgent(behavior: Behavior, sponsored: boolean, maxPerTicket?: number): Promise<Agent | undefined> {
+    const key = await newKey()
+    let grant: string
+    try {
+        ;({ grant } = await control<{ grant: string }>('/stub/grants', {
+            method: 'POST',
+            body: JSON.stringify({
+                agent: key.address,
+                behavior,
+                ...(maxPerTicket === undefined ? {} : { max_per_ticket: maxPerTicket }),
+            }),
+        }))
+    } catch (e) {
+        if (!(FUNDER && e instanceof ControlError && e.status === 501)) throw e
+        console.info(e.message)
+        return undefined
+    }
+    grants.push(grant)
+    let solanaFeePayer: SolanaSigner | undefined
+    if (sponsored) {
+        solanaFeePayer = (await newKey()).signer
+        await fundSol(solanaFeePayer.address, 10_000_000n)
+    }
+    const p = await Payer.connect(key, { grantId: grant, solanaFeePayer })
+    payers.push(p)
+    return { p, grant }
+}
+
+async function readGrant(a: Agent): Promise<{ grant: Grant; key: GrantKey }> {
+    const rpc = new SolanaRpcClient({ endpoint: RPC })
+    const { grant, key } = await readSolanaGrant(rpc, await deployment(rpc), a.grant, a.p.address, { commitment: 'confirmed' })
+    expect(grant, 'the grant').not.toBeNull()
+    expect(key, "the agent's key on the grant").not.toBeNull()
+    return { grant: grant!, key: key! }
+}
+
+const grantUsdc = async (a: Agent) => BigInt((await payerState(a.grant)).usdc)
+
+/** Fails if the agent's key came to hold anything: no SOL, no USDC account and no rent pool of its own. */
+async function expectUnfunded(a: Agent): Promise<void> {
+    const rpc = new SolanaRpcClient({ endpoint: RPC })
+    const d = await deployment(rpc)
+    for (const k of [a.p.address, d.tokenAccount(a.p.address), d.rentPool(a.p.address)])
+        expect(await rpc.getAccountInfo(k, { commitment: 'confirmed' }), `the agent's account ${k}`).toBeNull()
+}
+
+/** Fails unless the grant took back the ticket's rent and its open count, and counts spent against the key's total. */
+async function expectReleased(a: Agent, before: Grant, spent: bigint): Promise<void> {
+    const { grant, key } = await readGrant(a)
+    expect(grant.freeSlots, "tickets the grant's rent backs").toBe(before.freeSlots)
+    expect([key.openTickets, key.totalSpent], "the key's open tickets and total spent").toEqual([0n, spent])
+}
+
+/** Closes each grant and returns its funds, in funder mode; a failure is logged, never a test's. */
+async function closeGrants(): Promise<void> {
+    if (!FUNDER) return
+    const results = await Promise.allSettled(
+        grants.map((g) => retrySweep(() => control<void>(`/stub/grants/${g}`, { method: 'DELETE' }))),
+    )
+    results.forEach((r, i) => {
+        if (r.status === 'rejected') console.warn(`sweep grant ${grants[i]}:`, r.reason)
+    })
 }
 
 /** Fails unless err is the SDK's error carrying the node's code, so a turn that failed some other way doesn't pass for the refusal a scenario drives. */
@@ -413,6 +509,7 @@ describe.skipIf(RPC === '' || (AUTHORITY === '' && FUNDER === '')).concurrent('S
         try {
             await Promise.allSettled(payers.map((p) => p.client.close()))
             // After the Clients, so no watchdog is still spending.
+            await closeGrants()
             await sweepAll()
         } finally {
             proc?.kill()
@@ -712,5 +809,89 @@ describe.skipIf(RPC === '' || (AUTHORITY === '' && FUNDER === '')).concurrent('S
         await p.waitTicket(id, CONFIRM_MS, 'lapsed', closed)
         expect(BigInt(stub.payer_usdc) - (await p.usdc())).toBe(withFee(still.pending_amount!))
         await p.checkStub()
+    }, ENDING_MS)
+
+    // A key that holds nothing spends from a grant: the node opens the ticket
+    // from the grant's USDC and settles it on the key's ack, and the grant pays
+    // exactly the receipt's amount.
+    for (const stream of [false, true]) {
+        it(`pays a ${stream ? 'streamed' : 'buffered'} turn from a grant`, async () => {
+            const a = await newAgent({}, false)
+            if (!a) return
+            const before = (await readGrant(a)).grant
+            const { text, err, settled } = await a.p.ask(stream)
+            expect(err).toBeUndefined()
+            expect(settled.err).toBeUndefined()
+            expect(text).toBe(stub.reply)
+            expect(settled.settlement.kind).toBe('atomic')
+            expect(settled.settlement.frozen).toBeFalsy()
+            await a.p.waitTicket(await a.p.onlyTicket(), CONFIRM_MS, 'settled', closed)
+            const { receipt_amounts } = await payerState(a.p.address)
+            expect(receipt_amounts).toHaveLength(1)
+            const paid = withFee(receipt_amounts[0]!)
+            expect(BigInt(stub.payer_usdc) - (await grantUsdc(a)), 'what the grant paid').toBe(paid)
+            await expectReleased(a, before, paid)
+            await expectUnfunded(a)
+            await a.p.checkStub()
+        }, TURN_MS)
+    }
+
+    // A ticket over the key's limit is refused with the grant's reason and
+    // opens nothing.
+    it("refuses a ticket over the grant key's limit", async () => {
+        const a = await newAgent({}, false, 1)
+        if (!a) return
+        expectCode((await a.p.ask(false)).err, 'grant_key_ticket_limit')
+        expect((await payerState(a.p.address)).tickets, 'tickets the agent opened at the stub').toEqual([])
+        expect(await grantUsdc(a)).toBe(BigInt(stub.payer_usdc))
+        await a.p.checkStub()
+    }, TURN_MS)
+
+    // A key that holds nothing protests a bad receipt through its fee payer,
+    // and the admin's resolve returns the operator's unearned part to the
+    // grant.
+    it('protests from a grant through a fee payer', async () => {
+        const a = await newAgent({ bad_body_hash: true }, true)
+        if (!a) return
+        const before = (await readGrant(a)).grant
+        const { settled } = await a.p.ask(false)
+        expect(settled.err).toBeUndefined()
+        expect(settled.settlement.kind).toBe('protest')
+        expect(settled.settlement.frozen).toBe(true)
+        const id = await a.p.onlyTicket()
+        const t = await a.p.waitTicket(id, CONFIRM_MS, 'frozen by the protest', frozen)
+        expect(t.freeze_origin).toBe(FREEZE_ORIGIN_PROTEST)
+        await expectUnfunded(a)
+        await a.p.checkStub()
+
+        // As in the over-claim, a run without the admin ends at the freeze.
+        if (!stub.resolves) {
+            console.info("resolving the freeze needs the Config's admin, which this run doesn't hold")
+            return
+        }
+        const share = 5_000n
+        await control('/stub/resolve', {
+            method: 'POST',
+            body: JSON.stringify({ address: a.p.address, ticket_id: id, operator_share_bps: Number(share) }),
+        })
+        await a.p.waitTicket(id, CONFIRM_MS, 'resolved', closed)
+        const paid = withFee((((BigInt(t.max_price) * 10_000n) / (10_000n + BigInt(stub.fee_bps))) * share) / 10_000n)
+        expect(BigInt(stub.payer_usdc) - (await grantUsdc(a)), 'what the grant paid after the resolve').toBe(paid)
+        await expectReleased(a, before, paid)
+    }, TURN_MS)
+
+    // The watchdog refunds an unserved ticket to the grant in full, its fee
+    // paid by the fee payer.
+    it('refunds a grant through a fee payer', async () => {
+        const a = await newAgent({ no_receipt: true, ticket_lifetime_ms: 10_000 }, true)
+        if (!a) return
+        const before = (await readGrant(a)).grant
+        expect((await a.p.ask(false)).err, "the node's failure").toBeDefined()
+        const id = await a.p.onlyTicket()
+        await a.p.waitTicket(id, 10_000 + stub.default_grace * 1000 + 120_000, 'refunded', closed)
+        expect(await grantUsdc(a)).toBe(BigInt(stub.payer_usdc))
+        await expectReleased(a, before, 0n)
+        await expectUnfunded(a)
+        await a.p.checkStub()
     }, ENDING_MS)
 })

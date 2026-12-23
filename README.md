@@ -189,8 +189,9 @@ The Solana rail also runs end to end on a local validator: each SDK against a st
 (`go/internal/solanastub`) and the real `zs_escrow` program, through a settle on the payer's ack,
 a protest, an over-claim freeze and the admin's resolve of it, a refund of an unserved ticket, a
 refund forfeited to the treasury by a payer whose USDC account is closed, a lapse, an open sent
-after its blockhash expired, two concurrent turns the payer can afford one of, and free turns with
-and without a free credit from the stub's issuer. The Go scenarios
+after its blockhash expired, two concurrent turns the payer can afford one of, free turns with
+and without a free credit from the stub's issuer, and an agent key that holds nothing spending from
+a grant, its protest and refund paid for by a fee payer. The Go scenarios
 run the stub in-process; the TS ones build and spawn it (`go/cmd/solanastub`) and check the chain
 through its `/stub/` routes. Start the validator with `make localnet` in zerosignal-contracts' `solana/`, then:
 
@@ -199,7 +200,7 @@ through its `/stub/` routes. Start the validator with `make localnet` in zerosig
 # (a `KEYS=` directory instead, if the validator started with one).
 ZS_SOLANA_E2E_RPC=http://127.0.0.1:8899 \
   ZS_SOLANA_E2E_MINT_AUTHORITY=$PWD/../contracts/solana/target/localnet-keys/deployer.json \
-  make solana-e2e    # about 2 min a suite: two scenarios wait out a deadline
+  make solana-e2e    # about 2 min a suite: some scenarios wait out a deadline
 ```
 
 Without the endpoint and a key the scenarios skip, so `make test` and this repo's CI never need a

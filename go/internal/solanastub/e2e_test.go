@@ -218,6 +218,16 @@ func (l *harness) newPayerFunded(t *testing.T, b solanastub.Behavior, usdc uint6
 		t.Fatal(err)
 	}
 	l.Node.SetBehavior(pub, b)
+	return l.newClient(t, key, edit)
+}
+
+// newClient is the payer holding key, funded or not, with edit applied to its
+// Client's Config.
+func (l *harness) newClient(t *testing.T, key ed25519.PrivateKey, edit func(*zs.Config, solana.PublicKey)) *payer {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	pub := solanastub.PublicKey(key)
 	cfg := zs.Config{
 		SolanaSigner: payerSigner{key},
 		Network: zs.Network{Rail: ticket.RailSolana, Solana: zs.SolanaNetwork{
