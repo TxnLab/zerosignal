@@ -44,8 +44,18 @@ var (
 	_ GrantSpender = (*SolanaWallet)(nil)
 )
 
+// SolanaFeePayer is an account that pays for another key's Solana transaction:
+// it is the transaction's fee payer, and signs it beside that key. Signer is
+// handed the whole message, so one that lives elsewhere can check what it is
+// paying for.
+type SolanaFeePayer struct {
+	Key    solana.PublicKey
+	Signer solana.TransactionSigner
+}
+
 // ErrAgentUnfunded is a transaction of the payer's own that was not sent,
-// because the payer is an agent key with nothing to pay its fee. The ticket is
+// because the payer is an agent key with nothing to pay its fee and no
+// Config.FeePayer or SolanaFeePayer to pay it. The ticket is
 // left to the node, or to the grant's owner: anyone may refund or lapse one
 // past its deadline, and the money returns to the grant.
 var ErrAgentUnfunded = errors.New("zs: the agent key holds nothing to pay this transaction's fee")
@@ -78,7 +88,7 @@ func (w *Wallet) ReadGrant(ctx context.Context) (*grant.Grant, *grant.Key, error
 // pay for. Only a balance of nothing is refused: an owner may fund the key, and
 // one short of a fee fails at algod as any payer's does.
 func (w *Wallet) canPayFee(ctx context.Context) error {
-	if w.grantID == 0 {
+	if w.grantID == 0 || w.feePayer != nil {
 		return nil
 	}
 	spendable, err := w.chain.SpendableMicroAlgos(ctx, w.payerAddr)
@@ -104,7 +114,7 @@ func (w *SolanaWallet) ReadGrant(ctx context.Context) (*grant.Grant, *grant.Key,
 
 // canPayFee is Wallet.canPayFee.
 func (w *SolanaWallet) canPayFee(ctx context.Context) error {
-	if w.grant.IsZero() {
+	if w.grant.IsZero() || w.feePayer != nil {
 		return nil
 	}
 	lamports, err := w.rpc.GetBalance(ctx, w.payer, rentCommitment)

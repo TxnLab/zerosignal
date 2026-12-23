@@ -31,7 +31,7 @@ import { AgentUnfundedError, noGrantsError } from './grant.js'
 import { type MbrDeposit, type MbrPoolChain, MbrDepositUnaffordableError, ensureMbrDeposit, mbrPoolState } from './mbr.js'
 import type { Operator } from './operator.js'
 import type { EscrowCall, GrantReading, OpenHandle, ProtestReasonCode, SettleOutcome, WalletOpener } from './parts.js'
-import { type Logger, type Signer, discardLogger } from './ports.js'
+import { type FeePayer, type Logger, type Signer, discardLogger } from './ports.js'
 import { SETTLE_SUBMIT_TIMEOUT_MS } from './receipt-check.js'
 import { type ClaimVerdict, type SettleArgs, judgeClaim } from './reconcile.js'
 import { refundSources } from './refund-watchdog.js'
@@ -63,8 +63,21 @@ export interface EscrowChainConfig {
     hasGrants?: boolean
 }
 
+/**
+ * What each call the payer sends of its own can carry. Go's FeePayer field on
+ * its escrow args.
+ */
+export interface SponsoredCall {
+    /**
+     * Pays the call's network fee in the payer's place. An EscrowChain that
+     * ignores it leaves the payer to pay, which an agent key that holds nothing
+     * can't.
+     */
+    feePayer?: FeePayer
+}
+
 /** The payer's half of settle(); the contract freezes the ticket if any value differs from the node's. */
-export interface PayerSettleCall {
+export interface PayerSettleCall extends SponsoredCall {
     /** The 16-byte ticket id. */
     ticketIdRaw: Uint8Array
     args: SettleArgs
@@ -86,7 +99,7 @@ export interface PayerSettleCall {
     outerFeeOnly?: boolean
 }
 
-export interface ProtestCall {
+export interface ProtestCall extends SponsoredCall {
     ticketIdRaw: Uint8Array
     amountCharged: bigint
     /** 32 bytes. */
@@ -104,7 +117,7 @@ export interface ProtestCall {
     payer: string
 }
 
-export interface RefundInactiveCall {
+export interface RefundInactiveCall extends SponsoredCall {
     ticketIdRaw: Uint8Array
     operatorId: bigint
     nodeId: bigint
@@ -113,7 +126,7 @@ export interface RefundInactiveCall {
     grantId?: bigint
 }
 
-export interface SettleLapsedCall {
+export interface SettleLapsedCall extends SponsoredCall {
     ticketIdRaw: Uint8Array
     operatorId: bigint
     nodeId: bigint
@@ -206,6 +219,12 @@ export interface WalletOptions {
      * keeps no prepaid pool: the grant's deposit holds its tickets' boxes.
      */
     grantId?: bigint
+    /**
+     * Pays the fee of each ack, protest, refund and lapse the wallet sends of
+     * its own; absent has the payer pay. Config.feePayer says when an agent
+     * needs one.
+     */
+    feePayer?: FeePayer | undefined
     logger?: Logger
 }
 
@@ -220,6 +239,8 @@ export class Wallet implements WalletOpener {
     readonly #slots: bigint
     /** WalletOptions.grantId, 0n for none. */
     readonly #grantId: bigint
+    /** WalletOptions.feePayer, as each call carries it. */
+    readonly #sponsored: SponsoredCall
     readonly #log: Logger
     /** The chain with the free-quota box's existence latched: the contract never deletes one. */
     readonly #pool: MbrPoolChain
@@ -242,6 +263,7 @@ export class Wallet implements WalletOpener {
         this.#signer = o.signer
         this.#slots = slotCount(o.depositSlots)
         this.#grantId = o.grantId ?? 0n
+        this.#sponsored = o.feePayer === undefined ? {} : { feePayer: o.feePayer }
         if (this.#grantId !== 0n && o.chain.readGrant === undefined) {
             throw new Error('wallet: this EscrowChain has no readGrant, so it cannot pay from a spending grant')
         }
@@ -250,6 +272,7 @@ export class Wallet implements WalletOpener {
             chain: o.chain,
             payer: o.signer.address,
             grantId: this.#grantId,
+            sponsored: this.#sponsored,
             canPayFee: () => this.#canPayFee(),
         })
         this.#pool = {
@@ -296,7 +319,7 @@ export class Wallet implements WalletOpener {
      * one short of a fee fails at algod as any payer's does.
      */
     async #canPayFee(): Promise<void> {
-        if (this.#grantId === 0n) return
+        if (this.#grantId === 0n || this.#sponsored.feePayer !== undefined) return
         if ((await this.#chain.spendableMicroAlgos(this.#signer.address)) === 0n) throw new AgentUnfundedError()
     }
 
@@ -651,6 +674,7 @@ export class Wallet implements WalletOpener {
         const payer = signer.address
         const log = this.#log
         const grant = this.#grantOf()
+        const sponsored = this.#sponsored
         const canPayFee = () => this.#canPayFee()
         const ids = () => ({
             ticketIdRaw: decodeTicketId(fields.ticketId),
@@ -673,6 +697,7 @@ export class Wallet implements WalletOpener {
                     operatorId: BigInt(fields.operator.id),
                     nodeId: BigInt(fields.operator.nodeId),
                     ...grant,
+                    ...sponsored,
                     ...(outerFeeOnly ? { outerFeeOnly } : {}),
                 },
                 signal,
@@ -769,6 +794,7 @@ export class Wallet implements WalletOpener {
                         receiptSig: decodeReceiptSig(receipt.sig ?? ''),
                         reason,
                         payer,
+                        ...sponsored,
                     }
                 } catch (err) {
                     throw new Error(`wallet: protest: ${message(err)}`, { cause: err })
@@ -779,7 +805,7 @@ export class Wallet implements WalletOpener {
                 return wrap(
                     'refund-inactive',
                     (async () => {
-                        const call: RefundInactiveCall = { ...ids(), payer, ...grant }
+                        const call: RefundInactiveCall = { ...ids(), payer, ...grant, ...sponsored }
                         await canPayFee()
                         return chain.refundInactive(call, signal)
                     })(),
@@ -789,7 +815,7 @@ export class Wallet implements WalletOpener {
                 return wrap(
                     'settle-lapsed',
                     (async () => {
-                        const call: SettleLapsedCall = { ...ids(), operatorOwnerAddr: fields.operator.ownerAddr, payer, ...grant }
+                        const call: SettleLapsedCall = { ...ids(), operatorOwnerAddr: fields.operator.ownerAddr, payer, ...grant, ...sponsored }
                         await canPayFee()
                         return chain.settleLapsed(call, signal)
                     })(),

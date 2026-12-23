@@ -2018,9 +2018,17 @@ opt-in: it signs, and the grant pays (SPEC §3a "Spending grants").
 - **Tickets an agent can't end.** A standalone ack, a protest, a refund or a lapse needs a fee. An
   agent key with a balance of zero sends none of them (`ErrAgentUnfunded` ↔ `AgentUnfundedError`);
   the refund watchdog and the reconciler leave its ticket to the node or the grant's owner.
-- **Host interfaces.** Go's `EscrowChain` gains `ReadGrant`. In TS `WalletOpener.grantId` /
-  `readGrant` and `EscrowChain.readGrant` are optional, so a host's own keep compiling; a `Wallet`
-  on a grant needs the last.
+- **A fee payer sends them after all.** `Config.FeePayer` ↔ `Config.feePayer`, or `SolanaFeePayer` ↔
+  `solanaFeePayer`, names an account that pays the fee of those four calls and nothing else, so an
+  agent that holds nothing can still file a dispute. On Algorand its payment of 0 to itself joins
+  the call in one group; on Solana it is the transaction's fee payer. Its signer is handed the whole
+  group or message. The payer's fee is then reported as 0. It needs a grant id, and one that would
+  go unused is refused as `invalid_config`. `EnsureUSDCAccount` ↔ `ensureUsdcAccount` now does
+  nothing for an agent key.
+- **Host interfaces.** Go's `EscrowChain` gains `ReadGrant`, and its settle, protest, lapse and
+  refund arguments a `FeePayer`. In TS `WalletOpener.grantId` / `readGrant`, `EscrowChain.readGrant`
+  and each call's `feePayer` are optional, so a host's own keep compiling; a `Wallet` on a grant
+  needs `readGrant`, and one with a fee payer needs a chain that honors it.
 
 ---
 

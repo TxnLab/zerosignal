@@ -38,9 +38,11 @@ import { GRANTS_MIN_VERSION } from '@txnlab/zs-proto/wire'
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import { solanaSigner } from '../src/accounts/solana.js'
+import { settleArgsOf } from '../src/ack.js'
 import { isAgentUnfunded } from '../src/grant.js'
 import { type OpenHandle, ProtestReason } from '../src/parts.js'
-import type { SolanaSigner } from '../src/ports.js'
+import type { SolanaFeePayer, SolanaSigner } from '../src/ports.js'
+import { solanaClaimFields } from '../src/solana/claim.js'
 import { readSolanaGrant } from '../src/solana/grant.js'
 import type { Account, SolanaRpc } from '../src/solana/rpc.js'
 import { SolanaWallet } from '../src/solana/wallet.js'
@@ -212,7 +214,12 @@ const ticket = {
 } as Ticket
 const op = testOperator({ id: 1, nodeId: 1, signingAddr: OFFER.spec.node_signing, protoVersion: GRANTS_MIN_VERSION })
 
-async function fixture(lamports: bigint, grant: string = GRANT.address) {
+const sponsorSeed = new Uint8Array(32).fill(0x5a)
+const sponsorKey = ed25519.getPublicKey(sponsorSeed)
+const SPONSOR = encodeBase58(sponsorKey)
+const sponsor: SolanaFeePayer = solanaSigner({ seed: sponsorSeed, publicKey: sponsorKey, address: SPONSOR })
+
+async function fixture(lamports: bigint, grant: string = GRANT.address, feePayer?: SolanaFeePayer) {
     const c = cluster(lamports)
     const inner = solanaSigner({ seed, publicKey, address: AGENT })
     const signer: SolanaSigner & { asked: number } = {
@@ -225,6 +232,7 @@ async function fixture(lamports: bigint, grant: string = GRANT.address) {
         deployment: d,
         signer,
         grant,
+        feePayer,
         confirm: { pollMs: 1, heightCheckMs: 1 },
         clock: () => 1_790_000_000_000,
     })
@@ -301,6 +309,47 @@ describe('SolanaWallet on a spending grant', () => {
         await f.handle().settleLapsed()
         const want = [d.refundInactive(ending), d.settleLapsed(ending)].map((i) => encodeMessage(compileMessage(AGENT, BLOCKHASH, [i], 'legacy')))
         expect(f.state.sent.map((tx) => encodeMessage(tx.message))).toEqual(want)
+    })
+
+    // The fee payer takes the transaction's first signature and the agent the
+    // next, over the instructions the agent alone would have sent; the cluster
+    // checks both. Go's TestSolanaHandle_FeePayerPaysForAnUnfundedAgent.
+    it("sends an unfunded agent's calls with a fee payer", async () => {
+        const f = await fixture(0n, GRANT.address, sponsor)
+        const h = f.handle()
+        const receipt = { ...txVectors.transactions.find((x: Json) => x.name === 'protest').receipt_value, ticket_id: ticket.ticket_id } as UsageReceipt
+        await h.refundInactive()
+        await h.settleLapsed()
+        const ack = await h.ackSettle(receipt, '')
+        const protest = await h.protest(receipt, ProtestReason.bodyHash)
+        expect(f.state.sent).toHaveLength(4)
+        for (const tx of f.state.sent) {
+            expect(tx.signatures).toHaveLength(2)
+            expect(tx.message.accountKeys.slice(0, 2)).toEqual([SPONSOR, AGENT])
+        }
+        const want = [d.refundInactive(ending), d.settleLapsed(ending), d.ack(ending, solanaClaimFields(settleArgsOf(receipt)))].map((i) =>
+            encodeMessage(compileMessage(SPONSOR, BLOCKHASH, [i], 'legacy')),
+        )
+        expect(f.state.sent.slice(0, 3).map((tx) => encodeMessage(tx.message))).toEqual(want)
+        const ids = f.state.sent.map((tx) => encodeBase58(tx.signatures[0]!))
+        expect(ack).toMatchObject({ txid: ids[2], feeMicroalgos: 0 })
+        expect(protest).toEqual({ txId: ids[3], feeMicroalgos: 0 })
+    })
+
+    it('sends nothing the fee payer refuses to sign', async () => {
+        const f = await fixture(0n, GRANT.address, { address: SPONSOR, signTransactionMessage: () => Promise.reject(new Error('over budget')) })
+        const err = await f.handle().refundInactive().catch((e: unknown) => e)
+        expect(String(err)).toContain('over budget')
+        expect(isAgentUnfunded(err)).toBe(false)
+        expect(f.state.sent).toEqual([])
+    })
+
+    // The grant's own account pays and takes the refunds, and the rent would
+    // come from a key that holds nothing.
+    it('creates no USDC account for the agent', async () => {
+        const f = await fixture(1_000_000n, GRANT.address, sponsor)
+        expect(await f.wallet.ensureUsdcAccount()).toBe('')
+        expect(f.state.sent).toEqual([])
     })
 
     it('sends nothing with nothing to pay a fee', async () => {

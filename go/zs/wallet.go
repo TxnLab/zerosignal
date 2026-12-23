@@ -38,8 +38,9 @@ type Wallet struct {
 	keystore  algo.MultipleWalletSigner
 	payerAddr string
 	log       *slog.Logger // nil: slog.Default()
-	// grantID is WalletConfig.GrantID.
-	grantID uint64
+	// grantID and feePayer are WalletConfig's.
+	grantID  uint64
+	feePayer *escrow.FeePayer
 
 	// depositSlots is the prepaid-MBR-pool working set (concurrent ticket
 	// boxes the auto-deposit backs), from zs.concurrent_slots; 0 falls
@@ -104,6 +105,10 @@ type WalletConfig struct {
 	// payer's own funds. PayerAddr is then an agent key on it, and the wallet
 	// keeps no prepaid pool: the grant's deposit holds its tickets' boxes.
 	GrantID uint64
+	// FeePayer pays the fee of each ack, protest, refund and lapse the wallet
+	// sends of its own; nil has the payer pay. Config.FeePayer says when an
+	// agent needs one.
+	FeePayer *escrow.FeePayer
 	// Logger receives the wallet's warnings; nil uses slog.Default().
 	Logger *slog.Logger
 }
@@ -132,6 +137,7 @@ func NewWallet(cfg WalletConfig) (*Wallet, error) {
 		keystore:     cfg.Keystore,
 		payerAddr:    cfg.PayerAddr,
 		grantID:      cfg.GrantID,
+		feePayer:     cfg.FeePayer,
 		depositSlots: cfg.DepositSlots,
 		log:          cfg.Logger,
 	}, nil
@@ -873,6 +879,7 @@ func (h *OpenHandle) payerSettleArgs(ticketIDRaw []byte, a SettleArgs) escrow.Se
 		OperatorID:         h.Operator.ID,
 		NodeID:             h.Operator.NodeID,
 		GrantID:            h.grantID,
+		FeePayer:           h.wallet.feePayer,
 	}
 }
 
@@ -1020,6 +1027,7 @@ func (h *OpenHandle) Protest(ctx context.Context, receipt *ticket.UsageReceipt, 
 		ReasonCode:    reason,
 		OperatorID:    h.Operator.ID,
 		NodeID:        h.Operator.NodeID,
+		FeePayer:      h.wallet.feePayer,
 	}, signer, h.wallet.payerAddr)
 	if err != nil {
 		return "", 0, fmt.Errorf("wallet: protest: %w", err)
@@ -1052,6 +1060,7 @@ func (h *OpenHandle) RefundInactive(ctx context.Context) (string, error) {
 		NodeID:      h.Operator.NodeID,
 		PayerAddr:   h.wallet.payerAddr,
 		GrantID:     h.grantID,
+		FeePayer:    h.wallet.feePayer,
 	}, signer, h.wallet.payerAddr)
 	if err != nil {
 		return "", fmt.Errorf("wallet: refund-inactive: %w", err)
@@ -1105,6 +1114,7 @@ func (h *OpenHandle) SettleLapsed(ctx context.Context) (string, error) {
 		OperatorOwnerAddr: h.Operator.OwnerAddr,
 		PayerAddr:         h.wallet.payerAddr,
 		GrantID:           h.grantID,
+		FeePayer:          h.wallet.feePayer,
 	}, signer, h.wallet.payerAddr)
 	if err != nil {
 		return "", fmt.Errorf("wallet: settle-lapsed: %w", err)

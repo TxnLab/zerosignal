@@ -585,7 +585,7 @@ async function buildWallet(cfg: ResolvedConfig, algod: algosdk.Algodv2, signal?:
     if (grantId !== 0n && (await chain.config(signal)).hasGrants !== true) {
         throw noGrantsError(cfg.network.escrowAppId, grantId)
     }
-    return new Wallet({ chain, signer, depositSlots: cfg.concurrentSlots, grantId, logger: cfg.logger })
+    return new Wallet({ chain, signer, depositSlots: cfg.concurrentSlots, grantId, feePayer: cfg.feePayer, logger: cfg.logger })
 }
 
 /**
@@ -611,6 +611,7 @@ async function buildSolanaWallet(
             // resolveConfig requires it on Solana.
             signer: cfg.solanaSigner!,
             grant: cfg.grantId || undefined,
+            feePayer: cfg.solanaFeePayer,
             depositSlots: cfg.concurrentSlots,
             clock: cfg.clock,
             log: cfg.logger,

@@ -54,8 +54,12 @@ func (w *SolanaWallet) USDCAccount() string { return w.payerUSDC.String() }
 // holds none at its address, and returns the transaction's signature, "" when
 // the account was there. Nothing is checked beyond existence: a frozen
 // account, or one of another mint, is the node's to refuse and doctor's to
-// report.
+// report. An agent key gets none: the grant's own account pays and takes the
+// refunds.
 func (w *SolanaWallet) EnsureUSDCAccount(ctx context.Context) (string, error) {
+	if !w.grant.IsZero() {
+		return "", nil
+	}
 	acct, err := getAccount(ctx, w.rpc, w.payerUSDC)
 	if err != nil {
 		return "", fmt.Errorf("solana wallet: read the payer's token account: %w", err)

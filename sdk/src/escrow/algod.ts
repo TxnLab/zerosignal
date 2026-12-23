@@ -37,7 +37,7 @@ import {
 import type { SettleSubmission } from '../ack.js'
 import type { PayerDeposit } from '../mbr.js'
 import type { EscrowCall, GrantReading, SettleOutcome } from '../parts.js'
-import { type Clock, type Logger, type Signer, SignerAddressError, discardLogger } from '../ports.js'
+import { type Clock, type FeePayer, type Logger, type Signer, SignerAddressError, discardLogger } from '../ports.js'
 import { untilAborted } from '../sleep.js'
 import type {
     EscrowChain,
@@ -128,6 +128,7 @@ interface SingleCall {
     /** Inner txns the outer call's fee pools for. */
     inners: bigint
     onComplete?: OnApplicationComplete
+    feePayer?: FeePayer | undefined
 }
 
 /** What algosdk passes on to fetch for one request. */
@@ -449,6 +450,7 @@ export class AlgodEscrowChain implements EscrowChain {
                 accounts: endingAccounts(c, c.operatorOwnerAddr, g.treasury),
                 assets: [g.usdcAssetId],
                 inners,
+                feePayer: c.feePayer,
             },
             signal,
         )
@@ -468,6 +470,7 @@ export class AlgodEscrowChain implements EscrowChain {
                 args: [c.ticketIdRaw, c.amountCharged, c.receiptDigest, c.receiptSig, new Uint8Array(), BigInt(c.reason)],
                 boxes: [ticketBoxKey(c.ticketIdRaw), operatorBoxKey(c.operatorId), nodeBoxKey(c.operatorId, c.nodeId)],
                 inners: 3n,
+                feePayer: c.feePayer,
             },
             signal,
         )
@@ -491,6 +494,7 @@ export class AlgodEscrowChain implements EscrowChain {
                 args: [c.ticketIdRaw],
                 boxes: endingBoxReferences(c),
                 ...(c.grantId ? { inners: 0n } : { accounts: [c.payer, g.treasury], assets: [g.usdcAssetId], inners: 1n }),
+                feePayer: c.feePayer,
             },
             signal,
         )
@@ -534,6 +538,7 @@ export class AlgodEscrowChain implements EscrowChain {
                 accounts: endingAccounts({ payer: c.payer, grantId }, owner, g.treasury),
                 assets: [g.usdcAssetId],
                 inners: inners + 1n + gap + grantSettleOpUps(grantId),
+                feePayer: c.feePayer,
             },
             signal,
         )
@@ -599,12 +604,20 @@ export class AlgodEscrowChain implements EscrowChain {
         return opUpsForRingOpcodes(opcodes)
     }
 
-    /** One app call signed by the payer, its fee pooling c.inners (Go's submitSingleOC). */
+    /**
+     * One app call signed by the payer, its fee pooling c.inners (Go's
+     * submitSingleOC). A fee payer makes it a group of two, its payment after
+     * the call and carrying the fee of both. fee is what the payer pays.
+     */
     async #single(payer: string, c: SingleCall, signal?: AbortSignal): Promise<{ txid: string; fee: bigint }> {
         this.#asPayer(payer)
+        const sponsor = c.feePayer
+        if (sponsor !== undefined) checkAddr('fee payer', sponsor.address)
         signal?.throwIfAborted()
         const sp = await this.#params(signal)
-        const fee = BigInt(sp.minFee) * (1n + c.inners)
+        const size = sponsor === undefined ? 1 : 2
+        const total = BigInt(sp.minFee) * (BigInt(size) + c.inners)
+        const fee = sponsor === undefined ? total : 0n
         const accounts = c.accounts ?? []
         // Asset 0 is no asset, and the AVM refuses it as a reference.
         const assets = (c.assets ?? []).filter((a) => a !== 0n)
@@ -621,7 +634,18 @@ export class AlgodEscrowChain implements EscrowChain {
             boxes: withReadBudget(c.boxes ?? [], accounts.length + assets.length),
             signer: this.#txnSigner(),
         })
-        const [txid] = await this.#submit(c.method, atc, 1, signal)
+        if (sponsor !== undefined) {
+            atc.addTransaction({
+                txn: algosdk.makePaymentTxnWithSuggestedParamsFromObject({
+                    sender: sponsor.address,
+                    receiver: sponsor.address,
+                    amount: 0,
+                    suggestedParams: { ...sp, flatFee: true, fee: total },
+                }),
+                signer: (txns, idx) => sponsor.signTransactions(txns, idx),
+            })
+        }
+        const [txid] = await this.#submit(c.method, atc, size, signal)
         return { txid: txid!, fee }
     }
 

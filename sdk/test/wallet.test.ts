@@ -332,6 +332,24 @@ describe('Wallet on a spending grant', () => {
         expect(chain.signals.readGrant).toBe(signal)
     })
 
+    // Every call of its own carries the fee payer, and its empty balance is
+    // never read.
+    it('hands each call its fee payer', async () => {
+        const { chain, signer } = agentWallet()
+        const feePayer = { address: OWNER, signTransactions: async () => [] }
+        const wallet = new Wallet({ chain, signer, grantId, feePayer })
+        chain.spendableMicroAlgos = async () => Promise.reject(new Error('not read'))
+        const h = await wallet.openForNode(grantTicket, grantOp, group)
+        const signed = { ...receipt, ticket_id: g.ticket_id_b64 }
+        expect((await h.ackSettle(signed, '')).err).toBeUndefined()
+        await h.protest(signed, ProtestReason.bodyHash)
+        await h.refundInactive()
+        await h.settleLapsed()
+        for (const name of ['settleStandalone', 'protest', 'refundInactive', 'settleLapsed']) {
+            expect((chain.calls[name]![0] as { feePayer?: unknown }).feePayer, name).toBe(feePayer)
+        }
+    })
+
     // An agent with nothing to pay a fee sends nothing, and says so in a way a
     // caller can tell from a failed send. A payer with its own funds is never
     // asked for its balance first.

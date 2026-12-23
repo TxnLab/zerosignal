@@ -61,7 +61,7 @@ import { AgentUnfundedError } from '../grant.js'
 import { MbrDepositUnaffordableError } from '../mbr.js'
 import type { Operator } from '../operator.js'
 import type { EscrowCall, GrantReading, OpenHandle, OverclaimFreeze, SettleOutcome, WalletOpener } from '../parts.js'
-import { type Logger, type SolanaSigner, discardLogger } from '../ports.js'
+import { type Logger, type SolanaFeePayer, type SolanaSigner, discardLogger } from '../ports.js'
 import { type ClaimVerdict, RECONCILE_SKEW_MS, type SettleArgs, judgeSolanaClaim } from '../reconcile.js'
 import { refundSources } from '../refund-watchdog.js'
 import { untilAborted } from '../sleep.js'
@@ -109,6 +109,12 @@ export interface SolanaWalletOptions {
      * keeps no rent pool: the grant pays its tickets' rent.
      */
     grant?: PublicKey | undefined
+    /**
+     * Pays for each ack, protest, refund and lapse the wallet sends of its own;
+     * absent has the payer pay. Config.solanaFeePayer says when an agent needs
+     * one.
+     */
+    feePayer?: SolanaFeePayer | undefined
     /** The rent pool's working set; 0 or absent is the default. */
     depositSlots?: number
     /** Tunes the wait for a rent deposit or an ack to land; absent polls. */
@@ -135,8 +141,9 @@ export class SolanaWallet implements WalletOpener {
      */
     readonly #ticketSeenSlot = new WeakMap<OpenHandle, bigint>()
     readonly #payerUsdc: PublicKey
-    /** SolanaWalletOptions.grant. */
+    /** SolanaWalletOptions.grant, and its feePayer. */
     readonly #grant: PublicKey | undefined
+    readonly #feePayer: SolanaFeePayer | undefined
     readonly #decimals: number
     /** The Config's genesis hash, which the ack digest binds. The program fixes it at initialize. */
     readonly #genesis: string
@@ -164,6 +171,7 @@ export class SolanaWallet implements WalletOpener {
         this.#signer = o.signer
         this.#payerUsdc = o.deployment.tokenAccount(o.signer.address)
         this.#grant = o.grant
+        this.#feePayer = o.feePayer
         this.#decimals = decimals
         this.#genesis = genesis
         this.#defaultGrace = defaultGrace
@@ -213,7 +221,7 @@ export class SolanaWallet implements WalletOpener {
     // Refuses, before anything is signed, a transaction an agent has nothing to
     // pay for, as the Algorand wallet's does.
     async #canPayFee(signal: AbortSignal | undefined): Promise<void> {
-        if (this.#grant === undefined) return
+        if (this.#grant === undefined || this.#feePayer !== undefined) return
         if ((await this.#rpc.getBalance(this.#signer.address, { commitment: COMMITMENT, signal })) === 0n) throw new AgentUnfundedError()
     }
 
@@ -242,9 +250,11 @@ export class SolanaWallet implements WalletOpener {
      * its address, and resolves to the transaction's signature, '' when the
      * account was there. Nothing is checked beyond existence: a frozen
      * account, or one of another mint, is the node's to refuse and doctor's to
-     * report. Go's EnsureUSDCAccount.
+     * report. An agent key gets none: the grant's own account pays and takes
+     * the refunds. Go's EnsureUSDCAccount.
      */
     async ensureUsdcAccount(signal?: AbortSignal): Promise<string> {
+        if (this.#grant !== undefined) return ''
         let acct
         try {
             acct = await this.#rpc.getAccountInfo(this.#payerUsdc, { commitment: COMMITMENT, signal })
@@ -513,12 +523,15 @@ export class SolanaWallet implements WalletOpener {
     }
 
     // Signs ixs as the payer's own transaction, sends it and waits for it to
-    // confirm. fee is what the transaction costs: the payer sets no priority
+    // confirm. cost is what the transaction costs: the payer sets no priority
     // fee, so it is the signature fee for each signature the runtime
-    // verifies, its own and any precompile's. Once sent, a failure throws
-    // SolanaAckSendError. Go's send.
-    async #send(what: string, ixs: Instruction[], fee: bigint, signal: AbortSignal | undefined): Promise<SolanaAck> {
+    // verifies, its own and any precompile's. A fee payer signs the same
+    // message beside the payer and pays instead, so the payer's fee is then 0.
+    // Once sent, a failure throws SolanaAckSendError. Go's send.
+    async #send(what: string, ixs: Instruction[], cost: bigint, signal: AbortSignal | undefined): Promise<SolanaAck> {
         const payer = this.#signer.address
+        const sponsor = this.#feePayer
+        const fee = sponsor === undefined ? cost : 0n
         try {
             await this.#canPayFee(signal)
         } catch (err) {
@@ -532,8 +545,9 @@ export class SolanaWallet implements WalletOpener {
         }
         let tx
         try {
-            tx = newTransaction(compileMessage(payer, bh.blockhash, ixs, 'legacy'))
+            tx = newTransaction(compileMessage(sponsor?.address ?? payer, bh.blockhash, ixs, 'legacy'))
             await signTransactionWith(tx, payer, this.#signer)
+            if (sponsor !== undefined) await signTransactionWith(tx, sponsor.address, sponsor)
         } catch (err) {
             throw new Error(`solana wallet: ${what}: ${message(err)}`, { cause: err })
         }

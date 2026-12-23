@@ -154,6 +154,7 @@ export function walletChain(wallet: object): TicketChain | undefined {
             nodeId: BigInt(rec.target.node),
             payer,
             ...(grantId === 0n ? {} : { grantId }),
+            ...parts.sponsored,
         }
         await parts.canPayFee()
         return ticket

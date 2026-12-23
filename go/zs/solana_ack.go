@@ -264,9 +264,10 @@ func (w *SolanaWallet) ownsTicket(what string, t *zsescrow.Ticket) error {
 }
 
 // send signs ixs as the payer's own transaction, sends it and waits for it to
-// confirm. fee is what the transaction costs: the payer sets no priority fee,
-// so it is the signature fee for each signature the runtime verifies, its own
-// and any precompile's. A transaction sent but not confirmed returns its
+// confirm. fee is what the transaction costs the payer: it sets no priority
+// fee, so it is the signature fee for each signature the runtime verifies, its
+// own and any precompile's. A fee payer signs the same message beside the payer
+// and pays instead, so it is then 0. A transaction sent but not confirmed returns its
 // signature beside the error, so a caller can look before it sends another;
 // rpc.ErrExpired in the chain says it never can land.
 func (w *SolanaWallet) send(ctx context.Context, what string, ixs []solana.Instruction, fee uint64) (solanaAck, error) {
@@ -277,13 +278,22 @@ func (w *SolanaWallet) send(ctx context.Context, what string, ixs []solana.Instr
 	if err != nil {
 		return solanaAck{}, fmt.Errorf("solana wallet: %s: blockhash: %w", what, err)
 	}
-	msg, err := solana.Compile(w.payer, bh.Hash, ixs, solana.Legacy)
+	pays := w.payer
+	if w.feePayer != nil {
+		pays, fee = w.feePayer.Key, 0
+	}
+	msg, err := solana.Compile(pays, bh.Hash, ixs, solana.Legacy)
 	if err != nil {
 		return solanaAck{}, fmt.Errorf("solana wallet: %s: %w", what, err)
 	}
 	tx := solana.NewTransaction(msg)
 	if err := tx.SignWith(ctx, w.payer, w.signer); err != nil {
 		return solanaAck{}, fmt.Errorf("solana wallet: %s: %w", what, err)
+	}
+	if w.feePayer != nil {
+		if err := tx.SignWith(ctx, pays, w.feePayer.Signer); err != nil {
+			return solanaAck{}, fmt.Errorf("solana wallet: %s: fee payer: %w", what, err)
+		}
 	}
 	raw, err := tx.MarshalBinary()
 	if err != nil {

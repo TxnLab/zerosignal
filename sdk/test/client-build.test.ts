@@ -67,6 +67,7 @@ const {
     testnet,
 } = await import('../src/index.js')
 const { dispatchDepsOf, partsOf } = await import('../src/client-parts.js')
+const { walletParts } = await import('../src/wallet-parts.js')
 const { testOperator } = await import('./fixtures.js')
 type Config = import('../src/index.js').Config
 
@@ -141,6 +142,11 @@ describe('Client.create building the wallet', () => {
         const own = await Client.create(base)
         expect(partsOf.get(own)!.grant).toBeUndefined()
         own.close()
+
+        const feePayer = { address: 'A'.repeat(52) + 'Y5HFKQ', signTransactions: async () => [] }
+        const sponsored = await Client.create({ ...base, grantId: '7', feePayer })
+        expect(walletParts.get(sponsored.config.wallet!)!.sponsored.feePayer).toBe(feePayer)
+        sponsored.close()
 
         h.hasGrants = false
         await expect(Client.create({ ...base, grantId: '7' })).rejects.toThrow("has no spending grants, so it can't pay from grant 7")

@@ -38,6 +38,7 @@ import {
     APPROVAL_ASSERT,
     AlgodEscrowChain,
     ApprovalError,
+    type FeePayer,
     ProtestReason,
     SignerAddressError,
     type Signer,
@@ -919,6 +920,66 @@ describe('AlgodEscrowChain settle calls', () => {
             expect(call.accounts.map(String)).toEqual(sendsUsdc ? [OWNER, TREASURY] : [])
             expect(call.foreignAssets).toEqual(sendsUsdc ? [USDC] : [])
             expect(txn.fee).toBe(minFees * MIN_FEE)
+        })
+    })
+
+    // Go's TestFeePayer_PaysForTheCallersCall: a fee payer adds its payment of
+    // nothing to itself after the caller's call, carrying the fee the caller
+    // would have paid and one more for the payment.
+    describe('with a fee payer', () => {
+        const sponsor = algosdk.generateAccount()
+        const SPONSOR = sponsor.addr.toString()
+        const asked: number[][] = []
+        const feePayer: FeePayer = {
+            address: SPONSOR,
+            signTransactions: async (txns, idx) => {
+                asked.push(idx)
+                return idx.map((i) => txns[i]!.signTxn(sponsor.sk))
+            },
+        }
+        const ids = { ticketIdRaw: TICKET, operatorId: 7n, nodeId: 1n, payer: PAYER }
+        const protest = {
+            ...ids,
+            amountCharged: 50_000n,
+            receiptDigest: DIGEST,
+            receiptSig: new Uint8Array(64).fill(5),
+            reason: ProtestReason.bodyHash,
+        }
+        beforeEach(() => {
+            asked.length = 0
+        })
+
+        it.each([
+            ['settle', (p) => chain.settleStandalone({ ...settleCall({ maxPrice: 80_000n }), ...p }).then((r) => [r.txid, r.payerFeeMicroalgos])],
+            ['protest', (p) => chain.protest({ ...protest, ...p }).then((r) => [r.txId, BigInt(r.feeMicroalgos)])],
+            ['settleLapsed', (p) => chain.settleLapsed({ ...ids, operatorOwnerAddr: OWNER, ...p }).then((id) => [id, 0n])],
+            ["refundInactive, a grant's", (p) => chain.refundInactive({ ...ids, grantId: 9n, ...p }).then((id) => [id, 0n])],
+            ["refundInactive, a wallet's", (p) => chain.refundInactive({ ...ids, ...p }).then((id) => [id, 0n])],
+        ] as [string, (p: { feePayer?: FeePayer }) => Promise<[string, bigint]>][])('%s', async (_name, send) => {
+            await send({})
+            const alone = lastSent(fake)
+            expect(alone).toHaveLength(1)
+            const [txid, payerFee] = await send({ feePayer })
+            const [call, pay] = lastSent(fake)
+            expect(lastSent(fake)).toHaveLength(2)
+            expect(asked).toEqual([[1]])
+            expect([call!.txn.sender.toString(), call!.txn.fee, txid, payerFee]).toEqual([PAYER, 0n, call!.txn.txID(), 0n])
+            expect(call!.txn.applicationCall!.appArgs).toEqual(alone[0]!.txn.applicationCall!.appArgs)
+            expect(pay!.txn.sender.toString()).toBe(SPONSOR)
+            expect(pay!.txn.payment!.receiver.toString()).toBe(SPONSOR)
+            expect(pay!.txn.payment!.amount).toBe(0n)
+            expect(pay!.txn.payment!.closeRemainderTo).toBeUndefined()
+            expect(pay!.txn.rekeyTo).toBeUndefined()
+            expect(pay!.txn.fee).toBe(alone[0]!.txn.fee + MIN_FEE)
+            expect(call!.txn.group).toBeDefined()
+            expect(pay!.txn.group).toEqual(call!.txn.group)
+        })
+
+        it('sends nothing when it refuses, or has no address', async () => {
+            const refusing = { ...feePayer, signTransactions: () => Promise.reject(new Error('over budget')) }
+            await expect(chain.refundInactive({ ...ids, feePayer: refusing })).rejects.toThrow('over budget')
+            await expect(chain.refundInactive({ ...ids, feePayer: { ...feePayer, address: 'nobody' } })).rejects.toThrow('fee payer: nobody is not an address')
+            expect(fake.sent).toEqual([])
         })
     })
 

@@ -33,8 +33,9 @@ type SolanaWallet struct {
 	signer     SolanaSigner
 	payer      solana.PublicKey
 	payerUSDC  solana.PublicKey
-	// grant is SolanaWalletConfig.Grant.
+	// grant and feePayer are SolanaWalletConfig's.
 	grant    solana.PublicKey
+	feePayer *SolanaFeePayer
 	decimals uint8
 	// genesis is the Config's genesis hash, which the ack digest binds. The
 	// program fixes it at initialize.
@@ -76,6 +77,10 @@ type SolanaWalletConfig struct {
 	// zero for the payer's own funds. Signer is then an agent key on it, and
 	// the wallet keeps no rent pool: the grant pays its tickets' rent.
 	Grant solana.PublicKey
+	// FeePayer pays for each ack, protest, refund and lapse the wallet sends of
+	// its own; nil has the payer pay. Config.SolanaFeePayer says when an agent
+	// needs one.
+	FeePayer *SolanaFeePayer
 	// DepositSlots is the rent pool's working set; 0 is DefaultDepositSlots.
 	DepositSlots uint64
 	// Confirm tunes the wait for a rent deposit or an ack to land; the zero
@@ -92,6 +97,9 @@ type SolanaWalletConfig struct {
 func NewSolanaWallet(ctx context.Context, cfg SolanaWalletConfig) (*SolanaWallet, error) {
 	if cfg.RPC == nil || cfg.Signer == nil {
 		return nil, errors.New("solana wallet: RPC and Signer are required")
+	}
+	if cfg.FeePayer != nil && cfg.FeePayer.Signer == nil {
+		return nil, errors.New("solana wallet: FeePayer has no Signer")
 	}
 	payer, err := solana.ParsePublicKey(cfg.Signer.Address())
 	if err != nil {
@@ -112,6 +120,7 @@ func NewSolanaWallet(ctx context.Context, cfg SolanaWalletConfig) (*SolanaWallet
 		payer:        payer,
 		payerUSDC:    cfg.Deployment.TokenAccount(payer),
 		grant:        cfg.Grant,
+		feePayer:     cfg.FeePayer,
 		decimals:     c.USDCDecimals,
 		genesis:      c.GenesisHash,
 		defaultGrace: c.DefaultGrace,

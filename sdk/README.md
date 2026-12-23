@@ -156,9 +156,14 @@ takes the grant in its own options (`WalletOptions.grantId`, `SolanaWalletOption
 const config = resolveConfig({ signer: agentKey, network: testnet(), grantId: '42' })
 ```
 
-An agent key that holds nothing can't send a transaction of its own, so it can't refund a ticket
-whose node never answered. The SDK leaves that ticket to the node or the grant's owner, either of
-whom can end it, and its money returns to the grant.
+An agent key that holds nothing can't send a transaction of its own, so it can't dispute a charge or
+refund a ticket whose node never answered. The SDK leaves that ticket to the node or the grant's
+owner, either of whom can end it, and its money returns to the grant.
+
+`feePayer` (`solanaFeePayer` on Solana) lets it send them: an account that pays their network fee and
+nothing else. It takes an address and a signer, so any `Signer` or `SolanaSigner` will do. It signs
+whatever this process asks, so give it a small balance, or a signer that checks the transactions it
+is handed.
 
 ## Client
 

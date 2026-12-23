@@ -198,6 +198,7 @@ func buildSolanaWallet(ctx context.Context, cfg Config, rc rpc.Client, program s
 		Deployment:   zsescrow.Deployment{Program: program, Mint: c.USDCMint},
 		Signer:       cfg.SolanaSigner,
 		Grant:        grantAddr,
+		FeePayer:     cfg.SolanaFeePayer,
 		DepositSlots: uint64(cfg.ConcurrentSlots),
 		Logger:       cfg.Logger,
 	})
@@ -226,6 +227,7 @@ func buildWallet(ctx context.Context, cfg Config, ac algod.Config, appID uint64,
 		Keystore:     cfg.Signer,
 		PayerAddr:    cfg.Signer.Address(),
 		GrantID:      grantID,
+		FeePayer:     cfg.FeePayer,
 		DepositSlots: uint64(cfg.ConcurrentSlots),
 		Logger:       cfg.Logger,
 	})

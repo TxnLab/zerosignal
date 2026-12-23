@@ -33,7 +33,8 @@ import { pricesNothing } from './solana/credits.js'
 
 /**
  * AgentUnfundedError is a transaction of the payer's own that was not sent,
- * because the payer is an agent key with nothing to pay its fee. The ticket is
+ * because the payer is an agent key with nothing to pay its fee and no
+ * Config.feePayer or solanaFeePayer to pay it. The ticket is
  * left to the node, or to the grant's owner: anyone may refund or lapse one
  * past its deadline, and the money returns to the grant. Go's
  * ErrAgentUnfunded.

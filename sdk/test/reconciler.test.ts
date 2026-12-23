@@ -22,7 +22,7 @@ import type { SpendGuard } from '../src/config.js'
 import { AgentUnfundedError, isAgentUnfunded } from '../src/grant.js'
 import { resolveNetwork } from '../src/network.js'
 import { type OpenHandle, type TicketJournal, memoryJournal } from '../src/parts.js'
-import type { Signer } from '../src/ports.js'
+import type { FeePayer, Signer } from '../src/ports.js'
 import {
     RECONCILE_MAX_FAILURES,
     Reconciler,
@@ -889,7 +889,7 @@ describe('walletChain', () => {
     const TICKET_ID = 'NkImzFiSJz3WK6cx7PFU1Q=='
     const PAYER = 'Z'.repeat(58)
 
-    function wallet(grantId = 0n, spendable = 1n) {
+    function wallet(grantId = 0n, spendable = 1n, feePayer?: FeePayer) {
         const calls: Record<string, unknown[]> = {}
         const signals: Record<string, AbortSignal | undefined> = {}
         const rec =
@@ -908,7 +908,7 @@ describe('walletChain', () => {
             spendableMicroAlgos: async () => spendable,
         } as unknown as EscrowChain
         const signer = { address: PAYER } as Signer
-        return { w: new Wallet({ chain, signer, grantId }), calls, signals }
+        return { w: new Wallet({ chain, signer, grantId, feePayer }), calls, signals }
     }
 
     const rec = openRec({ ticketId: TICKET_ID, target: { op: 3, node: 4 }, maxPrice: 99n, settle: settled })
@@ -970,6 +970,20 @@ describe('walletChain', () => {
             expect(isAgentUnfunded(await call.catch((e: unknown) => e))).toBe(true)
         }
         expect(calls).toEqual({})
+    })
+
+    it("sends that agent's calls with the wallet's fee payer", async () => {
+        const feePayer = { address: 'S'.repeat(58), signTransactions: async () => [] }
+        const { w, calls } = wallet(7n, 0n, feePayer)
+        const chain = walletChain(w)!
+        const signal = new AbortController().signal
+        await chain.refund(rec, owned, signal)
+        await chain.lapse(rec, owned, signal)
+        await chain.resettle(rec, owned, signal)
+        await chain.freeze(rec, owned, settled, signal)
+        await chain.accept(rec, owned, settled, signal)
+        const sent = Object.values(calls).flat() as { feePayer?: unknown }[]
+        expect(sent.map((c) => c.feePayer === feePayer)).toEqual(Array(5).fill(true))
     })
 
     // A freeze sends the args it is handed, not the row's, and takes the

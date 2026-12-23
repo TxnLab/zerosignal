@@ -123,14 +123,19 @@ func TestNew_FailsWhenTheEscrowConfigCannotBeRead(t *testing.T) {
 }
 
 // fakeEscrowAlgod answers the escrow config read: mbrForTicket returns mbr,
-// the app predates the free-ticket quota, and the globals carry a USDC id and
-// a treasury. senders lists each simulate's sender.
+// the app predates the free-ticket quota, its program routes openFromGrant and
+// not resolveFrozen, and the globals carry a USDC id and a treasury. senders
+// lists each simulate's sender.
 //
 // submitted returns every transaction posted to /v2/transactions, decoded, so
 // a test can check what was signed rather than that something was.
 func fakeEscrowAlgod(t *testing.T, mbr uint64) (url string, senders func() []string, submitted func() []types.Transaction) {
 	t.Helper()
 	mbrMethod, err := escrow.MethodByName("mbrForTicket")
+	if err != nil {
+		t.Fatal(err)
+	}
+	openFromGrant, err := abi.MethodFromSignature(escrow.OpenFromGrantSignature)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +191,7 @@ func fakeEscrowAlgod(t *testing.T, mbr uint64) (url string, senders func() []str
 			}
 			writeJSON(w, map[string]string{"txId": "SUBMITTED"})
 		case strings.Contains(r.URL.Path, "/v2/applications/"):
-			writeJSON(w, models.Application{Id: 1, Params: models.ApplicationParams{GlobalState: []models.TealKeyValue{
+			writeJSON(w, models.Application{Id: 1, Params: models.ApplicationParams{ApprovalProgram: openFromGrant.GetSelector(), GlobalState: []models.TealKeyValue{
 				{Key: base64.StdEncoding.EncodeToString([]byte("usdc")), Value: models.TealValue{Type: 2, Uint: 31566704}},
 				{Key: base64.StdEncoding.EncodeToString([]byte("trea")), Value: models.TealValue{Type: 1, Bytes: base64.StdEncoding.EncodeToString(make([]byte, 32))}},
 			}}})

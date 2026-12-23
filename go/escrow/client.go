@@ -1816,6 +1816,9 @@ type SettleArgs struct {
 	// set, because a matching node half landed after the read, reverts for
 	// want of fee, which commits nothing.
 	OuterFeeOnly bool
+	// FeePayer, when set, pays ComposeSettleStandalone's fee in the signer's
+	// place. ComposeSettleGroup ignores it: the node's half carries that fee.
+	FeePayer *FeePayer
 }
 
 // ProtestReasonCode is the payer-asserted reason carried as a
@@ -1855,6 +1858,8 @@ type ProtestArgs struct {
 	// NodeID is the ticket's snapshotted node id, for the node box
 	// reference (the freeze counter is bumped on the node too).
 	NodeID uint64
+	// FeePayer, when set, pays the call's fee in the payer's place.
+	FeePayer *FeePayer
 }
 
 // SettleLapsedArgs matches settleLapsed(bytes). Wrapped in a struct so
@@ -1876,6 +1881,8 @@ type SettleLapsedArgs struct {
 	// GrantID is the ticket's snapshotted grant id, 0 for a wallet ticket. Like
 	// OperatorOwnerAddr, only a fallback for a box that can't be read.
 	GrantID uint64
+	// FeePayer, when set, pays the call's fee in the signer's place.
+	FeePayer *FeePayer
 }
 
 // RefundInactiveArgs matches refundInactive(bytes). Wrapped in a struct
@@ -1889,6 +1896,8 @@ type RefundInactiveArgs struct {
 	// refund of a grant ticket needs the grant's boxes named, so a 0 passed for
 	// one reverts.
 	GrantID uint64
+	// FeePayer, when set, pays the call's fee in the caller's place.
+	FeePayer *FeePayer
 }
 
 // UpdateNodeURLArgs matches updateNodeUrl(uint64, uint64, byte[]). Wrapped
@@ -1926,7 +1935,7 @@ type CallResult struct {
 	//     consensus-verified design — operator's gtxn[0] pools).
 	//   - submitSingle (proxy-as-caller paths: standalone settle,
 	//     protest, refundInactive): equals FeeMicroalgos because the
-	//     caller signs the only txn.
+	//     caller signs the only txn, or 0 when a FeePayer paid.
 	// Consumers (the proxy) use this when reporting "what the payer
 	// paid" to their own callers (the TUI), so operator-paid fees
 	// don't leak into payer-facing summaries.
@@ -1968,7 +1977,7 @@ func (c *Client) ComposeSettleStandalone(ctx context.Context, args SettleArgs, s
 		inners = SettleInnerCount(args.AmountCharged, args.MaxPrice, args.GrantID) + 1 +
 			c.gapSettleOpUps(ctx, args.OperatorID, args.NodeID) + grantSettleOpUps(args.GrantID)
 	}
-	return c.submitSingle(ctx, "settle", signer, signerAddr,
+	return c.submitSingle(ctx, "settle", signer, signerAddr, args.FeePayer,
 		[]any{
 			args.TicketIDRaw,
 			args.AmountCharged,
@@ -2027,7 +2036,7 @@ func (c *Client) ComposeProtest(ctx context.Context, args ProtestArgs, payerSign
 	if args.ReasonCode == ProtestReasonUnspecified {
 		return CallResult{}, fmt.Errorf("escrow: protest reason code must be non-zero")
 	}
-	return c.submitSingle(ctx, "protest", payerSigner, payerAddr,
+	return c.submitSingle(ctx, "protest", payerSigner, payerAddr, args.FeePayer,
 		[]any{
 			args.TicketIDRaw,
 			args.AmountCharged,
@@ -2120,7 +2129,7 @@ func (c *Client) ComposeSettleLapsed(ctx context.Context, args SettleLapsedArgs,
 		grantID = rec.GrantID
 	}
 
-	return c.submitSingle(ctx, "settleLapsed", signer, signerAddr,
+	return c.submitSingle(ctx, "settleLapsed", signer, signerAddr, args.FeePayer,
 		[]any{args.TicketIDRaw},
 		endingBoxReferences(args.TicketIDRaw, args.OperatorID, args.NodeID, grantID, payer),
 		endingAccounts(args.PayerAddr, owner, c.Treasury, grantID),
@@ -2166,9 +2175,9 @@ func (c *Client) ComposeRefundInactive(ctx context.Context, args RefundInactiveA
 	boxes := endingBoxReferences(args.TicketIDRaw, args.OperatorID, args.NodeID, args.GrantID, payer)
 	if args.GrantID != 0 {
 		// The refund raises the grant's balance: nothing is sent.
-		return c.submitSingle(ctx, "refundInactive", callerSigner, callerAddr, []any{args.TicketIDRaw}, boxes, nil, nil, 0)
+		return c.submitSingle(ctx, "refundInactive", callerSigner, callerAddr, args.FeePayer, []any{args.TicketIDRaw}, boxes, nil, nil, 0)
 	}
-	return c.submitSingle(ctx, "refundInactive", callerSigner, callerAddr,
+	return c.submitSingle(ctx, "refundInactive", callerSigner, callerAddr, args.FeePayer,
 		[]any{args.TicketIDRaw},
 		boxes,
 		[]string{args.PayerAddr, c.Treasury},
@@ -2277,7 +2286,7 @@ func (c *Client) ComposeWithdrawMbr(ctx context.Context, amount uint64, signer t
 	if amount == 0 {
 		return CallResult{}, fmt.Errorf("escrow: withdrawMbr amount must be > 0")
 	}
-	return c.submitSingle(ctx, "withdrawMbr", signer, signerAddr,
+	return c.submitSingle(ctx, "withdrawMbr", signer, signerAddr, nil,
 		[]any{amount},
 		nil, // no named box (local state only); submitSingleOC adds the read-budget ref
 		nil, // no foreign accounts (inner refund receiver = Txn.sender)
@@ -2292,7 +2301,7 @@ func (c *Client) ComposeWithdrawMbr(ctx context.Context, amount uint64, signer t
 // CloseOut returns the local-schema MBR natively. 1 outer + 1 inner = 2 ×
 // minTxnFee (the inner is skipped on a zero balance — harmless over-fee).
 func (c *Client) ComposeCloseDeposit(ctx context.Context, signer transaction.TransactionSigner, signerAddr string) (CallResult, error) {
-	return c.submitSingleOC(ctx, "closeDeposit", signer, signerAddr,
+	return c.submitSingleOC(ctx, "closeDeposit", signer, signerAddr, nil,
 		[]any{},
 		nil, // no named box; submitSingleOC adds the read-budget ref
 		nil, // no foreign accounts (inner refund receiver = Txn.sender)
@@ -2327,7 +2336,7 @@ func (c *Client) ComposeUpdateNodeURL(ctx context.Context, args UpdateNodeURLArg
 	if len(b) > BaseURLMax {
 		return CallResult{}, fmt.Errorf("escrow: updateNodeUrl base url is %d bytes (max %d)", len(b), BaseURLMax)
 	}
-	return c.submitSingle(ctx, "updateNodeUrl", signer, signerAddr,
+	return c.submitSingle(ctx, "updateNodeUrl", signer, signerAddr, nil,
 		[]any{args.OperatorID, args.NodeID, b},
 		[]types.AppBoxReference{
 			{AppID: 0, Name: OperatorBoxKey(args.OperatorID)},
@@ -2343,16 +2352,17 @@ func (c *Client) ComposeUpdateNodeURL(ctx context.Context, args UpdateNodeURLArg
 // methods (settle / settleLapsed / refundInactive / updateNodeUrl /
 // withdrawMbr). See submitSingleOC for the OnComplete-parameterized form
 // used by the CloseOut close-deposit path.
-func (c *Client) submitSingle(ctx context.Context, methodName string, signer transaction.TransactionSigner, signerAddr string, methodArgs []any, boxRefs []types.AppBoxReference, foreignAccounts []string, foreignAssets []uint64, numInnersToCover uint64) (CallResult, error) {
-	return c.submitSingleOC(ctx, methodName, signer, signerAddr, methodArgs, boxRefs, foreignAccounts, foreignAssets, numInnersToCover, types.NoOpOC)
+func (c *Client) submitSingle(ctx context.Context, methodName string, signer transaction.TransactionSigner, signerAddr string, feePayer *FeePayer, methodArgs []any, boxRefs []types.AppBoxReference, foreignAccounts []string, foreignAssets []uint64, numInnersToCover uint64) (CallResult, error) {
+	return c.submitSingleOC(ctx, methodName, signer, signerAddr, feePayer, methodArgs, boxRefs, foreignAccounts, foreignAssets, numInnersToCover, types.NoOpOC)
 }
 
 // submitSingleOC is submitSingle with an explicit OnComplete. Builds a
 // 1-txn "group" through ATC — AppCall only, no associated Payment —
 // signs it via `signer`, submits to algod via `atc.Submit`, and returns
 // the single txid + raw bytes. The raw bytes go on dispute ledgers so
-// evidence is durable.
-func (c *Client) submitSingleOC(ctx context.Context, methodName string, signer transaction.TransactionSigner, signerAddr string, methodArgs []any, boxRefs []types.AppBoxReference, foreignAccounts []string, foreignAssets []uint64, numInnersToCover uint64, onComplete types.OnCompletion) (CallResult, error) {
+// evidence is durable. A feePayer makes it a group of two, its payment
+// after the AppCall and carrying the fee of both.
+func (c *Client) submitSingleOC(ctx context.Context, methodName string, signer transaction.TransactionSigner, signerAddr string, feePayer *FeePayer, methodArgs []any, boxRefs []types.AppBoxReference, foreignAccounts []string, foreignAssets []uint64, numInnersToCover uint64, onComplete types.OnCompletion) (CallResult, error) {
 	senderAddr, err := types.DecodeAddress(signerAddr)
 	if err != nil {
 		return CallResult{}, fmt.Errorf("escrow: decode signer addr: %w", err)
@@ -2366,8 +2376,17 @@ func (c *Client) submitSingleOC(ctx context.Context, methodName string, signer t
 		return CallResult{}, err
 	}
 
+	size := 1
+	if feePayer != nil {
+		size = 2
+	}
+	feeMicroalgos := sp.MinFee * (uint64(size) + numInnersToCover)
+	payerFeeMicroalgos := feeMicroalgos
+	if feePayer != nil {
+		payerFeeMicroalgos = 0
+	}
 	sp.FlatFee = true
-	sp.Fee = types.MicroAlgos(sp.MinFee * (1 /* ourselves */ + numInnersToCover))
+	sp.Fee = types.MicroAlgos(payerFeeMicroalgos)
 
 	atc := transaction.AtomicTransactionComposer{}
 	if err := atc.AddMethodCall(transaction.AddMethodCallParams{
@@ -2384,24 +2403,22 @@ func (c *Client) submitSingleOC(ctx context.Context, methodName string, signer t
 	}); err != nil {
 		return CallResult{}, fmt.Errorf("escrow: atc add %s: %w", methodName, err)
 	}
-
-	// Fee captured pre-submit so the caller can report exactly what
-	// the request commits to even if Submit later fails.
-	built, err := atc.BuildGroup()
-	if err != nil {
-		return CallResult{}, fmt.Errorf("escrow: atc build group for %s: %w", methodName, err)
+	if feePayer != nil {
+		pay, err := feePayer.payment(sp, feeMicroalgos)
+		if err != nil {
+			return CallResult{}, err
+		}
+		if err := atc.AddTransaction(pay); err != nil {
+			return CallResult{}, fmt.Errorf("escrow: add the fee payer to %s: %w", methodName, err)
+		}
 	}
-	if len(built) != 1 {
-		return CallResult{}, fmt.Errorf("escrow: %s built %d txns, want 1", methodName, len(built))
-	}
-	feeMicroalgos := uint64(built[0].Txn.Fee)
 
 	signedRaw, err := atc.GatherSignatures()
 	if err != nil {
 		return CallResult{}, fmt.Errorf("escrow: gather signatures for %s: %w", methodName, err)
 	}
-	if len(signedRaw) != 1 {
-		return CallResult{}, fmt.Errorf("escrow: %s produced %d txns, want 1", methodName, len(signedRaw))
+	if len(signedRaw) != size {
+		return CallResult{}, fmt.Errorf("escrow: %s produced %d txns, want %d", methodName, len(signedRaw), size)
 	}
 	txids, err := atc.Submit(c.Algod.SDKClient(), ctx)
 	if err != nil {
@@ -2413,10 +2430,10 @@ func (c *Client) submitSingleOC(ctx context.Context, methodName string, signer t
 		// (non-TEAL failure) or no sentinel mapped.
 		return CallResult{}, enrichSubmitError(methodName, err)
 	}
-	if len(txids) != 1 {
-		return CallResult{}, fmt.Errorf("escrow: %s submit returned %d txids, want 1", methodName, len(txids))
+	if len(txids) != size {
+		return CallResult{}, fmt.Errorf("escrow: %s submit returned %d txids, want %d", methodName, len(txids), size)
 	}
-	// PayerFeeMicroalgos == FeeMicroalgos here: this is a single-txn
+	// Without a feePayer the two fees are equal here: this is a single-txn
 	// call, the caller signed it, and the proxy only routes to this
 	// path on the payer side (standalone settle ack, protest,
 	// refundInactive). Node-side / watchdog callers using these helpers
@@ -2427,7 +2444,7 @@ func (c *Client) submitSingleOC(ctx context.Context, methodName string, signer t
 		TxID:               txids[0],
 		SignedTxn:          signedRaw[0],
 		FeeMicroalgos:      feeMicroalgos,
-		PayerFeeMicroalgos: feeMicroalgos,
+		PayerFeeMicroalgos: payerFeeMicroalgos,
 	}, nil
 }
 

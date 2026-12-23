@@ -9,6 +9,7 @@
 
 import { defaultFetch } from '#default-fetch'
 import { publicKeyBytes } from '@txnlab/zs-proto/solana'
+import { isValidAddress } from 'algosdk'
 
 import { configError } from './errors.js'
 import { checkGrantId } from './grant.js'
@@ -21,11 +22,13 @@ import { type FreeCredits, checkFreeCredits } from './solana/credits.js'
 import {
     type CacheAdapter,
     type Clock,
+    type FeePayer,
     type Fetch,
     type Logger,
     type PayerSigner,
     RESPONSE_HEADER_BACKSTOP_MS,
     type Signer,
+    type SolanaFeePayer,
     type SolanaSigner,
     type StorageAdapter,
     discardLogger,
@@ -153,6 +156,17 @@ export interface Config {
      * concurrentSlots is not used.
      */
     grantId?: string | undefined
+    /**
+     * feePayer, or solanaFeePayer on Solana, pays the network fee of the
+     * transactions an agent key sends itself: a standalone ack, a protest, a
+     * refund and a lapse. Without one, an agent that holds nothing sends none
+     * of them (AgentUnfundedError): the node or the grant's owner ends the
+     * ticket, and a dispute goes unfiled. It needs grantId. It signs whatever
+     * this process asks, so give it a small balance, or a signer that checks
+     * what it is handed.
+     */
+    feePayer?: FeePayer | undefined
+    solanaFeePayer?: SolanaFeePayer | undefined
 
     /**
      * relay_required when absent, or direct on a local chain (isLocal), whose
@@ -298,6 +312,8 @@ export interface ResolvedConfig {
     network: ResolvedNetwork
     /** '' for a payer with its own funds. */
     grantId: string
+    feePayer: FeePayer | undefined
+    solanaFeePayer: SolanaFeePayer | undefined
     privacy: Privacy
     allowPrivacyOverride: boolean
     requireTeeModels: string[]
@@ -425,6 +441,40 @@ function checkSigner(c: Config): PayerSigner {
     return c.signer
 }
 
+/**
+ * checkFeePayer checks the account that pays an agent's fees. One that would go
+ * unused is refused rather than ignored: the host would find out only when a
+ * dispute could not be filed. It runs after the checks of the signer and the
+ * grant id. Go's validateFeePayer.
+ */
+function checkFeePayer(c: Config, agent: string): void {
+    if (c.feePayer === undefined && c.solanaFeePayer === undefined) return
+    let addr = ''
+    let signs = false
+    if (c.network?.rail === 'solana') {
+        if (c.feePayer) throw configError("feePayer is the Algorand rail's; a Solana Network takes solanaFeePayer")
+        const p = c.solanaFeePayer!
+        try {
+            if (publicKeyBytes(p.address).some((b) => b !== 0)) addr = p.address
+        } catch {
+            // No address.
+        }
+        signs = typeof p.signTransactionMessage === 'function'
+    } else {
+        if (c.solanaFeePayer) throw configError("solanaFeePayer is the Solana rail's; an Algorand Network takes feePayer")
+        const p = c.feePayer!
+        if (isValidAddress(p.address)) addr = p.address
+        signs = typeof p.signTransactions === 'function'
+    }
+    if (!c.grantId) throw configError('a fee payer is for an agent key: set grantId')
+    if (c.wallet !== undefined) {
+        throw configError('a fee payer goes on the wallet you build: set WalletOptions.feePayer or SolanaWalletOptions.feePayer')
+    }
+    if (addr === '') throw configError('the fee payer has no valid address')
+    if (!signs) throw configError('the fee payer has no signer')
+    if (addr === agent) throw configError('the fee payer is the agent key itself')
+}
+
 /** resolveConfig applies the defaults and validates, or throws a ZsError. */
 export function resolveConfig(c: Config): ResolvedConfig {
     const payerSigner = checkSigner(c)
@@ -454,6 +504,7 @@ export function resolveConfig(c: Config): ResolvedConfig {
             )
         }
     }
+    checkFeePayer(c, payerSigner.address)
     const local = isLocal(network)
     // || rather than ??: an empty string is unset in Go, where it is the zero value.
     const privacy: Privacy = c.privacy || (local ? 'direct' : 'relay_required')
@@ -526,6 +577,8 @@ export function resolveConfig(c: Config): ResolvedConfig {
         payerSigner,
         network,
         grantId,
+        feePayer: c.feePayer,
+        solanaFeePayer: c.solanaFeePayer,
         privacy,
         allowPrivacyOverride: c.allowPrivacyOverride ?? false,
         requireTeeModels,
