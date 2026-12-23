@@ -13,8 +13,8 @@ import (
 // constants and ringOpcodes below MIRROR the contract's: change them together,
 // the mirror released first.
 //
-// They size wallet tickets only. The contract's target is higher for a ticket
-// paid from a spending grant (GRANT_RELEASE_OPCODES), which nothing here opens.
+// They size wallet tickets. A grant ticket's target is higher by the contract's
+// GRANT_RELEASE_OPCODES, which grantSettleOpUps covers.
 const (
 	// dayChangeOpcodes mirrors the contract's DAY_CHANGE_OPCODES, what it adds
 	// for a box last written on an earlier day. It is not a measured cost: it
@@ -91,6 +91,24 @@ func OpUpsForRingOpcodes(opcodes uint64) uint64 {
 		return 0
 	}
 	return (opcodes + ensureBudgetMargin + opUpNetOpcodes - 1) / opUpNetOpcodes
+}
+
+// grantReleaseOpcodes mirrors the contract's GRANT_RELEASE_OPCODES, what a grant
+// ticket's settle adds to its opcode target for rewriting the grant and key
+// boxes.
+const grantReleaseOpcodes = 160
+
+// grantSettleOpUps is the op-ups a settle funds beyond a wallet ticket's: one
+// for a grant ticket, 0 when grantID is 0. Sized on its own rather than with the
+// rings, so a caller passes GapOpUps without knowing what paid for the ticket.
+// That can fund one more than the contract issues, a min fee: always for a settle
+// or lapse sent alone, whose base op-up has room for the two boxes, and after a
+// day change for a grouped one.
+func grantSettleOpUps(grantID uint64) uint64 {
+	if grantID == 0 {
+		return 0
+	}
+	return OpUpsForRingOpcodes(grantReleaseOpcodes)
 }
 
 // gapSettleOpUps reads the node + operator boxes' bucketsLastDay and returns the

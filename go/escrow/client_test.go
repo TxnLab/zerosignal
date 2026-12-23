@@ -1457,7 +1457,7 @@ func TestComposeSettleStandalone_FreezePaysTheOuterCallOnly(t *testing.T) {
 	}
 	// The fake algod serves no node or operator box, so the settle funds no
 	// ring catch-up: its disbursements and finalize's op-up on top of itself.
-	if want := freeze.FeeMicroalgos * (2 + SettleInnerCount(args.AmountCharged, args.MaxPrice)); settle.FeeMicroalgos != want || freeze.FeeMicroalgos == 0 {
+	if want := freeze.FeeMicroalgos * (2 + SettleInnerCount(args.AmountCharged, args.MaxPrice, 0)); settle.FeeMicroalgos != want || freeze.FeeMicroalgos == 0 {
 		t.Errorf("fees: settle %d, freeze %d; want the settle at %d", settle.FeeMicroalgos, freeze.FeeMicroalgos, want)
 	}
 }
@@ -1733,10 +1733,10 @@ func TestProgramHasMethod_EmbeddedApprovalRoutesResolveFrozen(t *testing.T) {
 	}
 }
 
-// The globals read reports resolveFrozen from the approval program the same
-// fetch returns: present when the program carries its selector, absent when
-// it carries other selectors only, or no program came back.
-func TestReadGlobals_ProbesResolveFrozen(t *testing.T) {
+// The globals read reports resolveFrozen and the grants from the approval
+// program the same fetch returns: present when the program carries the method's
+// selector, absent when it carries others only, or no program came back.
+func TestReadGlobals_ProbesMethods(t *testing.T) {
 	treasury := crypto.GenerateAccount()
 	sel := func(sig string) []byte {
 		m, err := abi.MethodFromSignature(sig)
@@ -1754,13 +1754,15 @@ func TestReadGlobals_ProbesResolveFrozen(t *testing.T) {
 		return p
 	}
 	for _, tc := range []struct {
-		name    string
-		program []byte
-		want    bool
+		name       string
+		program    []byte
+		want       bool
+		wantGrants bool
 	}{
-		{"routes resolveFrozen", program(settle, sel(ResolveFrozenSignature)), true},
-		{"routes other methods only", program(settle), false},
-		{"no program", nil, false},
+		{"routes resolveFrozen", program(settle, sel(ResolveFrozenSignature)), true, false},
+		{"routes openFromGrant", program(settle, sel(OpenFromGrantSignature)), false, true},
+		{"routes other methods only", program(settle), false, false},
+		{"no program", nil, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1793,6 +1795,9 @@ func TestReadGlobals_ProbesResolveFrozen(t *testing.T) {
 			}
 			if g.resolvesFrozen != tc.want {
 				t.Errorf("resolvesFrozen = %v, want %v", g.resolvesFrozen, tc.want)
+			}
+			if g.hasGrants != tc.wantGrants {
+				t.Errorf("hasGrants = %v, want %v", g.hasGrants, tc.wantGrants)
 			}
 		})
 	}

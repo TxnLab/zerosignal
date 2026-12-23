@@ -138,6 +138,11 @@ type Client struct {
 	// freeze a ticket unless this is set.
 	ResolvesFrozen bool
 
+	// HasGrants is whether the deployed approval program routes openFromGrant,
+	// read with ResolvesFrozen. These bindings ship before the contract update
+	// that adds grants, so a node offers them only where this is set.
+	HasGrants bool
+
 	// Paused is the contract's `paus` global as of the last RefreshConfig: while
 	// it is set every open reverts. setPaused toggles it at any time, so this is
 	// a snapshot, true only of the moment it was read; nothing on the open path
@@ -200,6 +205,7 @@ func (c *Client) RefreshConfig(ctx context.Context, senderAddr string) error {
 	c.StakingAppID = g.stakingAppId
 	c.SettlementGraceDefault = g.settlementGraceDefault
 	c.ResolvesFrozen = g.resolvesFrozen
+	c.HasGrants = g.hasGrants
 	c.Paused = g.paused
 	c.TicketMbr = mbr
 	// Free-quota box MBR. An app predating the free-ticket quota has no such
@@ -236,6 +242,7 @@ type escrowGlobals struct {
 	stakingAppId           uint64
 	settlementGraceDefault uint64
 	resolvesFrozen         bool
+	hasGrants              bool
 	paused                 bool
 }
 
@@ -328,6 +335,7 @@ func (c *Client) readGlobals(ctx context.Context) (escrowGlobals, error) {
 		return escrowGlobals{}, fmt.Errorf("escrow: treasury global not found on app %d", c.AppID)
 	}
 	g.resolvesFrozen = ProgramHasMethod(app.Params.ApprovalProgram, ResolveFrozenSignature)
+	g.hasGrants = ProgramHasMethod(app.Params.ApprovalProgram, OpenFromGrantSignature)
 	return g, nil
 }
 
@@ -919,7 +927,11 @@ type OpenArgs struct {
 	// / ComposeOpenGroup must be THIS node's signing key.
 	NodeID    uint64
 	PayerAddr string
-	MaxPrice  uint64
+	// GrantID is the spending grant that pays, 0 when the payer's own USDC
+	// does. On a grant the payer is the agent: PayerAddr signs
+	// approveGrantSpend() instead of a USDC transfer, and MaxPrice must be > 0.
+	GrantID  uint64
+	MaxPrice uint64
 	// ExpiresAt is a unix timestamp (seconds) — matches the ticket wire
 	// format and the contract's Global.latestTimestamp comparison.
 	ExpiresAt uint64
@@ -977,9 +989,105 @@ type OpenResult struct {
 // no staking/oracle inner-call, so the open AppCall carries no HAY/oracle/
 // staking foreign refs and no discount inner-txn fee. The former
 // discountOpenRefs / payerDiscountAccounts / openDiscountStakingInnerTxns
-// helpers (which sized those refs) are gone; ComposeOpen / ComposeOpenGroup now
-// put only the three escrow boxes on the AppCall and only the payer on
-// ForeignAccounts (for its prepaid-pool local state).
+// helpers (which sized those refs) are gone; openCall says what the AppCall
+// names instead.
+
+// openCall builds the app call both open composers send, with the payer's
+// member, signed by payerSigner, as its transaction argument: open() with a
+// USDC transfer of MaxPrice, or on a grant openFromGrant() with the agent's
+// approveGrantSpend(). The node's fee covers both members and the payer's is 0.
+func (c *Client) openCall(
+	ctx context.Context,
+	args OpenArgs,
+	nodeSigner transaction.TransactionSigner,
+	nodeAddr string,
+	payerSigner transaction.TransactionSigner,
+) (transaction.AddMethodCallParams, error) {
+	fail := func(format string, a ...any) (transaction.AddMethodCallParams, error) {
+		return transaction.AddMethodCallParams{}, fmt.Errorf("escrow: "+format, a...)
+	}
+	// No open spends TicketMbr: the deposit it sizes was made earlier. Unset, it
+	// says RefreshConfig hasn't run, and a caller sees that before composing.
+	if c.TicketMbr == 0 {
+		return fail("ticket MBR not loaded; call RefreshConfig first")
+	}
+	if c.UsdcAssetID == 0 {
+		return fail("USDC asset id not loaded; call RefreshConfig first")
+	}
+	if len(args.TicketIDRaw) != 16 {
+		return fail("ticket id must be 16 bytes (got %d)", len(args.TicketIDRaw))
+	}
+	if args.OperatorID == 0 {
+		return fail("operator id must be > 0")
+	}
+	if args.NodeID == 0 {
+		return fail("node id must be > 0")
+	}
+	if args.PayerAddr == "" {
+		return fail("payer addr is required")
+	}
+	if args.GrantID != 0 && args.MaxPrice == 0 {
+		return fail("a grant cannot pay for a free ticket")
+	}
+	payer, err := types.DecodeAddress(args.PayerAddr)
+	if err != nil {
+		return fail("decode payer addr: %w", err)
+	}
+	node, err := types.DecodeAddress(nodeAddr)
+	if err != nil {
+		return fail("decode operator addr: %w", err)
+	}
+	sp, err := c.Algod.SuggestedParams(ctx)
+	if err != nil {
+		return fail("suggested params: %w", err)
+	}
+
+	var (
+		method    abi.Method
+		payerTxn  types.Transaction
+		payerOrID any // open() names the payer where openFromGrant() names the grant
+		accounts  []string
+		boxes     = OpenBoxReferences(args.OperatorID, args.NodeID, args.TicketIDRaw, payer, args.MaxPrice)
+	)
+	if args.GrantID != 0 {
+		method = openFromGrantMethod
+		payerTxn, err = transaction.MakeApplicationNoOpTx(c.AppID, [][]byte{approveGrantSpendMethod.GetSelector()},
+			nil, nil, nil, sp, payer, nil, types.Digest{}, [32]byte{}, types.ZeroAddress)
+		if err != nil {
+			return fail("build approveGrantSpend txn: %w", err)
+		}
+		payerOrID = args.GrantID
+		boxes = append(boxes, boxRefs(GrantBoxKey(args.GrantID), GrantKeyBoxKey(args.GrantID, payer))...)
+	} else {
+		if method, err = MethodByName("open"); err != nil {
+			return transaction.AddMethodCallParams{}, err
+		}
+		payerTxn, err = transaction.MakeAssetTransferTxn(args.PayerAddr, c.AppAddr.String(), args.MaxPrice, nil, sp, "", c.UsdcAssetID)
+		if err != nil {
+			return fail("build usdcPayment txn: %w", err)
+		}
+		payerOrID = payer
+		// open() counts the ticket on the payer's local state, which needs the
+		// account referenced. A grant's count is on its box.
+		accounts = []string{args.PayerAddr}
+	}
+	payerTxn.Fee = 0
+
+	sp.FlatFee = true
+	sp.Fee = types.MicroAlgos(sp.MinFee * 2)
+	order := []any{args.TicketIDRaw, args.OperatorID, args.NodeID, payerOrID, args.MaxPrice, args.ExpiresAt, args.SettlementGraceSeconds}
+	return transaction.AddMethodCallParams{
+		AppID:           c.AppID,
+		Method:          method,
+		Sender:          node,
+		SuggestedParams: sp,
+		OnComplete:      types.NoOpOC,
+		Signer:          nodeSigner,
+		MethodArgs:      append([]any{transaction.TransactionWithSigner{Txn: payerTxn, Signer: payerSigner}}, order...),
+		BoxReferences:   WithReadBudget(boxes, len(accounts)),
+		ForeignAccounts: accounts,
+	}, nil
+}
 
 // ComposeOpen builds the 2-tx open group (usdcPayment + escrow.open),
 // signs it via ATC, submits to algod, and returns the group id. Verifies
@@ -990,10 +1098,11 @@ type OpenResult struct {
 //
 // In the consensus-verified design (see SPEC.md "Operator authentication"):
 //
-//   - gtxn[0] usdcPayment: sender = payerAddr, fee = 0, amount = MaxPrice
-//   - gtxn[1] open() AppCall: sender = operatorAddr, fee = 2 × minTxnFee
-//     (fee-pools to cover both outer fees; +1 when the HAY discount
-//     snapshot fires the staking inner-call)
+//   - gtxn[0] usdcPayment: sender = payerAddr, fee = 0, amount = MaxPrice.
+//     With args.GrantID set it is the agent's approveGrantSpend() call, and
+//     no USDC moves: the grant's is already in the app.
+//   - gtxn[1] open() AppCall, or openFromGrant() on a grant: sender =
+//     operatorAddr, fee = 2 × minTxnFee, which covers both members
 //
 // Algorand consensus verifies operatorSigner's Ed25519 sig on gtxn[1]
 // at pool admission, which binds the operator to the ABI args
@@ -1016,110 +1125,12 @@ func (c *Client) ComposeOpen(
 	operatorAddr string,
 	payerSigner transaction.TransactionSigner,
 ) (OpenResult, error) {
-	// c.TicketMbr is a RefreshConfig-loaded sentinel (the contract's
-	// mbrForTicket() value, used to size depositMbr / withdrawMbr pool
-	// headroom) — it is NOT an input to the open group anymore (the
-	// feePayment leg that consumed it is gone). Kept as a "config loaded?"
-	// guard so callers get a clear error before composing, same as USDC.
-	if c.TicketMbr == 0 {
-		return OpenResult{}, fmt.Errorf("escrow: ticket MBR not loaded; call RefreshConfig first")
-	}
-	if c.UsdcAssetID == 0 {
-		return OpenResult{}, fmt.Errorf("escrow: USDC asset id not loaded; call RefreshConfig first")
-	}
-	if len(args.TicketIDRaw) != 16 {
-		return OpenResult{}, fmt.Errorf("escrow: ticket id must be 16 bytes (got %d)", len(args.TicketIDRaw))
-	}
-	if args.OperatorID == 0 {
-		return OpenResult{}, fmt.Errorf("escrow: operator id must be > 0")
-	}
-	if args.NodeID == 0 {
-		return OpenResult{}, fmt.Errorf("escrow: node id must be > 0")
-	}
-	if args.PayerAddr == "" {
-		return OpenResult{}, fmt.Errorf("escrow: payer addr is required")
-	}
-	payerSenderAddr, err := types.DecodeAddress(args.PayerAddr)
-	if err != nil {
-		return OpenResult{}, fmt.Errorf("escrow: decode payer addr: %w", err)
-	}
-	operatorSenderAddr, err := types.DecodeAddress(operatorAddr)
-	if err != nil {
-		return OpenResult{}, fmt.Errorf("escrow: decode operator addr: %w", err)
-	}
-
-	sp, err := c.Algod.SuggestedParams(ctx)
-	if err != nil {
-		return OpenResult{}, fmt.Errorf("escrow: suggested params: %w", err)
-	}
-
-	// MBR funding moved to the per-payer prepaid pool (depositMbr → local
-	// state); there is no per-turn feePayment leg anymore. open() draws box-MBR
-	// headroom from the payer's deposit (openTickets++). The group is now
-	// [usdcPayment, open()].
-
-	// usdcPayment: USDC asset transfer locking maxPrice into escrow.
-	// Fee = 0; pooled from the open() AppCall's over-fee (gtxn[1]).
-	usdcTxn, err := transaction.MakeAssetTransferTxn(
-		args.PayerAddr,
-		c.AppAddr.String(),
-		args.MaxPrice,
-		nil, // note
-		sp,
-		"", // closeRemainderTo
-		c.UsdcAssetID,
-	)
-	if err != nil {
-		return OpenResult{}, fmt.Errorf("escrow: build usdcPayment txn: %w", err)
-	}
-	usdcTxn.Fee = 0
-	usdcTxn.Sender = payerSenderAddr
-
-	method, err := MethodByName("open")
+	call, err := c.openCall(ctx, args, operatorSigner, operatorAddr, payerSigner)
 	if err != nil {
 		return OpenResult{}, err
 	}
-
-	// gtxn[1] (open() AppCall, sender = operator) over-fees to cover both
-	// outer txns via Algorand fee pooling. There are no discount inner txns:
-	// the HAY fee discount is retired, so open() makes no staking/oracle
-	// inner-call and the AppCall carries no HAY/oracle/staking refs.
-	//
-	// The payer must be on ForeignAccounts: open() reads + writes the payer's
-	// prepaid-pool local state (app_opted_in + openTickets++), and app_local
-	// ops require the account on the reference array.
-	openAccounts := []string{args.PayerAddr}
-	sp.FlatFee = true
-	sp.Fee = types.MicroAlgos(sp.MinFee * 2)
-
 	atc := transaction.AtomicTransactionComposer{}
-	if err := atc.AddMethodCall(transaction.AddMethodCallParams{
-		AppID:           c.AppID,
-		Method:          method,
-		Sender:          operatorSenderAddr,
-		SuggestedParams: sp,
-		OnComplete:      types.NoOpOC,
-		Signer:          operatorSigner,
-		MethodArgs: []any{
-			transaction.TransactionWithSigner{Txn: usdcTxn, Signer: payerSigner},
-			args.TicketIDRaw,
-			args.OperatorID,
-			args.NodeID,
-			payerSenderAddr,
-			args.MaxPrice,
-			args.ExpiresAt,
-			args.SettlementGraceSeconds,
-		},
-		// open() reads operators[operatorID] + nodes[operatorID,nodeID] and writes
-		// tickets[ticketId]; on a FREE (MaxPrice == 0) ticket it also reads and may
-		// create freeQuotas[payer]. OpenBoxReferences includes the quota box only
-		// for a free open — see its doc for why a paid open omits it.
-		BoxReferences: WithReadBudget(
-			OpenBoxReferences(args.OperatorID, args.NodeID, args.TicketIDRaw, payerSenderAddr, args.MaxPrice), len(openAccounts)),
-		// Only the payer on ForeignAccounts (for its prepaid-pool local state).
-		// No HAY/oracle/staking refs — the fee discount is retired.
-		ForeignAccounts: openAccounts,
-	}); err != nil {
+	if err := atc.AddMethodCall(call); err != nil {
 		return OpenResult{}, fmt.Errorf("escrow: atc add open: %w", err)
 	}
 
@@ -1163,17 +1174,22 @@ func (c *Client) ComposeOpen(
 	if err != nil {
 		return OpenResult{}, fmt.Errorf("escrow: decode signed group for self-check: %w", err)
 	}
+	payer, err := types.DecodeAddress(args.PayerAddr)
+	if err != nil {
+		return OpenResult{}, fmt.Errorf("escrow: decode payer addr: %w", err)
+	}
 	if err := VerifyOpenGroup(decoded, OpenGroupSpec{
 		AppID:                  c.AppID,
 		AppAddress:             c.AppAddr,
 		TicketIDRaw:            args.TicketIDRaw,
 		OperatorID:             args.OperatorID,
 		NodeID:                 args.NodeID,
+		GrantID:                args.GrantID,
 		MaxPrice:               args.MaxPrice,
 		TicketMbr:              c.TicketMbr,
 		UsdcAssetID:            c.UsdcAssetID,
-		NodeSigningAddr:        operatorSenderAddr,
-		PayerAddr:              payerSenderAddr,
+		NodeSigningAddr:        call.Sender,
+		PayerAddr:              payer,
 		ExpiresAt:              args.ExpiresAt,
 		SettlementGraceSeconds: args.SettlementGraceSeconds,
 	}); err != nil {
@@ -1200,7 +1216,8 @@ func (c *Client) ComposeOpen(
 // usdcPayment) left unsigned. The proxy completes signing the
 // usdcPayment and submits via SubmitPresignedOpenGroup. There is no
 // feePayment leg — the ticket-box MBR is drawn from the payer's prepaid
-// pool at open() (openTickets++).
+// pool at open() (openTickets++). With args.GrantID set, gtxn[0] is the
+// agent's approveGrantSpend() and the grant's deposit backs the box.
 //
 // This is the node-side composer used by the reserve handler to
 // emit the operator's pre-signed gtxn[1] in PreSignedOpenTxn. The
@@ -1216,96 +1233,14 @@ func (c *Client) ComposeOpenGroup(
 	operatorSigner transaction.TransactionSigner,
 	operatorAddr string,
 ) ([]types.SignedTxn, error) {
-	if c.TicketMbr == 0 {
-		return nil, fmt.Errorf("escrow: ticket MBR not loaded; call RefreshConfig first")
-	}
-	if c.UsdcAssetID == 0 {
-		return nil, fmt.Errorf("escrow: USDC asset id not loaded; call RefreshConfig first")
-	}
-	if len(args.TicketIDRaw) != 16 {
-		return nil, fmt.Errorf("escrow: ticket id must be 16 bytes (got %d)", len(args.TicketIDRaw))
-	}
-	if args.OperatorID == 0 {
-		return nil, fmt.Errorf("escrow: operator id must be > 0")
-	}
-	if args.NodeID == 0 {
-		return nil, fmt.Errorf("escrow: node id must be > 0")
-	}
-	if args.PayerAddr == "" {
-		return nil, fmt.Errorf("escrow: payer addr is required")
-	}
-	payerSenderAddr, err := types.DecodeAddress(args.PayerAddr)
-	if err != nil {
-		return nil, fmt.Errorf("escrow: decode payer addr: %w", err)
-	}
-	operatorSenderAddr, err := types.DecodeAddress(operatorAddr)
-	if err != nil {
-		return nil, fmt.Errorf("escrow: decode operator addr: %w", err)
-	}
-
-	sp, err := c.Algod.SuggestedParams(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("escrow: suggested params: %w", err)
-	}
-
-	// No feePayment leg — box MBR is drawn from the payer's prepaid pool at
-	// open() (openTickets++). The group is [usdcPayment, open()].
-	usdcTxn, err := transaction.MakeAssetTransferTxn(args.PayerAddr, c.AppAddr.String(), args.MaxPrice, nil, sp, "", c.UsdcAssetID)
-	if err != nil {
-		return nil, fmt.Errorf("escrow: build usdcPayment txn: %w", err)
-	}
-	usdcTxn.Fee = 0
-	usdcTxn.Sender = payerSenderAddr
-
-	method, err := MethodByName("open")
+	// EmptyTransactionSigner leaves gtxn[0] encoded with an empty signature,
+	// which the payer fills in CompletePresignedOpenGroup.
+	call, err := c.openCall(ctx, args, operatorSigner, operatorAddr, transaction.EmptyTransactionSigner{})
 	if err != nil {
 		return nil, err
 	}
-
-	// The operator's gtxn[1] pools the whole group's outer fees. No discount
-	// inner txns: the HAY fee discount is retired, so open() makes no
-	// staking/oracle inner-call and carries no HAY/oracle/staking refs.
-	//
-	// Payer on ForeignAccounts, baked onto the operator-signed gtxn[1] at
-	// reserve: open() reads + writes the payer's prepaid-pool local state
-	// (app_opted_in + openTickets++), which needs the account on the ref array.
-	openAccounts := []string{args.PayerAddr}
-	sp.FlatFee = true
-	sp.Fee = types.MicroAlgos(sp.MinFee * 2)
-
-	// Use ATC for the build phase; operator signs gtxn[1] (the open()
-	// AppCall) via the supplied operatorSigner, EmptyTransactionSigner
-	// placeholder produces SignedTxn-encoded-with-empty-sig bytes for the
-	// gtxn[0] usdcPayment. The proxy fills the empty sig in
-	// SubmitPresignedOpenGroup.
 	atc := transaction.AtomicTransactionComposer{}
-	if err := atc.AddMethodCall(transaction.AddMethodCallParams{
-		AppID:           c.AppID,
-		Method:          method,
-		Sender:          operatorSenderAddr,
-		SuggestedParams: sp,
-		OnComplete:      types.NoOpOC,
-		Signer:          operatorSigner,
-		MethodArgs: []any{
-			transaction.TransactionWithSigner{Txn: usdcTxn, Signer: transaction.EmptyTransactionSigner{}},
-			args.TicketIDRaw,
-			args.OperatorID,
-			args.NodeID,
-			payerSenderAddr,
-			args.MaxPrice,
-			args.ExpiresAt,
-			args.SettlementGraceSeconds,
-		},
-		// operators[operatorID] + nodes[operatorID,nodeID] + tickets[ticketId] are
-		// read/written by open(); the free-quota box rides along only on a free
-		// open. See OpenBoxReferences.
-		BoxReferences: WithReadBudget(
-			OpenBoxReferences(args.OperatorID, args.NodeID, args.TicketIDRaw, payerSenderAddr, args.MaxPrice), len(openAccounts)),
-		// Only the payer on ForeignAccounts (for its prepaid-pool local state),
-		// baked onto the operator-signed gtxn[1] at reserve. No HAY/oracle/
-		// staking refs — the fee discount is retired.
-		ForeignAccounts: openAccounts,
-	}); err != nil {
+	if err := atc.AddMethodCall(call); err != nil {
 		return nil, fmt.Errorf("escrow: atc add open: %w", err)
 	}
 
@@ -1526,7 +1461,8 @@ func (c *Client) CompletePresignedOpenGroup(
 // ForeignAccounts — those are the three receivers of the disbursement
 // inner-txns finalizeSettlement fires (USDC refund, operator payout,
 // treasury fee). Treasury is read once via RefreshConfig and cached on
-// the Client; callers do not pass it.
+// the Client; callers do not pass it. A grant ticket names its grant's boxes
+// in place of the payer (endingAccounts).
 //
 // args.AsOperator is set to true on gtxn[0] internally; the payer's
 // gtxn[1] template carries asOperator=false. Callers don't need to
@@ -1586,7 +1522,12 @@ func (c *Client) ComposeSettleGroup(
 		return nil, fmt.Errorf("escrow: suggested params: %w", err)
 	}
 	spOp.FlatFee = true
-	spOp.Fee = types.MicroAlgos(spOp.MinFee * (2 + SettleInnerCount(args.AmountCharged, args.MaxPrice) + args.GapOpUps))
+	spOp.Fee = types.MicroAlgos(spOp.MinFee * (2 + SettleInnerCount(args.AmountCharged, args.MaxPrice, args.GrantID) +
+		args.GapOpUps + grantSettleOpUps(args.GrantID)))
+
+	// Both halves name the same references: whichever finalizes does the work.
+	boxes := endingBoxReferences(args.TicketIDRaw, args.OperatorID, args.NodeID, args.GrantID, payerSenderAddr)
+	accounts := endingAccounts(args.PayerAddr, args.OperatorOwnerAddr, c.Treasury, args.GrantID)
 
 	// Payer's gtxn[1]: fee=0 (pooled from gtxn[0]). Same suggested
 	// params so the validity window matches.
@@ -1614,13 +1555,8 @@ func (c *Client) ComposeSettleGroup(
 			args.AuxOutputCount,
 			true, // asOperator
 		},
-		BoxReferences: []types.AppBoxReference{
-			{AppID: 0, Name: TicketBoxKey(args.TicketIDRaw)},
-			// Required: contract writes per-operator metrics on finalization.
-			{AppID: 0, Name: OperatorBoxKey(args.OperatorID)},
-			{AppID: 0, Name: NodeBoxKey(args.OperatorID, args.NodeID)},
-		},
-		ForeignAccounts: []string{args.PayerAddr, args.OperatorOwnerAddr, c.Treasury},
+		BoxReferences:   boxes,
+		ForeignAccounts: accounts,
 		ForeignAssets:   filterNonZero(c.UsdcAssetID),
 	}); err != nil {
 		return nil, fmt.Errorf("escrow: atc add settle (operator): %w", err)
@@ -1645,12 +1581,8 @@ func (c *Client) ComposeSettleGroup(
 			args.AuxOutputCount,
 			false, // asOperator (payer side)
 		},
-		BoxReferences: []types.AppBoxReference{
-			{AppID: 0, Name: TicketBoxKey(args.TicketIDRaw)},
-			{AppID: 0, Name: OperatorBoxKey(args.OperatorID)},
-			{AppID: 0, Name: NodeBoxKey(args.OperatorID, args.NodeID)},
-		},
-		ForeignAccounts: []string{args.PayerAddr, args.OperatorOwnerAddr, c.Treasury},
+		BoxReferences:   boxes,
+		ForeignAccounts: accounts,
 		ForeignAssets:   filterNonZero(c.UsdcAssetID),
 	}); err != nil {
 		return nil, fmt.Errorf("escrow: atc add settle (payer): %w", err)
@@ -1854,6 +1786,9 @@ type SettleArgs struct {
 	// helpers can reference the serving node's box — finalizeSettlement
 	// writes the per-node metrics there alongside the operator rollup.
 	NodeID uint64
+	// GrantID is the ticket's snapshotted grant id, 0 for a wallet ticket. Not
+	// an ABI arg: it decides the boxes the call must name and the fee.
+	GrantID uint64
 	// MaxPrice is the ticket's escrowed USDC ceiling. Not an ABI arg — the
 	// contract reads it off the ticket box — but the compose helpers need it
 	// to size the settle fee: together with AmountCharged it determines which
@@ -1869,7 +1804,8 @@ type SettleArgs struct {
 	// boxes' bucketsLastDay derives it as
 	// OpUpsForRingOpcodes(2 * BoundedRingOpcodes(lastDay, today)). For one that
 	// doesn't know, 1 covers boxes up to 9 days old, and a lastDay of 0 in that
-	// formula covers any age. Ignored by the single-app-call composers, which
+	// formula covers any age. A grant ticket's extra op-up is not counted here:
+	// the composer adds it. Ignored by the single-app-call composers, which
 	// read the real box days themselves.
 	GapOpUps uint64
 	// OuterFeeOnly is set by a caller that read the box and expects this call
@@ -1937,6 +1873,9 @@ type SettleLapsedArgs struct {
 	// wrong for any ticket opened before an updateOperator owner rotation.
 	OperatorOwnerAddr string
 	PayerAddr         string // 58-char Algorand address; receiver of the ALGO MBR + any USDC refund
+	// GrantID is the ticket's snapshotted grant id, 0 for a wallet ticket. Like
+	// OperatorOwnerAddr, only a fallback for a box that can't be read.
+	GrantID uint64
 }
 
 // RefundInactiveArgs matches refundInactive(bytes). Wrapped in a struct
@@ -1946,6 +1885,10 @@ type RefundInactiveArgs struct {
 	OperatorID  uint64 // ticket's snapshotted operator id; required for the operator box reference (rollup metric write)
 	NodeID      uint64 // ticket's snapshotted node id; required for the node box reference (per-node metric write)
 	PayerAddr   string // 58-char Algorand address; receiver of the inner refund payment
+	// GrantID is the ticket's snapshotted grant id, 0 for a wallet ticket. The
+	// refund of a grant ticket needs the grant's boxes named, so a 0 passed for
+	// one reverts.
+	GrantID uint64
 }
 
 // UpdateNodeURLArgs matches updateNodeUrl(uint64, uint64, byte[]). Wrapped
@@ -2013,7 +1956,8 @@ func (c *Client) ComposeSettleStandalone(ctx context.Context, args SettleArgs, s
 	if len(args.TicketIDRaw) != 16 {
 		return CallResult{}, fmt.Errorf("escrow: settle ticket id must be 16 bytes (got %d)", len(args.TicketIDRaw))
 	}
-	if _, err := types.DecodeAddress(args.PayerAddr); err != nil {
+	payer, err := types.DecodeAddress(args.PayerAddr)
+	if err != nil {
 		return CallResult{}, fmt.Errorf("escrow: settle payer addr: %w", err)
 	}
 	if _, err := types.DecodeAddress(args.OperatorOwnerAddr); err != nil {
@@ -2021,7 +1965,8 @@ func (c *Client) ComposeSettleStandalone(ctx context.Context, args SettleArgs, s
 	}
 	var inners uint64
 	if !args.OuterFeeOnly {
-		inners = SettleInnerCount(args.AmountCharged, args.MaxPrice) + 1 + c.gapSettleOpUps(ctx, args.OperatorID, args.NodeID)
+		inners = SettleInnerCount(args.AmountCharged, args.MaxPrice, args.GrantID) + 1 +
+			c.gapSettleOpUps(ctx, args.OperatorID, args.NodeID) + grantSettleOpUps(args.GrantID)
 	}
 	return c.submitSingle(ctx, "settle", signer, signerAddr,
 		[]any{
@@ -2037,13 +1982,8 @@ func (c *Client) ComposeSettleStandalone(ctx context.Context, args SettleArgs, s
 			args.AuxOutputCount,
 			args.AsOperator,
 		},
-		[]types.AppBoxReference{
-			{AppID: 0, Name: TicketBoxKey(args.TicketIDRaw)},
-			// Required: contract writes per-operator metrics on finalization.
-			{AppID: 0, Name: OperatorBoxKey(args.OperatorID)},
-			{AppID: 0, Name: NodeBoxKey(args.OperatorID, args.NodeID)},
-		},
-		[]string{args.PayerAddr, args.OperatorOwnerAddr, c.Treasury},
+		endingBoxReferences(args.TicketIDRaw, args.OperatorID, args.NodeID, args.GrantID, payer),
+		endingAccounts(args.PayerAddr, args.OperatorOwnerAddr, c.Treasury, args.GrantID),
 		// USDC is referenced by the inner asset transfers in
 		// finalizeSettlement (payer refund, operator payout, treasury fee).
 		// HAY is NOT referenced at settle — the fee/discount is the open-time
@@ -2146,7 +2086,8 @@ func (c *Client) ComposeSettleLapsed(ctx context.Context, args SettleLapsedArgs,
 	if _, err := types.DecodeAddress(args.OperatorOwnerAddr); err != nil {
 		return CallResult{}, fmt.Errorf("escrow: settleLapsed operator owner addr: %w", err)
 	}
-	if _, err := types.DecodeAddress(args.PayerAddr); err != nil {
+	payer, err := types.DecodeAddress(args.PayerAddr)
+	if err != nil {
 		return CallResult{}, fmt.Errorf("escrow: settleLapsed payer addr: %w", err)
 	}
 
@@ -2171,21 +2112,18 @@ func (c *Client) ComposeSettleLapsed(ctx context.Context, args SettleLapsedArgs,
 	// the receiver, not the caller), but the call reverts, which on the payer's
 	// watchdog burns its whole attempt budget and strands the ticket.
 	owner := args.OperatorOwnerAddr
+	grantID := args.GrantID
 	inners := settleLapsedMaxInners
 	if rec, err := c.ReadTicketBox(ctx, args.TicketIDRaw); err == nil && rec != nil {
-		inners = SettleInnerCount(rec.PendingAmount, rec.MaxPrice)
+		inners = SettleInnerCount(rec.PendingAmount, rec.MaxPrice, rec.GrantID)
 		owner = rec.OperatorOwnerAddr
+		grantID = rec.GrantID
 	}
 
 	return c.submitSingle(ctx, "settleLapsed", signer, signerAddr,
 		[]any{args.TicketIDRaw},
-		[]types.AppBoxReference{
-			{AppID: 0, Name: TicketBoxKey(args.TicketIDRaw)},
-			// Required: finalizeSettlement writes per-operator metrics.
-			{AppID: 0, Name: OperatorBoxKey(args.OperatorID)},
-			{AppID: 0, Name: NodeBoxKey(args.OperatorID, args.NodeID)},
-		},
-		[]string{owner, args.PayerAddr, c.Treasury},
+		endingBoxReferences(args.TicketIDRaw, args.OperatorID, args.NodeID, grantID, payer),
+		endingAccounts(args.PayerAddr, owner, c.Treasury, grantID),
 		// Same finalizeSettlement disbursements as settle(), so the
 		// same USDC + HAY references are required.
 		filterNonZero(c.UsdcAssetID),
@@ -2199,7 +2137,7 @@ func (c *Client) ComposeSettleLapsed(ctx context.Context, args SettleLapsedArgs,
 		// zeroes a bucket per skipped day) so it finalizes instead of reverting
 		// for want of fee. See proto/SPEC.md "Atomic settle group" and
 		// finalizeSettlement's ensureBudget.
-		inners+1+c.gapSettleOpUps(ctx, args.OperatorID, args.NodeID),
+		inners+1+c.gapSettleOpUps(ctx, args.OperatorID, args.NodeID)+grantSettleOpUps(grantID),
 	)
 }
 
@@ -2218,20 +2156,21 @@ func (c *Client) ComposeRefundInactive(ctx context.Context, args RefundInactiveA
 	if len(args.TicketIDRaw) != 16 {
 		return CallResult{}, fmt.Errorf("escrow: refundInactive ticket id must be 16 bytes (got %d)", len(args.TicketIDRaw))
 	}
-	if _, err := types.DecodeAddress(args.PayerAddr); err != nil {
+	payer, err := types.DecodeAddress(args.PayerAddr)
+	if err != nil {
 		return CallResult{}, fmt.Errorf("escrow: refundInactive payer addr: %w", err)
 	}
 	if c.Treasury == "" {
 		return CallResult{}, fmt.Errorf("escrow: treasury addr not loaded; call RefreshConfig first")
 	}
+	boxes := endingBoxReferences(args.TicketIDRaw, args.OperatorID, args.NodeID, args.GrantID, payer)
+	if args.GrantID != 0 {
+		// The refund raises the grant's balance: nothing is sent.
+		return c.submitSingle(ctx, "refundInactive", callerSigner, callerAddr, []any{args.TicketIDRaw}, boxes, nil, nil, 0)
+	}
 	return c.submitSingle(ctx, "refundInactive", callerSigner, callerAddr,
 		[]any{args.TicketIDRaw},
-		[]types.AppBoxReference{
-			{AppID: 0, Name: TicketBoxKey(args.TicketIDRaw)},
-			// Required: contract bumps ticketsRefundedInactive on the operator box.
-			{AppID: 0, Name: OperatorBoxKey(args.OperatorID)},
-			{AppID: 0, Name: NodeBoxKey(args.OperatorID, args.NodeID)},
-		},
+		boxes,
 		[]string{args.PayerAddr, c.Treasury},
 		// USDC is referenced by the inner USDC refund the contract
 		// fires when t.maxPrice > 0. HAY is not read on this path.

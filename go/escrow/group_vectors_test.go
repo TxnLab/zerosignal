@@ -48,6 +48,7 @@ type openSpecVector struct {
 	UsdcAssetID            uint64 `json:"usdc_asset_id"`
 	NodeSigningAddr        string `json:"node_signing_addr"`
 	PayerAddr              string `json:"payer_addr"`
+	GrantID                uint64 `json:"grant_id"`
 	ExpiresAt              uint64 `json:"expires_at"`
 	SettlementGraceSeconds uint64 `json:"settlement_grace_seconds"`
 }
@@ -59,20 +60,25 @@ type groupCaseVector struct {
 	Expected *string `json:"expected"`
 }
 
+type openGroupVectors struct {
+	Spec  openSpecVector    `json:"spec"`
+	Cases []groupCaseVector `json:"cases"`
+	// Completed is the valid group as a payer hands it to a node that
+	// submits the open (wire.SubmitsOpen). ed25519 is deterministic, so a
+	// port signing with the same payer key must produce these bytes.
+	Completed completedGroupVector `json:"completed"`
+}
+
 type groupVectorsFile struct {
 	Version int    `json:"version"`
 	Comment string `json:"comment"`
 	// Selectors pin the method signatures the TS side hard-codes.
 	Selectors map[string]string `json:"selectors"`
-	Open      struct {
-		Spec  openSpecVector    `json:"spec"`
-		Cases []groupCaseVector `json:"cases"`
-		// Completed is the valid group as a payer hands it to a node that
-		// submits the open (wire.SubmitsOpen). ed25519 is deterministic, so a
-		// port signing with the same payer key must produce these bytes.
-		Completed completedGroupVector `json:"completed"`
-	} `json:"open"`
-	Settle struct {
+	Open      openGroupVectors  `json:"open"`
+	// GrantOpen is the open a spending grant pays for, whose payer is the
+	// agent. Same checks on the node's half, another member for the payer's.
+	GrantOpen openGroupVectors `json:"grant_open"`
+	Settle    struct {
 		Spec  settleSpecVector  `json:"spec"`
 		Cases []groupCaseVector `json:"cases"`
 		// Completed is the valid group as a payer hands it to a node that
@@ -327,34 +333,109 @@ func buildGroupVectors(t *testing.T) *groupVectorsFile {
 		}
 		f.Selectors[m] = hex.EncodeToString(sel)
 	}
-	f.Open.Spec = openSpecVector{
-		AppID: spec.AppID, AppAddress: spec.AppAddress.String(), TicketIDB64: base64.StdEncoding.EncodeToString(ticketID),
-		OperatorID: spec.OperatorID, NodeID: spec.NodeID, MaxPrice: spec.MaxPrice, UsdcAssetID: spec.UsdcAssetID,
-		NodeSigningAddr: nodeAddr.String(), PayerAddr: payerAddr.String(),
-		ExpiresAt: spec.ExpiresAt, SettlementGraceSeconds: spec.SettlementGraceSeconds,
-	}
-	f.Open.Cases = emitCases(t, cases, valid, nodeSK, 1, func(g []types.SignedTxn) *string {
-		err := VerifyOpenGroup(g, spec)
-		if err == nil {
-			return nil
-		}
-		var rej *OpenGroupRejectedError
-		if !errors.As(err, &rej) {
-			t.Fatalf("untyped open rejection %v", err)
-		}
-		return &rej.Field
-	})
+	f.Selectors["approveGrantSpend"] = hex.EncodeToString(approveGrantSpendMethod.GetSelector())
+	f.Selectors["openFromGrant"] = hex.EncodeToString(openFromGrantMethod.GetSelector())
+
 	payerSigner := transaction.BasicAccountTransactionSigner{Account: crypto.Account{PrivateKey: payerSK, Address: payerAddr}}
-	done, err := c.CompletePresignedOpenGroup(cloneGroup(valid), payerSigner, spec)
+	emitOpen := func(cases []groupMutation, valid []types.SignedTxn, spec OpenGroupSpec) openGroupVectors {
+		done, err := c.CompletePresignedOpenGroup(cloneGroup(valid), payerSigner, spec)
+		if err != nil {
+			t.Fatalf("CompletePresignedOpenGroup: %v", err)
+		}
+		if _, err := DecodeOpenGroup(done.Encoded); err != nil {
+			t.Fatalf("DecodeOpenGroup(Encoded): %v", err)
+		}
+		return openGroupVectors{
+			Spec: openSpecVector{
+				AppID: spec.AppID, AppAddress: spec.AppAddress.String(), TicketIDB64: base64.StdEncoding.EncodeToString(ticketID),
+				OperatorID: spec.OperatorID, NodeID: spec.NodeID, MaxPrice: spec.MaxPrice, UsdcAssetID: spec.UsdcAssetID,
+				NodeSigningAddr: nodeAddr.String(), PayerAddr: payerAddr.String(), GrantID: spec.GrantID,
+				ExpiresAt: spec.ExpiresAt, SettlementGraceSeconds: spec.SettlementGraceSeconds,
+			},
+			Cases: emitCases(t, cases, valid, nodeSK, 1, func(g []types.SignedTxn) *string {
+				err := VerifyOpenGroup(g, spec)
+				if err == nil {
+					return nil
+				}
+				var rej *OpenGroupRejectedError
+				if !errors.As(err, &rej) {
+					t.Fatalf("untyped open rejection %v", err)
+				}
+				return &rej.Field
+			}),
+			Completed: completedGroupVector{PayerSeed: payerSeed, Encoded: done.Encoded},
+		}
+	}
+
+	args.GrantID = 9
+	grantValid, err := c.ComposeOpenGroup(context.Background(), args, signer, nodeAddr.String())
 	if err != nil {
-		t.Fatalf("CompletePresignedOpenGroup: %v", err)
+		t.Fatalf("ComposeOpenGroup from a grant: %v", err)
 	}
-	if _, err := DecodeOpenGroup(done.Encoded); err != nil {
-		t.Fatalf("DecodeOpenGroup(Encoded): %v", err)
+	grantSpec := spec
+	grantSpec.GrantID = args.GrantID
+	// Each open where the other was agreed to: a node can't move the cost
+	// between the payer's wallet and a grant.
+	swap := func(g []types.SignedTxn) func([]types.SignedTxn) []types.SignedTxn {
+		return func([]types.SignedTxn) []types.SignedTxn { return cloneGroup(g) }
 	}
-	f.Open.Completed = completedGroupVector{PayerSeed: payerSeed, Encoded: done.Encoded}
+	cases = append(cases, groupMutation{name: "opened_from_a_grant_instead", mut: swap(grantValid), raw: true})
+	f.Open = emitOpen(cases, valid, spec)
+	f.GrantOpen = emitOpen(append(grantOpenCases(otherAddr),
+		groupMutation{name: "opened_from_the_wallet_instead", mut: swap(valid), raw: true},
+	), grantValid, grantSpec)
 	buildSettleVectors(t, f, c, nodeSK, nodeAddr, payerSK, payerAddr, otherAddr)
 	return f
+}
+
+// grantOpenCases breaks each guard on the agent's approval, and those on the
+// node's call that a wallet open doesn't have or that sit at another argument.
+func grantOpenCases(otherAddr types.Address) []groupMutation {
+	pay, app := onMember(0), onMember(1)
+	return []groupMutation{
+		{name: "valid", mut: keep, raw: true},
+		{name: "size_one", mut: func(g []types.SignedTxn) []types.SignedTxn { return g[:1] }, raw: true},
+		{name: "group_id_not_over_members", raw: true, mut: app(func(x *types.Transaction) { x.Note = []byte("x") })},
+
+		{name: "payer_not_appl", mut: pay(func(x *types.Transaction) {
+			*x = types.Transaction{Type: types.PaymentTx, Header: x.Header, PaymentTxnFields: types.PaymentTxnFields{Receiver: otherAddr, Amount: 1}}
+		})},
+		{name: "payer_app_id", mut: pay(func(x *types.Transaction) { x.ApplicationID++ })},
+		{name: "payer_rekey", mut: pay(func(x *types.Transaction) { x.RekeyTo = otherAddr })},
+		{name: "payer_clear_state", mut: pay(func(x *types.Transaction) { x.OnCompletion = types.ClearStateOC })},
+		{name: "payer_opt_in", mut: pay(func(x *types.Transaction) { x.OnCompletion = types.OptInOC })},
+		{name: "payer_close_out", mut: pay(func(x *types.Transaction) { x.OnCompletion = types.CloseOutOC })},
+		{name: "payer_fee", mut: pay(func(x *types.Transaction) { x.Fee = 1000 })},
+		{name: "payer_explicit_zero_fee", raw: true, mut: keep, wire: func(m []map[string]any) { wireTxn(m[0])["fee"] = uint64(0) }},
+		{name: "payer_note", mut: pay(func(x *types.Transaction) { x.Note = []byte("hi") })},
+		{name: "payer_lease", mut: pay(func(x *types.Transaction) { x.Lease[0] = 1 })},
+		{name: "payer_sender", mut: pay(func(x *types.Transaction) { x.Sender = otherAddr })},
+		{name: "payer_no_args", mut: pay(func(x *types.Transaction) { x.ApplicationArgs = nil })},
+		{name: "payer_extra_arg", mut: pay(func(x *types.Transaction) { x.ApplicationArgs = append(x.ApplicationArgs, []byte("tag")) })},
+		{name: "payer_selector", mut: pay(func(x *types.Transaction) { x.ApplicationArgs[0][0] ^= 1 })},
+		{name: "payer_box_reference", mut: pay(func(x *types.Transaction) { x.BoxReferences = []types.BoxReference{{Name: []byte("t:x")}} })},
+		{name: "payer_account_reference", mut: pay(func(x *types.Transaction) { x.Accounts = []types.Address{otherAddr} })},
+		{name: "payer_app_reference", mut: pay(func(x *types.Transaction) { x.ForeignApps = []types.AppIndex{5} })},
+		{name: "payer_asset_reference", mut: pay(func(x *types.Transaction) { x.ForeignAssets = []types.AssetIndex{5} })},
+		{name: "payer_approval_program", mut: pay(func(x *types.Transaction) { x.ApprovalProgram = []byte{1} })},
+		{name: "payer_payment_fields", mut: pay(func(x *types.Transaction) { x.Receiver, x.Amount = otherAddr, 1 })},
+		{name: "payer_transfer_fields", mut: pay(func(x *types.Transaction) { x.XferAsset, x.AssetReceiver, x.AssetAmount = 5, otherAddr, 1 })},
+
+		{name: "open_sender", mut: app(func(x *types.Transaction) { x.Sender = otherAddr })},
+		{name: "open_app_id", mut: app(func(x *types.Transaction) { x.ApplicationID++ })},
+		{name: "open_selector", mut: app(func(x *types.Transaction) { x.ApplicationArgs[0][0] ^= 1 })},
+		{name: "open_ticket_id", mut: app(func(x *types.Transaction) { x.ApplicationArgs[1][17] ^= 1 })},
+		{name: "open_operator_id", mut: app(func(x *types.Transaction) { x.ApplicationArgs[2] = u64arg(8) })},
+		{name: "open_node_id", mut: app(func(x *types.Transaction) { x.ApplicationArgs[3] = u64arg(4) })},
+		{name: "open_grant_id", mut: app(func(x *types.Transaction) { x.ApplicationArgs[4] = u64arg(10) })},
+		{name: "open_grant_id_width", mut: app(func(x *types.Transaction) { x.ApplicationArgs[4] = x.ApplicationArgs[4][1:] })},
+		{name: "open_max_price", mut: app(func(x *types.Transaction) { x.ApplicationArgs[5] = u64arg(4041) })},
+		{name: "open_clear_state", mut: app(func(x *types.Transaction) { x.OnCompletion = types.ClearStateOC })},
+		{name: "open_no_window_args", mut: app(func(x *types.Transaction) { x.ApplicationArgs = x.ApplicationArgs[:7] })},
+		{name: "open_expires_at", mut: app(func(x *types.Transaction) { x.ApplicationArgs[6] = u64arg(1_900_000_001) })},
+		{name: "open_grace", mut: app(func(x *types.Transaction) { x.ApplicationArgs[7] = u64arg(1) })},
+		{name: "open_node_fee_unchecked", mut: app(func(x *types.Transaction) { x.Fee = 50_000 })},
+	}
 }
 
 // groupMutation is one vector case: an edit to a copy of the valid group.
@@ -449,10 +530,17 @@ func buildSettleVectors(t *testing.T, f *groupVectorsFile, c *Client, nodeSK ed2
 		OutputUsageType: args.OutputUsageType, AuxOutputUsageType: args.AuxOutputUsageType, AuxOutputCount: args.AuxOutputCount,
 		PayerAddr: payerAddr, OperatorSigningAddr: nodeAddr,
 	}
+	args.GrantID = 9
+	grantTicket, err := c.ComposeSettleGroup(context.Background(), args, signer, nodeAddr.String())
+	if err != nil {
+		t.Fatalf("ComposeSettleGroup of a grant ticket: %v", err)
+	}
 
 	op, ack := onMember(0), onMember(1)
 	cases := []groupMutation{
 		{name: "valid", mut: keep, raw: true},
+		// The same call with the grant's boxes named and no payer account.
+		{name: "grant_ticket", mut: func([]types.SignedTxn) []types.SignedTxn { return cloneGroup(grantTicket) }, raw: true},
 		{name: "size_one", mut: func(g []types.SignedTxn) []types.SignedTxn { return g[:1] }, raw: true},
 		{name: "size_three", mut: func(g []types.SignedTxn) []types.SignedTxn { return append(g, g[1]) }, raw: true},
 		{name: "group_id_zero", raw: true, mut: func(g []types.SignedTxn) []types.SignedTxn {

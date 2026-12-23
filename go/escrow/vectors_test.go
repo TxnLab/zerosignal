@@ -92,7 +92,18 @@ type boxKeyVectors struct {
 		Account string `json:"account"`
 		KeyHex  string `json:"key_hex"`
 	} `json:"tombstone"`
-	OpenRefs []struct {
+	Grant []struct {
+		GrantID string `json:"grant_id"`
+		KeyHex  string `json:"key_hex"`
+	} `json:"grant"`
+	GrantKey []struct {
+		GrantID   string `json:"grant_id"`
+		Agent     string `json:"agent"`
+		KeyHex    string `json:"key_hex"`
+		PrefixHex string `json:"grant_prefix_hex"`
+	} `json:"grant_key"`
+	EndingRefs []endingRefsVector `json:"ending_references"`
+	OpenRefs   []struct {
 		Name        string   `json:"name"`
 		OperatorID  string   `json:"operator_id"`
 		NodeID      string   `json:"node_id"`
@@ -101,6 +112,21 @@ type boxKeyVectors struct {
 		MaxPrice    string   `json:"max_price"`
 		KeysHex     []string `json:"keys_hex"`
 	} `json:"open_box_references"`
+}
+
+// endingRefsVector is what a call that ends a ticket names: its boxes, and the
+// accounts a settle adds.
+type endingRefsVector struct {
+	Name          string   `json:"name"`
+	TicketIDHex   string   `json:"ticket_id_hex"`
+	OperatorID    string   `json:"operator_id"`
+	NodeID        string   `json:"node_id"`
+	GrantID       string   `json:"grant_id"`
+	Payer         string   `json:"payer"`
+	OperatorOwner string   `json:"operator_owner"`
+	Treasury      string   `json:"treasury"`
+	KeysHex       []string `json:"keys_hex"`
+	Accounts      []string `json:"accounts"`
 }
 
 type metricsVector struct {
@@ -172,7 +198,55 @@ type ticketRecordVector struct {
 	DiscountBps               string `json:"discount_bps"`
 	FrozenAt                  string `json:"frozen_at"`
 	FreezeOrigin              string `json:"freeze_origin"`
+	GrantID                   string `json:"grant_id"`
 	ReservedSlotsHex          string `json:"reserved_slots_hex"`
+}
+
+type grantRecordVector struct {
+	ID               string   `json:"id"`
+	OwnerAddr        string   `json:"owner_addr"`
+	Status           string   `json:"status"`
+	UsdcBalance      string   `json:"usdc_balance"`
+	AlgoBalance      string   `json:"algo_balance"`
+	OpenTickets      string   `json:"open_tickets"`
+	KeyCount         string   `json:"key_count"`
+	ExpiresAt        string   `json:"expires_at"`
+	DailyLimit       string   `json:"daily_limit"`
+	WindowStart      string   `json:"window_start"`
+	WindowSpent      string   `json:"window_spent"`
+	Operators        []string `json:"operators"`
+	ReservedSlotsHex string   `json:"reserved_slots_hex"`
+}
+
+type grantKeyRecordVector struct {
+	GrantID          string `json:"grant_id"`
+	AgentAddr        string `json:"agent_addr"`
+	Status           string `json:"status"`
+	ExpiresAt        string `json:"expires_at"`
+	MaxPerTicket     string `json:"max_per_ticket"`
+	DailyLimit       string `json:"daily_limit"`
+	WindowStart      string `json:"window_start"`
+	WindowSpent      string `json:"window_spent"`
+	TotalLimit       string `json:"total_limit"`
+	TotalSpent       string `json:"total_spent"`
+	MaxOpenTickets   string `json:"max_open_tickets"`
+	OpenTickets      string `json:"open_tickets"`
+	ReservedSlotsHex string `json:"reserved_slots_hex"`
+}
+
+// grantViewCase is a grant or key box as the limit check reads it
+// (testdata/grant_vectors.json has the check itself).
+type grantViewCase struct {
+	Name      string `json:"name"`
+	Status    string `json:"status"`
+	Active    bool   `json:"active"`
+	KeyActive bool   `json:"key_active"`
+	// The grant's deposit, what one ticket box takes of it, and the tickets
+	// already open.
+	AlgoBalance string `json:"algo_balance"`
+	TicketMbr   string `json:"ticket_mbr"`
+	OpenTickets string `json:"open_tickets"`
+	FreeSlots   string `json:"free_slots"`
 }
 
 type operatorRecordVector struct {
@@ -219,15 +293,24 @@ type recordCase struct {
 	Ticket       *ticketRecordVector   `json:"ticket,omitempty"`
 	Operator     *operatorRecordVector `json:"operator,omitempty"`
 	Node         *nodeRecordVector     `json:"node,omitempty"`
+	GrantID      string                `json:"grant_id,omitempty"`
+	Agent        string                `json:"agent,omitempty"`
+	Grant        *grantRecordVector    `json:"grant,omitempty"`
+	GrantKey     *grantKeyRecordVector `json:"grant_key,omitempty"`
 }
 
 type recordVectors struct {
-	TicketSize   int          `json:"ticket_record_size"`
-	OperatorSize int          `json:"operator_record_size"`
-	NodeSize     int          `json:"node_record_size"`
-	Tickets      []recordCase `json:"tickets"`
-	Operators    []recordCase `json:"operators"`
-	Nodes        []recordCase `json:"nodes"`
+	TicketSize   int             `json:"ticket_record_size"`
+	OperatorSize int             `json:"operator_record_size"`
+	NodeSize     int             `json:"node_record_size"`
+	GrantSize    int             `json:"grant_record_size"`
+	GrantKeySize int             `json:"grant_key_record_size"`
+	Tickets      []recordCase    `json:"tickets"`
+	Operators    []recordCase    `json:"operators"`
+	Nodes        []recordCase    `json:"nodes"`
+	Grants       []recordCase    `json:"grants"`
+	GrantKeys    []recordCase    `json:"grant_keys"`
+	GrantViews   []grantViewCase `json:"grant_views"`
 }
 
 type revenueCase struct {
@@ -255,8 +338,13 @@ type feeVectors struct {
 	SettleInnerCount []struct {
 		AmountCharged string `json:"amount_charged"`
 		MaxPrice      string `json:"max_price"`
+		GrantID       string `json:"grant_id"`
 		Want          string `json:"want"`
 	} `json:"settle_inner_count"`
+	GrantSettleOpUps []struct {
+		GrantID string `json:"grant_id"`
+		Want    string `json:"want"`
+	} `json:"grant_settle_op_ups"`
 	Ring []struct {
 		LastDay    string `json:"last_day"`
 		CurrentDay string `json:"current_day"`
@@ -322,8 +410,36 @@ func buildBoxKeyVectors() boxKeyVectors {
 			KeyHex  string `json:"key_hex"`
 		}{a.String(), hex.EncodeToString(TombstoneBoxKey(a))})
 	}
+	for _, id := range []uint64{1, 258, 1<<53 + 1} {
+		v.Grant = append(v.Grant, struct {
+			GrantID string `json:"grant_id"`
+			KeyHex  string `json:"key_hex"`
+		}{u64(id), hex.EncodeToString(GrantBoxKey(id))})
+		a := vectorAddr(byte(id))
+		v.GrantKey = append(v.GrantKey, struct {
+			GrantID   string `json:"grant_id"`
+			Agent     string `json:"agent"`
+			KeyHex    string `json:"key_hex"`
+			PrefixHex string `json:"grant_prefix_hex"`
+		}{u64(id), a.String(), hex.EncodeToString(GrantKeyBoxKey(id, a)), hex.EncodeToString(GrantKeyBoxPrefixForGrant(id))})
+	}
 	payer := vectorAddr(0x42)
 	ticketID := patternBytes(16, 0x33)
+	owner, treasury := vectorAddr(0x43), vectorAddr(0x44)
+	for _, c := range []struct {
+		name    string
+		grantID uint64
+	}{{"wallet_ticket", 0}, {"grant_ticket_names_its_grant_and_no_payer", 9}} {
+		var keys []string
+		for _, r := range endingBoxReferences(ticketID, 12, 3, c.grantID, payer) {
+			keys = append(keys, hex.EncodeToString(r.Name))
+		}
+		v.EndingRefs = append(v.EndingRefs, endingRefsVector{
+			Name: c.name, TicketIDHex: hex.EncodeToString(ticketID), OperatorID: "12", NodeID: "3", GrantID: u64(c.grantID),
+			Payer: payer.String(), OperatorOwner: owner.String(), Treasury: treasury.String(),
+			KeysHex: keys, Accounts: endingAccounts(payer.String(), owner.String(), treasury.String(), c.grantID),
+		})
+	}
 	for _, c := range []struct {
 		name     string
 		maxPrice uint64
@@ -360,14 +476,85 @@ func ticketVector(r *TicketRecord) *ticketRecordVector {
 		PendingAuxOutputUsageType: u64(r.PendingAuxOutputUsageType),
 		PendingAuxOutputCount:     u64(r.PendingAuxOutputCount),
 		FeeBps:                    u64(r.FeeBps), DiscountBps: u64(r.DiscountBps),
-		FrozenAt: u64(r.FrozenAt), FreezeOrigin: u64(r.FreezeOrigin),
+		FrozenAt: u64(r.FrozenAt), FreezeOrigin: u64(r.FreezeOrigin), GrantID: u64(r.GrantID),
 		ReservedSlotsHex: hex.EncodeToString(r.ReservedSlots[:]),
+	}
+}
+
+func buildGrantVectors(v *recordVectors) {
+	for _, in := range []struct {
+		name string
+		data []byte
+	}{
+		{"pattern_exact_size", patternBytes(grantRecordSize, 0x71)},
+		{"pattern_trailing_bytes_ignored", patternBytes(grantRecordSize+4, 0x72)},
+		{"one_byte_short", patternBytes(grantRecordSize-1, 0x71)},
+	} {
+		c := recordCase{Name: in.name, GrantID: "9", DataHex: hex.EncodeToString(in.data)}
+		if r, err := parseGrantRecord(9, in.data); err != nil {
+			c.Error, c.ErrorMessage = true, err.Error()
+		} else {
+			c.Grant = &grantRecordVector{
+				ID: u64(r.ID), OwnerAddr: r.OwnerAddr, Status: u64(r.Status),
+				UsdcBalance: u64(r.UsdcBalance), AlgoBalance: u64(r.AlgoBalance),
+				OpenTickets: u64(r.OpenTickets), KeyCount: u64(r.KeyCount), ExpiresAt: u64(r.ExpiresAt),
+				DailyLimit: u64(r.DailyLimit), WindowStart: u64(r.WindowStart), WindowSpent: u64(r.WindowSpent),
+				Operators: u64s(r.Operators[:]), ReservedSlotsHex: hex.EncodeToString(r.ReservedSlots[:]),
+			}
+		}
+		v.Grants = append(v.Grants, c)
+	}
+	agent := vectorAddr(0x73)
+	for _, in := range []struct {
+		name string
+		data []byte
+	}{
+		{"pattern_exact_size", patternBytes(grantKeyRecordSize, 0x74)},
+		{"pattern_trailing_bytes_ignored", patternBytes(grantKeyRecordSize+4, 0x75)},
+		{"one_byte_short", patternBytes(grantKeyRecordSize-1, 0x74)},
+	} {
+		c := recordCase{Name: in.name, GrantID: "9", Agent: agent.String(), DataHex: hex.EncodeToString(in.data)}
+		if r, err := parseGrantKeyRecord(9, agent, in.data); err != nil {
+			c.Error, c.ErrorMessage = true, err.Error()
+		} else {
+			c.GrantKey = &grantKeyRecordVector{
+				GrantID: u64(r.GrantID), AgentAddr: r.AgentAddr, Status: u64(r.Status), ExpiresAt: u64(r.ExpiresAt),
+				MaxPerTicket: u64(r.MaxPerTicket), DailyLimit: u64(r.DailyLimit),
+				WindowStart: u64(r.WindowStart), WindowSpent: u64(r.WindowSpent),
+				TotalLimit: u64(r.TotalLimit), TotalSpent: u64(r.TotalSpent),
+				MaxOpenTickets: u64(r.MaxOpenTickets), OpenTickets: u64(r.OpenTickets),
+				ReservedSlotsHex: hex.EncodeToString(r.ReservedSlots[:]),
+			}
+		}
+		v.GrantKeys = append(v.GrantKeys, c)
+	}
+	for _, c := range []struct {
+		name                    string
+		status, algo, mbr, open uint64
+	}{
+		{"active", GrantStatusActive, 100_000, 34_100, 0},
+		{"revoked", GrantStatusRevoked, 100_000, 34_100, 0},
+		{"unknown_status", 3, 100_000, 34_100, 0},
+		{"some_slots_taken", GrantStatusActive, 102_300, 34_100, 2},
+		{"every_slot_taken", GrantStatusActive, 102_300, 34_100, 3},
+		{"more_open_than_the_deposit_backs", GrantStatusActive, 102_299, 34_100, 3},
+		{"deposit_size_not_loaded", GrantStatusActive, 102_300, 0, 0},
+	} {
+		g := (&GrantRecord{Status: c.status, AlgoBalance: c.algo, OpenTickets: c.open}).View(c.mbr)
+		v.GrantViews = append(v.GrantViews, grantViewCase{
+			Name: c.name, Status: u64(c.status), Active: g.Active, KeyActive: (&GrantKeyRecord{Status: c.status}).View().Active,
+			AlgoBalance: u64(c.algo), TicketMbr: u64(c.mbr), OpenTickets: u64(c.open), FreeSlots: u64(g.FreeSlots),
+		})
 	}
 }
 
 func buildRecordVectors(t *testing.T) recordVectors {
 	t.Helper()
-	v := recordVectors{TicketSize: ticketRecordSize, OperatorSize: operatorRecordSize, NodeSize: nodeRecordSize}
+	v := recordVectors{
+		TicketSize: ticketRecordSize, OperatorSize: operatorRecordSize, NodeSize: nodeRecordSize,
+		GrantSize: grantRecordSize, GrantKeySize: grantKeyRecordSize,
+	}
+	buildGrantVectors(&v)
 
 	ticketInputs := []struct {
 		name string
@@ -464,7 +651,7 @@ func buildRecordVectors(t *testing.T) recordVectors {
 		v.Nodes = append(v.Nodes, c)
 	}
 
-	for _, set := range [][]recordCase{v.Tickets, v.Operators, v.Nodes} {
+	for _, set := range [][]recordCase{v.Tickets, v.Operators, v.Nodes, v.Grants, v.GrantKeys} {
 		var ok, bad int
 		for _, c := range set {
 			if c.Error {
@@ -561,12 +748,19 @@ func buildClassifyVectors() []classifyCase {
 
 func buildFeeVectors() feeVectors {
 	var v feeVectors
-	for _, c := range [][2]uint64{{0, 0}, {0, 5}, {5, 5}, {5, 9}, {9, 5}} {
-		v.SettleInnerCount = append(v.SettleInnerCount, struct {
-			AmountCharged string `json:"amount_charged"`
-			MaxPrice      string `json:"max_price"`
-			Want          string `json:"want"`
-		}{u64(c[0]), u64(c[1]), u64(SettleInnerCount(c[0], c[1]))})
+	for _, grantID := range []uint64{0, 3} {
+		for _, c := range [][2]uint64{{0, 0}, {0, 5}, {5, 5}, {5, 9}, {9, 5}} {
+			v.SettleInnerCount = append(v.SettleInnerCount, struct {
+				AmountCharged string `json:"amount_charged"`
+				MaxPrice      string `json:"max_price"`
+				GrantID       string `json:"grant_id"`
+				Want          string `json:"want"`
+			}{u64(c[0]), u64(c[1]), u64(grantID), u64(SettleInnerCount(c[0], c[1], grantID))})
+		}
+		v.GrantSettleOpUps = append(v.GrantSettleOpUps, struct {
+			GrantID string `json:"grant_id"`
+			Want    string `json:"want"`
+		}{u64(grantID), u64(grantSettleOpUps(grantID))})
 	}
 	for _, c := range [][2]uint64{{0, 0}, {0, 100}, {100, 100}, {100, 99}, {100, 101}, {100, 104}, {100, 105}, {100, 129}, {100, 130}, {100, 131}, {100, 500}} {
 		v.Ring = append(v.Ring, struct {
@@ -619,6 +813,8 @@ func buildConstantVectors() map[string]string {
 		"OPERATOR_STATUS_ACTIVE":        u64(OperatorStatusActive),
 		"OPERATOR_STATUS_EVICTED":       u64(OperatorStatusEvicted),
 		"NODE_STATUS_ACTIVE":            u64(NodeStatusActive),
+		"GRANT_STATUS_ACTIVE":           u64(GrantStatusActive),
+		"GRANT_STATUS_REVOKED":          u64(GrantStatusRevoked),
 		"BPS_DENOMINATOR":               u64(BpsDenominator),
 		"REVENUE_BUCKET_COUNT":          u64(RevenueBucketCount),
 		"OUTPUT_UNITS_LEN":              u64(OutputUnitsLen),

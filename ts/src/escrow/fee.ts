@@ -12,12 +12,13 @@ import { REVENUE_BUCKET_COUNT } from './constants.js'
 
 export { computeFeeBreakdown, netFee, type FeeBreakdown } from '../settle/fee.js'
 
-// Mirror the contract's DAY_CHANGE_OPCODES and RING_GAP_OPCODES_PER_ITER, then
-// what one op-up adds to the opcode budget (700 less the 21 it costs) and what
-// the compiled ensureBudget adds to its target. Go's settle_budget.go says what
-// each is for.
+// Mirror the contract's DAY_CHANGE_OPCODES, RING_GAP_OPCODES_PER_ITER and
+// GRANT_RELEASE_OPCODES, then what one op-up adds to the opcode budget (700 less
+// the 21 it costs) and what the compiled ensureBudget adds to its target. Go's
+// settle_budget.go says what each is for.
 const DAY_CHANGE_OPCODES = 120n
 const RING_GAP_OPCODES_PER_ITER = 40n
+const GRANT_RELEASE_OPCODES = 160n
 const OP_UP_NET_OPCODES = 679n
 const ENSURE_BUDGET_MARGIN = 10n
 
@@ -26,12 +27,21 @@ const ENSURE_BUDGET_MARGIN = 10n
 // a refund when maxPrice > amountCharged. It deliberately takes no feeBps: a
 // composer holding a cached fee global that the admin rotated mid-ticket would
 // under-count either way and under-fund the settle, while this bound never
-// under-counts and over-counts by at most one.
-export function settleInnerCount(amountCharged: bigint, maxPrice: bigint): bigint {
+// under-counts and over-counts by at most one. A grant ticket (grantId not 0)
+// sends no refund: the USDC never leaves the app, and the grant's balance is
+// raised instead.
+export function settleInnerCount(amountCharged: bigint, maxPrice: bigint, grantId = 0n): bigint {
     let inners = 0n
     if (amountCharged > 0n) inners += 2n
-    if (maxPrice > amountCharged) inners += 1n
+    if (grantId === 0n && maxPrice > amountCharged) inners += 1n
     return inners
+}
+
+// grantSettleOpUps is the op-ups a settle funds beyond a wallet ticket's: what
+// rewriting the grant and key boxes adds to the contract's opcode target, 0 when
+// grantId is 0. Go's grantSettleOpUps says why it is sized apart from the rings.
+export function grantSettleOpUps(grantId: bigint): bigint {
+    return grantId === 0n ? 0n : opUpsForRingOpcodes(GRANT_RELEASE_OPCODES)
 }
 
 // The cost of moving a ring on by gap days, at least DAY_CHANGE_OPCODES.

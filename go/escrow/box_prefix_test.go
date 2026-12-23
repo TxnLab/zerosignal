@@ -15,7 +15,7 @@ import (
 // escrow vectors TS replays are built from those same helpers, so a prefix
 // and its vectors can agree with each other and still name a box the contract
 // never writes. A read of such a name answers "absent" rather than failing.
-// The embedded ARC-56 is the one input here the compiler wrote, so each
+// The ARC-56 is the one input here the compiler wrote, so each
 // prefix is checked against the BoxMap it declares, and every declared map
 // must have a helper here.
 func TestBoxPrefixes_MatchARC56(t *testing.T) {
@@ -28,7 +28,7 @@ func TestBoxPrefixes_MatchARC56(t *testing.T) {
 			} `json:"maps"`
 		} `json:"state"`
 	}
-	if err := json.Unmarshal(ZeroSignalEscrowARC56, &spec); err != nil {
+	if err := json.Unmarshal(contractABI(t), &spec); err != nil {
 		t.Fatalf("decode ARC-56: %v", err)
 	}
 	ours := map[string][]byte{
@@ -37,6 +37,8 @@ func TestBoxPrefixes_MatchARC56(t *testing.T) {
 		"nodes":      nodeBoxPrefix,
 		"freeQuotas": freeQuotaBoxPrefix,
 		"tombstones": tombstoneBoxPrefix,
+		"grants":     grantBoxPrefix,
+		"grantKeys":  grantKeyBoxPrefix,
 	}
 	declared := spec.State.Maps.Box
 	if len(declared) != len(ours) {

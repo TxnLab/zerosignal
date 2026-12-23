@@ -8,6 +8,7 @@ package escrow
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"reflect"
 	"strconv"
 	"strings"
@@ -22,12 +23,27 @@ import (
 // and still disagree with the contract. The size pin cannot see it either: a
 // carve keeps the total constant by construction.
 //
-// The embedded ARC-56 is the one input here the compiler wrote. This test
+// The ARC-56 is the one input here the compiler wrote. This test
 // lays each record out from its structs block, fills a box with
 // non-repeating bytes, and requires every field the parser returns to equal
 // what the ARC-56 says sits at that field's offset. A carve in the contract
 // that the parser misses fails here: as a field with no accessor below, or as
 // a value read from the wrong bytes.
+
+// contractABI is the structs, box maps and method signatures of the contract
+// build these parsers target. That is the next one, which adds spending grants:
+// this code has to be running before the contract is updated, while the ARC-56
+// embedded here has to stay the deployed one, since its PCs name that program's
+// reverts. TestNextContractABI holds the two together and says when this file
+// has served its purpose.
+func contractABI(t *testing.T) []byte {
+	t.Helper()
+	b, err := os.ReadFile("testdata/next_arc56.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
 
 type arc56Field struct {
 	Name string `json:"name"`
@@ -74,12 +90,12 @@ func arc56Layout(t *testing.T, record string) ([]layoutField, int) {
 	var raw struct {
 		Structs map[string][]arc56Field `json:"structs"`
 	}
-	if err := json.Unmarshal(ZeroSignalEscrowARC56, &raw); err != nil {
-		t.Fatalf("parse embedded ARC-56: %v", err)
+	if err := json.Unmarshal(contractABI(t), &raw); err != nil {
+		t.Fatalf("parse ARC-56: %v", err)
 	}
 	fields, ok := raw.Structs[record]
 	if !ok || len(fields) == 0 {
-		t.Fatalf("%s missing from the embedded ARC-56 structs", record)
+		t.Fatalf("%s missing from the ARC-56 structs", record)
 	}
 	var out []layoutField
 	off := 0
@@ -215,8 +231,128 @@ func TestARC56Layout_TicketRecord(t *testing.T) {
 		"discountBps":               func(r *TicketRecord) any { return r.DiscountBps },
 		"frozenAt":                  func(r *TicketRecord) any { return r.FrozenAt },
 		"freezeOrigin":              func(r *TicketRecord) any { return r.FreezeOrigin },
+		"grantId":                   func(r *TicketRecord) any { return r.GrantID },
 		"reservedSlots":             func(r *TicketRecord) any { return r.ReservedSlots[:] },
 	})
+}
+
+func TestARC56Layout_GrantRecord(t *testing.T) {
+	layout, size := arc56Layout(t, "GrantRecord")
+	if size != grantRecordSize {
+		t.Fatalf("GrantRecord: ARC-56 encodes %d bytes, parser expects %d", size, grantRecordSize)
+	}
+	box := patternBytes(size, 0xa4)
+	rec, err := parseGrantRecord(1, box)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkLayout(t, "GrantRecord", layout, box, rec, map[string]func(*GrantRecord) any{
+		"owner":         func(r *GrantRecord) any { return r.OwnerAddr },
+		"status":        func(r *GrantRecord) any { return r.Status },
+		"usdcBalance":   func(r *GrantRecord) any { return r.UsdcBalance },
+		"algoBalance":   func(r *GrantRecord) any { return r.AlgoBalance },
+		"openTickets":   func(r *GrantRecord) any { return r.OpenTickets },
+		"keyCount":      func(r *GrantRecord) any { return r.KeyCount },
+		"expiresAt":     func(r *GrantRecord) any { return r.ExpiresAt },
+		"dailyLimit":    func(r *GrantRecord) any { return r.DailyLimit },
+		"windowStart":   func(r *GrantRecord) any { return r.WindowStart },
+		"windowSpent":   func(r *GrantRecord) any { return r.WindowSpent },
+		"operators":     func(r *GrantRecord) any { return r.Operators[:] },
+		"reservedSlots": func(r *GrantRecord) any { return r.ReservedSlots[:] },
+	})
+}
+
+func TestARC56Layout_GrantKeyRecord(t *testing.T) {
+	layout, size := arc56Layout(t, "GrantKeyRecord")
+	if size != grantKeyRecordSize {
+		t.Fatalf("GrantKeyRecord: ARC-56 encodes %d bytes, parser expects %d", size, grantKeyRecordSize)
+	}
+	box := patternBytes(size, 0xa5)
+	rec, err := parseGrantKeyRecord(1, types.Address{}, box)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkLayout(t, "GrantKeyRecord", layout, box, rec, map[string]func(*GrantKeyRecord) any{
+		"status":         func(r *GrantKeyRecord) any { return r.Status },
+		"expiresAt":      func(r *GrantKeyRecord) any { return r.ExpiresAt },
+		"maxPerTicket":   func(r *GrantKeyRecord) any { return r.MaxPerTicket },
+		"dailyLimit":     func(r *GrantKeyRecord) any { return r.DailyLimit },
+		"windowStart":    func(r *GrantKeyRecord) any { return r.WindowStart },
+		"windowSpent":    func(r *GrantKeyRecord) any { return r.WindowSpent },
+		"totalLimit":     func(r *GrantKeyRecord) any { return r.TotalLimit },
+		"totalSpent":     func(r *GrantKeyRecord) any { return r.TotalSpent },
+		"maxOpenTickets": func(r *GrantKeyRecord) any { return r.MaxOpenTickets },
+		"openTickets":    func(r *GrantKeyRecord) any { return r.OpenTickets },
+		"reservedSlots":  func(r *GrantKeyRecord) any { return r.ReservedSlots[:] },
+	})
+}
+
+// The next contract's ABI may only add to the deployed one's, or this code
+// would break on the contract it runs against until the update: the same box
+// maps, structs and methods, but for the grant id carved out of the ticket's
+// reserved bytes, which reads 0 there. Once the embedded ARC-56 has the grant
+// methods the contract has been updated, and the extract can go.
+func TestNextContractABI(t *testing.T) {
+	type spec struct {
+		arc56Contract
+		Structs map[string][]arc56Field `json:"structs"`
+		State   struct {
+			Maps struct {
+				Box map[string]any `json:"box"`
+			} `json:"maps"`
+		} `json:"state"`
+	}
+	var now, next spec
+	if err := json.Unmarshal(ZeroSignalEscrowARC56, &now); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(contractABI(t), &next); err != nil {
+		t.Fatal(err)
+	}
+	signatures := func(s spec) map[string]bool {
+		out := map[string]bool{}
+		for _, m := range s.Methods {
+			out[methodSignature(m)] = true
+		}
+		return out
+	}
+	nowSigs, nextSigs := signatures(now), signatures(next)
+	for sig := range nowSigs {
+		// ticket() returns the whole record, so the carve changes its signature.
+		// Nothing off chain calls it: tickets are read from their boxes.
+		if strings.HasPrefix(sig, "ticket(byte[])") {
+			sig = strings.Replace(sig, ",byte[23])", ",uint64,byte[15])", 1)
+		}
+		if !nextSigs[sig] {
+			t.Errorf("the next contract drops %s", sig)
+		}
+	}
+	for _, sig := range []string{ApproveGrantSpendSignature, OpenFromGrantSignature} {
+		if !nextSigs[sig] {
+			t.Errorf("the next contract has no %s", sig)
+		}
+		if nowSigs[sig] {
+			t.Errorf("the embedded ARC-56 has %s: make contractABI return it, and delete testdata/next_arc56.json and this test", sig)
+		}
+	}
+	for name, m := range now.State.Maps.Box {
+		if got := next.State.Maps.Box[name]; !reflect.DeepEqual(got, m) {
+			t.Errorf("box map %s changes from %v to %v", name, m, got)
+		}
+	}
+	for name, fields := range now.Structs {
+		got := next.Structs[name]
+		if name == "TicketRecord" {
+			last := len(fields) - 1
+			if want := (arc56Field{"reservedSlots", "byte[23]"}); fields[last] != want {
+				t.Fatalf("the deployed TicketRecord ends in %v, want %v", fields[last], want)
+			}
+			fields = append(fields[:last:last], arc56Field{"grantId", "uint64"}, arc56Field{"reservedSlots", "byte[15]"})
+		}
+		if !reflect.DeepEqual(got, fields) {
+			t.Errorf("struct %s changes from %v to %v", name, fields, got)
+		}
+	}
 }
 
 func TestARC56Layout_OperatorRecord(t *testing.T) {
@@ -303,7 +439,7 @@ func TestARC56Layout_NodeRecord(t *testing.T) {
 // failure and pins the layout the SPEC tables describe.
 func TestARC56Layout_CarvedOffsets(t *testing.T) {
 	for record, want := range map[string]map[string]int{
-		"TicketRecord":   {"feeBps": 228, "discountBps": 230, "frozenAt": 232, "freezeOrigin": 240, "reservedSlots": 241},
+		"TicketRecord":   {"feeBps": 228, "discountBps": 230, "frozenAt": 232, "freezeOrigin": 240, "grantId": 241, "reservedSlots": 249},
 		"OperatorRecord": {"usdcEscrowed": 489, "ticketsResolvedAdmin": 497, "totalResolvedUsdc": 499, "reservedSlots": 507, "latencySamples": 521},
 		"NodeRecord":     {"usdcEscrowed": 714, "staging": 722, "ticketsResolvedAdmin": 723, "totalResolvedUsdc": 725, "reservedSlots": 733, "latencySamples": 747},
 	} {

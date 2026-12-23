@@ -1,0 +1,2035 @@
+{
+  "version": 1,
+  "comment": "Whether a spending grant would pay for a ticket, and the limit named when it wouldn't. Regenerate via: cd proto/go \u0026\u0026 go test ./grant -run TestGrantVectors -update. Loaded by proto/go/grant/vectors_test.go and proto/ts/test/grant-vectors.test.ts.",
+  "check": [
+    {
+      "name": "allowed",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "900000",
+        "window_start": "1799999000",
+        "window_spent": "100000",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": ""
+    },
+    {
+      "name": "ends_at_24_hours",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "900000",
+        "window_start": "1799999000",
+        "window_spent": "100000",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800086300",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": ""
+    },
+    {
+      "name": "ends_past_24_hours",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "900000",
+        "window_start": "1799999000",
+        "window_spent": "100000",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800086301",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": "ticket_too_long"
+    },
+    {
+      "name": "grace_alone_past_24_hours",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "900000",
+        "window_start": "1799999000",
+        "window_spent": "100000",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "1800086401"
+      },
+      "now": "1800000000",
+      "reason": "ticket_too_long"
+    },
+    {
+      "name": "end_wraps",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "900000",
+        "window_start": "1799999000",
+        "window_spent": "100000",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "18446744073709551615",
+        "grace_seconds": "600"
+      },
+      "now": "1800000000",
+      "reason": "ticket_too_long"
+    },
+    {
+      "name": "free",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "900000",
+        "window_start": "1799999000",
+        "window_spent": "100000",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "0",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": "free_ticket"
+    },
+    {
+      "name": "no_grant",
+      "grant": null,
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": "grant_not_found"
+    },
+    {
+      "name": "grant_revoked",
+      "grant": {
+        "active": false,
+        "expires_at": "1802592000",
+        "daily_limit": "900000",
+        "window_start": "1799999000",
+        "window_spent": "100000",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": "grant_revoked"
+    },
+    {
+      "name": "grant_last_second",
+      "grant": {
+        "active": true,
+        "expires_at": "1800000001",
+        "daily_limit": "900000",
+        "window_start": "1799999000",
+        "window_spent": "100000",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": ""
+    },
+    {
+      "name": "grant_expired",
+      "grant": {
+        "active": true,
+        "expires_at": "1800000000",
+        "daily_limit": "900000",
+        "window_start": "1799999000",
+        "window_spent": "100000",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": "grant_expired"
+    },
+    {
+      "name": "no_key",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "900000",
+        "window_start": "1799999000",
+        "window_spent": "100000",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": null,
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": "key_not_found"
+    },
+    {
+      "name": "key_revoked",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "900000",
+        "window_start": "1799999000",
+        "window_spent": "100000",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": false,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": "key_revoked"
+    },
+    {
+      "name": "key_last_second",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "900000",
+        "window_start": "1799999000",
+        "window_spent": "100000",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1800000001",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": ""
+    },
+    {
+      "name": "key_expired",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "900000",
+        "window_start": "1799999000",
+        "window_spent": "100000",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1800000000",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": "key_expired"
+    },
+    {
+      "name": "at_ticket_limit",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "900000",
+        "window_start": "1799999000",
+        "window_spent": "100000",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "40000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": ""
+    },
+    {
+      "name": "over_ticket_limit",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "900000",
+        "window_start": "1799999000",
+        "window_spent": "100000",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "39999",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": "over_ticket_limit"
+    },
+    {
+      "name": "operator_in_a_later_slot",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "900000",
+        "window_start": "1799999000",
+        "window_spent": "100000",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "12",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": ""
+    },
+    {
+      "name": "operator_not_listed",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "900000",
+        "window_start": "1799999000",
+        "window_spent": "100000",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "8",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": "operator_not_approved"
+    },
+    {
+      "name": "no_operators_listed",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "900000",
+        "window_start": "1799999000",
+        "window_spent": "100000",
+        "operators": [
+          "0",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": ""
+    },
+    {
+      "name": "operator_in_the_last_slot",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "900000",
+        "window_start": "1799999000",
+        "window_spent": "100000",
+        "operators": [
+          "0",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0",
+          "9"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "9",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": ""
+    },
+    {
+      "name": "only_the_last_slot_listed",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "900000",
+        "window_start": "1799999000",
+        "window_spent": "100000",
+        "operators": [
+          "0",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0",
+          "9"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": "operator_not_approved"
+    },
+    {
+      "name": "at_grant_daily_limit",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "900000",
+        "window_start": "1799999000",
+        "window_spent": "860000",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": ""
+    },
+    {
+      "name": "over_grant_daily_limit",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "900000",
+        "window_start": "1799999000",
+        "window_spent": "860001",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": "over_grant_daily_limit"
+    },
+    {
+      "name": "grant_window_last_second",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "900000",
+        "window_start": "1799913601",
+        "window_spent": "900000",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": "over_grant_daily_limit"
+    },
+    {
+      "name": "grant_window_over",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "900000",
+        "window_start": "1799913600",
+        "window_spent": "900000",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": ""
+    },
+    {
+      "name": "grant_never_spent",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "900000",
+        "window_start": "0",
+        "window_spent": "0",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": ""
+    },
+    {
+      "name": "grant_window_starts_after_now",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "900000",
+        "window_start": "1800000005",
+        "window_spent": "900000",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": "over_grant_daily_limit"
+    },
+    {
+      "name": "grant_limit_lowered_below_spent",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "50000",
+        "window_start": "1799999000",
+        "window_spent": "100000",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": "over_grant_daily_limit"
+    },
+    {
+      "name": "over_grant_daily_limit_in_a_new_window",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "39999",
+        "window_start": "0",
+        "window_spent": "100000",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": "over_grant_daily_limit"
+    },
+    {
+      "name": "at_key_daily_limit",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "900000",
+        "window_start": "1799999000",
+        "window_spent": "100000",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "760000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": ""
+    },
+    {
+      "name": "over_key_daily_limit",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "900000",
+        "window_start": "1799999000",
+        "window_spent": "100000",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "760001",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": "over_key_daily_limit"
+    },
+    {
+      "name": "key_window_last_second",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "900000",
+        "window_start": "1799999000",
+        "window_spent": "100000",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799913601",
+        "window_spent": "800000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": "over_key_daily_limit"
+    },
+    {
+      "name": "key_window_over",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "900000",
+        "window_start": "1799999000",
+        "window_spent": "100000",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799913600",
+        "window_spent": "800000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": ""
+    },
+    {
+      "name": "key_limit_lowered_below_spent",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "900000",
+        "window_start": "1799999000",
+        "window_spent": "100000",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "45000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": "over_key_daily_limit"
+    },
+    {
+      "name": "at_key_total_limit",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "900000",
+        "window_start": "1799999000",
+        "window_spent": "100000",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1960000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": ""
+    },
+    {
+      "name": "over_key_total_limit",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "900000",
+        "window_start": "1799999000",
+        "window_spent": "100000",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1960001",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": "over_key_total_limit"
+    },
+    {
+      "name": "last_open_ticket",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "900000",
+        "window_start": "1799999000",
+        "window_spent": "100000",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "3"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": ""
+    },
+    {
+      "name": "too_many_open_tickets",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "900000",
+        "window_start": "1799999000",
+        "window_spent": "100000",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "4"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": "too_many_open_tickets"
+    },
+    {
+      "name": "whole_balance",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "900000",
+        "window_start": "1799999000",
+        "window_spent": "100000",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "40000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": ""
+    },
+    {
+      "name": "balance_too_low",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "900000",
+        "window_start": "1799999000",
+        "window_spent": "100000",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "39999",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": "balance_too_low"
+    },
+    {
+      "name": "last_slot",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "900000",
+        "window_start": "1799999000",
+        "window_spent": "100000",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "1"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": ""
+    },
+    {
+      "name": "no_slots",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "900000",
+        "window_start": "1799999000",
+        "window_spent": "100000",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "0"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": "deposit_too_low"
+    },
+    {
+      "name": "no_limits",
+      "grant": {
+        "active": true,
+        "expires_at": "18446744073709551615",
+        "daily_limit": "18446744073709551615",
+        "window_start": "1799999000",
+        "window_spent": "100000",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "18446744073709551615",
+        "max_per_ticket": "18446744073709551615",
+        "daily_limit": "18446744073709551615",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "18446744073709551615",
+        "total_spent": "1000000",
+        "max_open_tickets": "18446744073709551615",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": ""
+    },
+    {
+      "name": "grant_daily_sum_wraps",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "18446744073709551615",
+        "window_start": "1799999000",
+        "window_spent": "18446744073709551605",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": "over_grant_daily_limit"
+    },
+    {
+      "name": "key_total_sum_wraps",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "900000",
+        "window_start": "1799999000",
+        "window_spent": "100000",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "18446744073709551615",
+        "total_spent": "18446744073709551605",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": "over_key_total_limit"
+    },
+    {
+      "name": "grant_before_key",
+      "grant": {
+        "active": false,
+        "expires_at": "1802592000",
+        "daily_limit": "900000",
+        "window_start": "1799999000",
+        "window_spent": "100000",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": false,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": "grant_revoked"
+    },
+    {
+      "name": "revoked_before_expired",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "900000",
+        "window_start": "1799999000",
+        "window_spent": "100000",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": false,
+        "expires_at": "0",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": "key_revoked"
+    },
+    {
+      "name": "grant_daily_before_key_daily",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "1",
+        "window_start": "1799999000",
+        "window_spent": "100000",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "600000",
+        "free_slots": "3"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "1",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": "over_grant_daily_limit"
+    },
+    {
+      "name": "balance_before_deposit",
+      "grant": {
+        "active": true,
+        "expires_at": "1802592000",
+        "daily_limit": "900000",
+        "window_start": "1799999000",
+        "window_spent": "100000",
+        "operators": [
+          "7",
+          "0",
+          "12",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "balance": "0",
+        "free_slots": "0"
+      },
+      "key": {
+        "active": true,
+        "expires_at": "1801728000",
+        "max_per_ticket": "500000",
+        "daily_limit": "800000",
+        "window_start": "1799998000",
+        "window_spent": "50000",
+        "total_limit": "2000000",
+        "total_spent": "1000000",
+        "max_open_tickets": "4",
+        "open_tickets": "1"
+      },
+      "ticket": {
+        "operator_id": "7",
+        "max_price": "40000",
+        "expires_at": "1800000600",
+        "grace_seconds": "100"
+      },
+      "now": "1800000000",
+      "reason": "balance_too_low"
+    }
+  ]
+}

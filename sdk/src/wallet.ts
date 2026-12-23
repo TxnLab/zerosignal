@@ -70,6 +70,8 @@ export interface PayerSettleCall {
     operatorOwnerAddr: string
     operatorId: bigint
     nodeId: bigint
+    /** The spending grant that paid for the ticket; absent or 0 for a wallet ticket. */
+    grantId?: bigint
     /**
      * Set by a caller that read the box and expects this call not to finalize
      * the ticket: a first half on an open box, or a half that mismatches an
@@ -104,6 +106,8 @@ export interface RefundInactiveCall {
     operatorId: bigint
     nodeId: bigint
     payer: string
+    /** The spending grant that paid for the ticket; absent or 0 for a wallet ticket. */
+    grantId?: bigint
 }
 
 export interface SettleLapsedCall {
@@ -113,6 +117,11 @@ export interface SettleLapsedCall {
     /** A fallback: the chain prefers the owner the box snapshotted at open(). */
     operatorOwnerAddr: string
     payer: string
+    /**
+     * The spending grant that paid for the ticket; absent or 0 for a wallet
+     * ticket. A fallback too: the chain prefers the box's.
+     */
+    grantId?: bigint
 }
 
 /**

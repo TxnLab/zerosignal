@@ -1,0 +1,293 @@
+/*
+ * Copyright (c) 2026. TxnLab Inc.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+package grant_test
+
+// Cross-impl parity for what a spending grant will pay for: each limit just
+// met and just passed, the windows' edges, sums that would wrap, and which
+// limit is named when several are met. Generates / verifies
+// proto/testdata/grant_vectors.json, which proto/ts replays.
+//
+// To regenerate after an intentional change:
+//
+//	cd proto/go && go test ./grant -run TestGrantVectors -update
+//
+// Without -update, this asserts the on-disk file matches current Go output.
+
+import (
+	"bytes"
+	"encoding/json"
+	"flag"
+	"math"
+	"os"
+	"strconv"
+	"testing"
+
+	"github.com/TxnLab/zerosignal/go/grant"
+)
+
+var updateVectors = flag.Bool("update", false, "regenerate proto/testdata/grant_vectors.json")
+
+const vectorsPath = "../../testdata/grant_vectors.json"
+
+const (
+	now  uint64 = 1_800_000_000
+	day  uint64 = 86_400
+	none uint64 = math.MaxUint64
+)
+
+// The grant, key and ticket every case starts from. No two limits are equal, so
+// a check that reads another limit gives another answer somewhere below.
+func baseGrant() *grant.Grant {
+	return &grant.Grant{
+		Active: true, ExpiresAt: now + 30*day,
+		DailyLimit: 900_000, WindowStart: now - 1000, WindowSpent: 100_000,
+		Operators: [grant.MaxOperators]uint64{7, 0, 12},
+		Balance:   600_000, FreeSlots: 3,
+	}
+}
+
+func baseKey() *grant.Key {
+	return &grant.Key{
+		Active: true, ExpiresAt: now + 20*day,
+		MaxPerTicket: 500_000,
+		DailyLimit:   800_000, WindowStart: now - 2000, WindowSpent: 50_000,
+		TotalLimit: 2_000_000, TotalSpent: 1_000_000,
+		MaxOpenTickets: 4, OpenTickets: 1,
+	}
+}
+
+func baseTicket() grant.Ticket {
+	return grant.Ticket{OperatorID: 7, MaxPrice: 40_000, ExpiresAt: now + 600, GraceSeconds: 100}
+}
+
+type input struct {
+	g   *grant.Grant
+	k   *grant.Key
+	t   grant.Ticket
+	now uint64
+}
+
+var cases = []struct {
+	name string
+	edit func(in *input)
+	want grant.Reason
+}{
+	{"allowed", func(*input) {}, grant.Allowed},
+
+	{"ends_at_24_hours", func(in *input) { in.t.ExpiresAt, in.t.GraceSeconds = now+day-100, 100 }, grant.Allowed},
+	{"ends_past_24_hours", func(in *input) { in.t.ExpiresAt, in.t.GraceSeconds = now+day-99, 100 }, grant.ReasonTicketTooLong},
+	{"grace_alone_past_24_hours", func(in *input) { in.t.GraceSeconds = now + day + 1 }, grant.ReasonTicketTooLong},
+	{"end_wraps", func(in *input) { in.t.ExpiresAt, in.t.GraceSeconds = none, 600 }, grant.ReasonTicketTooLong},
+
+	{"free", func(in *input) { in.t.MaxPrice = 0 }, grant.ReasonFreeTicket},
+
+	{"no_grant", func(in *input) { in.g = nil }, grant.ReasonGrantNotFound},
+	{"grant_revoked", func(in *input) { in.g.Active = false }, grant.ReasonGrantRevoked},
+	{"grant_last_second", func(in *input) { in.g.ExpiresAt = now + 1 }, grant.Allowed},
+	{"grant_expired", func(in *input) { in.g.ExpiresAt = now }, grant.ReasonGrantExpired},
+
+	{"no_key", func(in *input) { in.k = nil }, grant.ReasonKeyNotFound},
+	{"key_revoked", func(in *input) { in.k.Active = false }, grant.ReasonKeyRevoked},
+	{"key_last_second", func(in *input) { in.k.ExpiresAt = now + 1 }, grant.Allowed},
+	{"key_expired", func(in *input) { in.k.ExpiresAt = now }, grant.ReasonKeyExpired},
+
+	{"at_ticket_limit", func(in *input) { in.k.MaxPerTicket = 40_000 }, grant.Allowed},
+	{"over_ticket_limit", func(in *input) { in.k.MaxPerTicket = 39_999 }, grant.ReasonOverTicketLimit},
+
+	{"operator_in_a_later_slot", func(in *input) { in.t.OperatorID = 12 }, grant.Allowed},
+	{"operator_not_listed", func(in *input) { in.t.OperatorID = 8 }, grant.ReasonOperatorNotApproved},
+	{"no_operators_listed", func(in *input) { in.g.Operators = [grant.MaxOperators]uint64{} }, grant.Allowed},
+	{"operator_in_the_last_slot", func(in *input) {
+		in.g.Operators = [grant.MaxOperators]uint64{7: 9}
+		in.t.OperatorID = 9
+	}, grant.Allowed},
+	{"only_the_last_slot_listed", func(in *input) { in.g.Operators = [grant.MaxOperators]uint64{7: 9} }, grant.ReasonOperatorNotApproved},
+
+	{"at_grant_daily_limit", func(in *input) { in.g.WindowSpent = 860_000 }, grant.Allowed},
+	{"over_grant_daily_limit", func(in *input) { in.g.WindowSpent = 860_001 }, grant.ReasonOverGrantDailyLimit},
+	{"grant_window_last_second", func(in *input) { in.g.WindowSpent, in.g.WindowStart = 900_000, now-day+1 }, grant.ReasonOverGrantDailyLimit},
+	{"grant_window_over", func(in *input) { in.g.WindowSpent, in.g.WindowStart = 900_000, now-day }, grant.Allowed},
+	{"grant_never_spent", func(in *input) { in.g.WindowSpent, in.g.WindowStart = 0, 0 }, grant.Allowed},
+	// The contract's clock is the last block's, so a window can start after now.
+	{"grant_window_starts_after_now", func(in *input) { in.g.WindowSpent, in.g.WindowStart = 900_000, now+5 }, grant.ReasonOverGrantDailyLimit},
+	{"grant_limit_lowered_below_spent", func(in *input) { in.g.DailyLimit = 50_000 }, grant.ReasonOverGrantDailyLimit},
+	{"over_grant_daily_limit_in_a_new_window", func(in *input) { in.g.DailyLimit, in.g.WindowStart = 39_999, 0 }, grant.ReasonOverGrantDailyLimit},
+
+	{"at_key_daily_limit", func(in *input) { in.k.WindowSpent = 760_000 }, grant.Allowed},
+	{"over_key_daily_limit", func(in *input) { in.k.WindowSpent = 760_001 }, grant.ReasonOverKeyDailyLimit},
+	{"key_window_last_second", func(in *input) { in.k.WindowSpent, in.k.WindowStart = 800_000, now-day+1 }, grant.ReasonOverKeyDailyLimit},
+	{"key_window_over", func(in *input) { in.k.WindowSpent, in.k.WindowStart = 800_000, now-day }, grant.Allowed},
+	{"key_limit_lowered_below_spent", func(in *input) { in.k.DailyLimit = 45_000 }, grant.ReasonOverKeyDailyLimit},
+
+	{"at_key_total_limit", func(in *input) { in.k.TotalSpent = 1_960_000 }, grant.Allowed},
+	{"over_key_total_limit", func(in *input) { in.k.TotalSpent = 1_960_001 }, grant.ReasonOverKeyTotalLimit},
+
+	{"last_open_ticket", func(in *input) { in.k.OpenTickets = 3 }, grant.Allowed},
+	{"too_many_open_tickets", func(in *input) { in.k.OpenTickets = 4 }, grant.ReasonTooManyOpenTickets},
+
+	{"whole_balance", func(in *input) { in.g.Balance = 40_000 }, grant.Allowed},
+	{"balance_too_low", func(in *input) { in.g.Balance = 39_999 }, grant.ReasonBalanceTooLow},
+	{"last_slot", func(in *input) { in.g.FreeSlots = 1 }, grant.Allowed},
+	{"no_slots", func(in *input) { in.g.FreeSlots = 0 }, grant.ReasonDepositTooLow},
+
+	{"no_limits", func(in *input) {
+		in.g.ExpiresAt, in.g.DailyLimit = none, none
+		in.k.ExpiresAt, in.k.MaxPerTicket, in.k.DailyLimit, in.k.TotalLimit, in.k.MaxOpenTickets = none, none, none, none, none
+	}, grant.Allowed},
+	// spent + price wraps to a small number a plain comparison would allow.
+	{"grant_daily_sum_wraps", func(in *input) { in.g.WindowSpent, in.g.DailyLimit = none-10, none }, grant.ReasonOverGrantDailyLimit},
+	{"key_total_sum_wraps", func(in *input) { in.k.TotalSpent, in.k.TotalLimit = none-10, none }, grant.ReasonOverKeyTotalLimit},
+
+	// Which limit is named when more than one is met.
+	{"grant_before_key", func(in *input) { in.g.Active, in.k.Active = false, false }, grant.ReasonGrantRevoked},
+	{"revoked_before_expired", func(in *input) { in.k.Active, in.k.ExpiresAt = false, 0 }, grant.ReasonKeyRevoked},
+	{"grant_daily_before_key_daily", func(in *input) { in.g.DailyLimit, in.k.DailyLimit = 1, 1 }, grant.ReasonOverGrantDailyLimit},
+	{"balance_before_deposit", func(in *input) { in.g.Balance, in.g.FreeSlots = 0, 0 }, grant.ReasonBalanceTooLow},
+}
+
+type grantVector struct {
+	Active      bool     `json:"active"`
+	ExpiresAt   string   `json:"expires_at"`
+	DailyLimit  string   `json:"daily_limit"`
+	WindowStart string   `json:"window_start"`
+	WindowSpent string   `json:"window_spent"`
+	Operators   []string `json:"operators"`
+	Balance     string   `json:"balance"`
+	FreeSlots   string   `json:"free_slots"`
+}
+
+type keyVector struct {
+	Active         bool   `json:"active"`
+	ExpiresAt      string `json:"expires_at"`
+	MaxPerTicket   string `json:"max_per_ticket"`
+	DailyLimit     string `json:"daily_limit"`
+	WindowStart    string `json:"window_start"`
+	WindowSpent    string `json:"window_spent"`
+	TotalLimit     string `json:"total_limit"`
+	TotalSpent     string `json:"total_spent"`
+	MaxOpenTickets string `json:"max_open_tickets"`
+	OpenTickets    string `json:"open_tickets"`
+}
+
+type ticketVector struct {
+	OperatorID   string `json:"operator_id"`
+	MaxPrice     string `json:"max_price"`
+	ExpiresAt    string `json:"expires_at"`
+	GraceSeconds string `json:"grace_seconds"`
+}
+
+type checkVector struct {
+	Name string `json:"name"`
+	// Grant and Key are null for a record that isn't on chain.
+	Grant  *grantVector `json:"grant"`
+	Key    *keyVector   `json:"key"`
+	Ticket ticketVector `json:"ticket"`
+	Now    string       `json:"now"`
+	Reason grant.Reason `json:"reason"`
+}
+
+type vectorsFile struct {
+	Version int           `json:"version"`
+	Comment string        `json:"comment"`
+	Check   []checkVector `json:"check"`
+}
+
+func u64(v uint64) string { return strconv.FormatUint(v, 10) }
+
+func grantOf(g *grant.Grant) *grantVector {
+	if g == nil {
+		return nil
+	}
+	v := &grantVector{
+		Active: g.Active, ExpiresAt: u64(g.ExpiresAt), DailyLimit: u64(g.DailyLimit),
+		WindowStart: u64(g.WindowStart), WindowSpent: u64(g.WindowSpent),
+		Balance: u64(g.Balance), FreeSlots: u64(g.FreeSlots),
+	}
+	for _, id := range g.Operators {
+		v.Operators = append(v.Operators, u64(id))
+	}
+	return v
+}
+
+func keyOf(k *grant.Key) *keyVector {
+	if k == nil {
+		return nil
+	}
+	return &keyVector{
+		Active: k.Active, ExpiresAt: u64(k.ExpiresAt), MaxPerTicket: u64(k.MaxPerTicket),
+		DailyLimit: u64(k.DailyLimit), WindowStart: u64(k.WindowStart), WindowSpent: u64(k.WindowSpent),
+		TotalLimit: u64(k.TotalLimit), TotalSpent: u64(k.TotalSpent),
+		MaxOpenTickets: u64(k.MaxOpenTickets), OpenTickets: u64(k.OpenTickets),
+	}
+}
+
+func inputFor(edit func(*input)) input {
+	in := input{g: baseGrant(), k: baseKey(), t: baseTicket(), now: now}
+	edit(&in)
+	return in
+}
+
+func TestCheck(t *testing.T) {
+	seen := map[grant.Reason]bool{}
+	for _, c := range cases {
+		in := inputFor(c.edit)
+		if got := grant.Check(in.g, in.k, in.t, in.now); got != c.want {
+			t.Errorf("%s: Check = %q, want %q", c.name, got, c.want)
+		}
+		seen[c.want] = true
+	}
+	for _, r := range []grant.Reason{
+		grant.Allowed, grant.ReasonTicketTooLong, grant.ReasonFreeTicket,
+		grant.ReasonGrantNotFound, grant.ReasonGrantRevoked, grant.ReasonGrantExpired,
+		grant.ReasonKeyNotFound, grant.ReasonKeyRevoked, grant.ReasonKeyExpired,
+		grant.ReasonOverTicketLimit, grant.ReasonOperatorNotApproved,
+		grant.ReasonOverGrantDailyLimit, grant.ReasonOverKeyDailyLimit, grant.ReasonOverKeyTotalLimit,
+		grant.ReasonTooManyOpenTickets, grant.ReasonBalanceTooLow, grant.ReasonDepositTooLow,
+	} {
+		if !seen[r] {
+			t.Errorf("no case expects %q", r)
+		}
+	}
+}
+
+func TestGrantVectors(t *testing.T) {
+	f := vectorsFile{
+		Version: 1,
+		Comment: "Whether a spending grant would pay for a ticket, and the limit named when it wouldn't. " +
+			"Regenerate via: cd proto/go && go test ./grant -run TestGrantVectors -update. " +
+			"Loaded by proto/go/grant/vectors_test.go and proto/ts/test/grant-vectors.test.ts.",
+	}
+	for _, c := range cases {
+		in := inputFor(c.edit)
+		f.Check = append(f.Check, checkVector{
+			Name: c.name, Grant: grantOf(in.g), Key: keyOf(in.k),
+			Ticket: ticketVector{
+				OperatorID: u64(in.t.OperatorID), MaxPrice: u64(in.t.MaxPrice),
+				ExpiresAt: u64(in.t.ExpiresAt), GraceSeconds: u64(in.t.GraceSeconds),
+			},
+			Now: u64(in.now), Reason: grant.Check(in.g, in.k, in.t, in.now),
+		})
+	}
+	got, err := json.MarshalIndent(f, "", "  ")
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	got = append(got, '\n')
+	if *updateVectors {
+		if err := os.WriteFile(vectorsPath, got, 0o644); err != nil {
+			t.Fatalf("write %s: %v", vectorsPath, err)
+		}
+		return
+	}
+	want, err := os.ReadFile(vectorsPath)
+	if err != nil {
+		t.Fatalf("read %s (regenerate with -update): %v", vectorsPath, err)
+	}
+	if !bytes.Equal(want, got) {
+		t.Fatalf("%s is stale. If intentional, run `cd proto/go && go test ./grant -run TestGrantVectors -update` "+
+			"and port the same change to proto/ts/src/grant.", vectorsPath)
+	}
+}

@@ -16,7 +16,10 @@ import {
     decodeNodeRecord,
     decodeOperatorRecord,
     decodeTicketRecord,
+    endingAccounts,
+    endingBoxReferences,
     freeQuotaBoxKey,
+    grantSettleOpUps,
     nodeBoxKey,
     opUpsForRingOpcodes,
     operatorBoxKey,
@@ -412,7 +415,10 @@ export class AlgodEscrowChain implements EscrowChain {
         const inners =
             c.outerFeeOnly === true
                 ? 0n
-                : settleInnerCount(a.amountCharged, c.maxPrice) + 1n + (await this.#gapSettleOpUps(c.operatorId, c.nodeId, signal))
+                : settleInnerCount(a.amountCharged, c.maxPrice, c.grantId) +
+                  1n +
+                  (await this.#gapSettleOpUps(c.operatorId, c.nodeId, signal)) +
+                  grantSettleOpUps(c.grantId ?? 0n)
         const r = await this.#single(
             c.payer,
             {
@@ -430,8 +436,8 @@ export class AlgodEscrowChain implements EscrowChain {
                     a.auxOutputCount,
                     false,
                 ],
-                boxes: [ticketBoxKey(c.ticketIdRaw), operatorBoxKey(c.operatorId), nodeBoxKey(c.operatorId, c.nodeId)],
-                accounts: [c.payer, c.operatorOwnerAddr, g.treasury],
+                boxes: endingBoxReferences(c),
+                accounts: endingAccounts(c, c.operatorOwnerAddr, g.treasury),
                 assets: [g.usdcAssetId],
                 inners,
             },
@@ -462,7 +468,8 @@ export class AlgodEscrowChain implements EscrowChain {
     /**
      * refundInactive() fires at most the USDC refund (Go's ComposeRefundInactive).
      * The treasury is referenced because the contract redirects the refund
-     * there when the payer's USDC holding can't receive it.
+     * there when the payer's USDC holding can't receive it. A grant ticket's
+     * refund raises the grant's balance, so it sends nothing and names no one.
      */
     async refundInactive(c: RefundInactiveCall, signal?: AbortSignal): Promise<string> {
         checkLen('refundInactive ticket id', c.ticketIdRaw, TICKET_ID_LEN)
@@ -473,10 +480,8 @@ export class AlgodEscrowChain implements EscrowChain {
             {
                 method: 'refundInactive',
                 args: [c.ticketIdRaw],
-                boxes: [ticketBoxKey(c.ticketIdRaw), operatorBoxKey(c.operatorId), nodeBoxKey(c.operatorId, c.nodeId)],
-                accounts: [c.payer, g.treasury],
-                assets: [g.usdcAssetId],
-                inners: 1n,
+                boxes: endingBoxReferences(c),
+                ...(c.grantId ? { inners: 0n } : { accounts: [c.payer, g.treasury], assets: [g.usdcAssetId], inners: 1n }),
             },
             signal,
         )
@@ -484,12 +489,12 @@ export class AlgodEscrowChain implements EscrowChain {
     }
 
     /**
-     * settleLapsed() (Go's ComposeSettleLapsed). The fee and the payout
-     * account come from the ticket box, which is what the contract reads:
-     * the operator's owner can rotate after open() while the box keeps the
-     * one in force then, and a payout to an unreferenced account reverts.
-     * An unreadable box takes the caller's owner and the most inners a
-     * settle fires, since a short fee reverts every retry.
+     * settleLapsed() (Go's ComposeSettleLapsed). The fee, the payout account
+     * and the grant come from the ticket box, which is what the contract
+     * reads: the operator's owner can rotate after open() while the box keeps
+     * the one in force then, and a payout to an unreferenced account reverts.
+     * An unreadable box takes the caller's owner and grant and the most inners
+     * a settle fires, since a short fee reverts every retry.
      */
     async settleLapsed(c: SettleLapsedCall, signal?: AbortSignal): Promise<string> {
         checkLen('settleLapsed ticket id', c.ticketIdRaw, TICKET_ID_LEN)
@@ -497,14 +502,16 @@ export class AlgodEscrowChain implements EscrowChain {
         checkAddr('settleLapsed payer addr', c.payer)
         const g = await this.#readGlobalsOnce(signal)
         let owner = c.operatorOwnerAddr
+        let grantId = c.grantId ?? 0n
         let inners = SETTLE_MAX_INNERS
         try {
             const box = await this.#algod
                 .getApplicationBoxByName(this.#appId, ticketBoxKey(c.ticketIdRaw))
                 .do(undefined, this.#opts(signal))
             const rec = decodeTicketRecord(box.value)
-            inners = settleInnerCount(rec.pendingAmount, rec.maxPrice)
+            inners = settleInnerCount(rec.pendingAmount, rec.maxPrice, rec.grantId)
             owner = rec.operatorOwnerAddr
+            grantId = rec.grantId
         } catch {
             // Worst case, as above.
         }
@@ -514,10 +521,10 @@ export class AlgodEscrowChain implements EscrowChain {
             {
                 method: 'settleLapsed',
                 args: [c.ticketIdRaw],
-                boxes: [ticketBoxKey(c.ticketIdRaw), operatorBoxKey(c.operatorId), nodeBoxKey(c.operatorId, c.nodeId)],
-                accounts: [owner, c.payer, g.treasury],
+                boxes: endingBoxReferences({ ...c, grantId }),
+                accounts: endingAccounts({ payer: c.payer, grantId }, owner, g.treasury),
                 assets: [g.usdcAssetId],
-                inners: inners + 1n + gap,
+                inners: inners + 1n + gap + grantSettleOpUps(grantId),
             },
             signal,
         )

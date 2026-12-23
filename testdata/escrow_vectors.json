@@ -7,6 +7,8 @@
     "FREEZE_ORIGIN_NONE": "0",
     "FREEZE_ORIGIN_PROTEST": "2",
     "FREEZE_ORIGIN_SETTLE_MISMATCH": "1",
+    "GRANT_STATUS_ACTIVE": "1",
+    "GRANT_STATUS_REVOKED": "2",
     "NODE_STATUS_ACTIVE": "1",
     "OPERATOR_STATUS_ACTIVE": "1",
     "OPERATOR_STATUS_EVICTED": "2",
@@ -95,6 +97,83 @@
         "key_hex": "72a59a1e12aeebf92cc16a3e78693369b32eddd86abeb45de07c072b8871c772e4"
       }
     ],
+    "grant": [
+      {
+        "grant_id": "1",
+        "key_hex": "673a0000000000000001"
+      },
+      {
+        "grant_id": "258",
+        "key_hex": "673a0000000000000102"
+      },
+      {
+        "grant_id": "9007199254740993",
+        "key_hex": "673a0020000000000001"
+      }
+    ],
+    "grant_key": [
+      {
+        "grant_id": "1",
+        "agent": "SV5YRMJHGDTENYHTHU3BRN357JLZ5ARR4PCZY4IEXZYWKYI4QAT7RE4CLY",
+        "key_hex": "6b3a0000000000000001957b88b12730e646e0f33d3618b77dfa579e8231e3c59c7104be7165611c8027",
+        "grant_prefix_hex": "6b3a0000000000000001"
+      },
+      {
+        "grant_id": "258",
+        "agent": "HFOC6VMYUFSDUICRKTDPJRDM4NUJLMUONQ2WMCUV4XDP2XXZV2VVK254S4",
+        "key_hex": "6b3a0000000000000102395c2f5598a1643a205154c6f4c46ce36895b28e6c35660a95e5c6fd5ef9aeab",
+        "grant_prefix_hex": "6b3a0000000000000102"
+      },
+      {
+        "grant_id": "9007199254740993",
+        "agent": "SV5YRMJHGDTENYHTHU3BRN357JLZ5ARR4PCZY4IEXZYWKYI4QAT7RE4CLY",
+        "key_hex": "6b3a0020000000000001957b88b12730e646e0f33d3618b77dfa579e8231e3c59c7104be7165611c8027",
+        "grant_prefix_hex": "6b3a0020000000000001"
+      }
+    ],
+    "ending_references": [
+      {
+        "name": "wallet_ticket",
+        "ticket_id_hex": "aefdd0e83582680169740d208f2741b2",
+        "operator_id": "12",
+        "node_id": "3",
+        "grant_id": "0",
+        "payer": "UVAQHB6BKV5ES22LWNQGCU4ZOJSPFXHSNBQPVT2DU5O6XKOA2Z6LKWU6I4",
+        "operator_owner": "4UGT2DRA3SVNJE7LF6WNWDUHA5EKNWOHR27PCRR2S6OO2KYPK5YNTKFXQE",
+        "treasury": "BE7ZGFYDCVN4NPY4CMBZ77NUTBLECCZLGWOJHSVY4UQFSBZ6Z343PZKQYE",
+        "keys_hex": [
+          "743aaefdd0e83582680169740d208f2741b2",
+          "6f3a000000000000000c",
+          "6e3a000000000000000c0000000000000003"
+        ],
+        "accounts": [
+          "UVAQHB6BKV5ES22LWNQGCU4ZOJSPFXHSNBQPVT2DU5O6XKOA2Z6LKWU6I4",
+          "4UGT2DRA3SVNJE7LF6WNWDUHA5EKNWOHR27PCRR2S6OO2KYPK5YNTKFXQE",
+          "BE7ZGFYDCVN4NPY4CMBZ77NUTBLECCZLGWOJHSVY4UQFSBZ6Z343PZKQYE"
+        ]
+      },
+      {
+        "name": "grant_ticket_names_its_grant_and_no_payer",
+        "ticket_id_hex": "aefdd0e83582680169740d208f2741b2",
+        "operator_id": "12",
+        "node_id": "3",
+        "grant_id": "9",
+        "payer": "UVAQHB6BKV5ES22LWNQGCU4ZOJSPFXHSNBQPVT2DU5O6XKOA2Z6LKWU6I4",
+        "operator_owner": "4UGT2DRA3SVNJE7LF6WNWDUHA5EKNWOHR27PCRR2S6OO2KYPK5YNTKFXQE",
+        "treasury": "BE7ZGFYDCVN4NPY4CMBZ77NUTBLECCZLGWOJHSVY4UQFSBZ6Z343PZKQYE",
+        "keys_hex": [
+          "743aaefdd0e83582680169740d208f2741b2",
+          "6f3a000000000000000c",
+          "6e3a000000000000000c0000000000000003",
+          "673a0000000000000009",
+          "6b3a0000000000000009a5410387c1557a496b4bb3606153997264f2dcf26860facf43a75deba9c0d67c"
+        ],
+        "accounts": [
+          "4UGT2DRA3SVNJE7LF6WNWDUHA5EKNWOHR27PCRR2S6OO2KYPK5YNTKFXQE",
+          "BE7ZGFYDCVN4NPY4CMBZ77NUTBLECCZLGWOJHSVY4UQFSBZ6Z343PZKQYE"
+        ]
+      }
+    ],
     "open_box_references": [
       {
         "name": "paid_open_omits_quota_box",
@@ -129,6 +208,8 @@
     "ticket_record_size": 264,
     "operator_record_size": 529,
     "node_record_size": 755,
+    "grant_record_size": 193,
+    "grant_key_record_size": 105,
     "tickets": [
       {
         "name": "pattern_exact_size",
@@ -159,7 +240,8 @@
           "discount_bps": "41392",
           "frozen_at": "513445984976533206",
           "freeze_origin": "217",
-          "reserved_slots_hex": "4247413a139f684dedc23b10d37fc2f45a081dbf759b5d"
+          "grant_id": "4775857647542822989",
+          "reserved_slots_hex": "edc23b10d37fc2f45a081dbf759b5d"
         }
       },
       {
@@ -191,7 +273,8 @@
           "discount_bps": "35157",
           "frozen_at": "14410851838159291209",
           "freeze_origin": "61",
-          "reserved_slots_hex": "46defedafb8294b73133a16e396f2e333842361f23981f"
+          "grant_id": "5106799243960685751",
+          "reserved_slots_hex": "3133a16e396f2e333842361f23981f"
         }
       },
       {
@@ -864,6 +947,201 @@
         "data_hex": "3c8f1b104592e3ebb2b2602b3979a27e77f586fb4c655369fa4eccb6d545a0f8930968747470733a2f2f780000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000294e34d54d0a4c0a187993db0bde9e6cf46feca536560e6977064320d2e8fd16a5ebd7dc1de862ff18b2d56ce05d3514041db1a8047888a9f60eda34bd9fcf3e7e11a005859a9a59b9df626c338108855ab624afdb9490e807b7bb85b0b991aeab9ae790592b5f55cfbb9ff05b893d04df57830f5fcd4faac7e3b88b1fceeaf59e167ae1fda39f53d50611d0ad5ee44c2580f4d4cd00bd686d57289418879e6e563ae70182eb1ab6c17338a18ec9cf3ca42efcf7f91e0c952253a633bc0a1cdb13f58311b259cd0ad2f105e0c6f3a29edd01df166c54dbe62bdad5c81bfbc4fd0ee80291e4573ea6b3f637b783a1c35213dc6ef04b5ad8f6f93855062a63870f008e870a446cba8748e602f452a6a24661c34a284d6ce20561ef5e00b4749d8a2b9d011638346c5525ad84966caad7a6b0eeb9775b7ababf52e7cda398225087858ed6371d5be7d8ef048f6614e65936a3bd3936ab607d234f124da7b6255d7233f42913fa419c5732b4d671177bbf407ca178a70e179c2147ced8271c0a0054643f6c27d5d51b57b15511f50bca7a3e6d036c8d34a366745871ce4d0c5e19d543af853895b129c61ddba5c27a8a803a5b6e518e9d0714c4c2df6a23be97fe2aa6d1eb19fb3cd977bb7e062b89bd701162e21b4da4cdce89",
         "error": true,
         "error_message": "node 4/2 box too short: 754 bytes (want 755)"
+      }
+    ],
+    "grants": [
+      {
+        "name": "pattern_exact_size",
+        "data_hex": "d23bc3ba01f88c09a34468563100f7ea9005bd8562c28cc2d2ea99b91aeaed25c442863a1f3ee82c6d998fe79723cb2b54ad183d686e3b4907eac3de939ba87f5c0acf70f3393410de83b42cd63bc99444aa22735fb98bed75dae8ca6aab1fbe28bfead32a3894509627043f3cd4781ed43c13100c6dd4e7309f275c1b56951009cd8e776d7b4acfd0ee8712e7783b5ed7e5b9736ba8086cb78718f93aa9b4e1fc2dadf9bb487b93307aa489d40d94418b13781b29fbbdb2ba66b501e7d103f5b7",
+        "error": false,
+        "grant_id": "9",
+        "grant": {
+          "id": "9",
+          "owner_addr": "2I54HOQB7CGATI2ENBLDCAHX5KIALPMFMLBIZQWS5KM3SGXK5US4OUVHRA",
+          "status": "196",
+          "usdc_balance": "4793582759256271981",
+          "algo_balance": "11065317445799193428",
+          "open_tickets": "12472786686737860871",
+          "key_count": "16916609350886784860",
+          "expires_at": "778965450497462494",
+          "daily_limit": "9490259613414167620",
+          "window_start": "12259487990627954037",
+          "window_spent": "15774080254351490600",
+          "operators": [
+            "13829097784085860502",
+            "2811441597881261780",
+            "4328821312401499952",
+            "11468236248608739337",
+            "14811907536571781072",
+            "17187727288246689495",
+            "16553388811594788023",
+            "9734804624911950332"
+          ],
+          "reserved_slots_hex": "2dadf9bb487b93307aa489d40d94418b13781b29fbbdb2ba66b501e7d103f5b7"
+        }
+      },
+      {
+        "name": "pattern_trailing_bytes_ignored",
+        "data_hex": "08bda4f5721b948c270f01544cc5aa21652d4162d33e66578a6f6fc9a7df202d338a915dcb4c3ee98f36421f0f79288b68798a2797d5ed21fcb0eb3d35e0a66651de5e20337f2872e74942e43ee7eb42725b425622d6dc1911724c98b56048d03b2aab28d126afeb22c2da9496ffe50431e0df9a12fc6abe65b8195c3974c35c001ae6b69766bbd0553c7e4b2ead33aa1d9b591ad4766ee0a852ef854fb8e9ff0511815787c1e66768aa5e77839424e99438b092ee002023989b970b577187fa6ed6a43238",
+        "error": false,
+        "grant_id": "9",
+        "grant": {
+          "id": "9",
+          "owner_addr": "BC62J5LSDOKIYJYPAFKEZRNKEFSS2QLC2M7GMV4KN5X4TJ67EAW6DFT63M",
+          "status": "51",
+          "usdc_balance": "9984864976596035983",
+          "algo_balance": "3909721577828682600",
+          "open_tickets": "8757855958457983484",
+          "key_count": "12748350471813883473",
+          "expires_at": "16023279929779581671",
+          "daily_limit": "5279032672061702770",
+          "window_start": "6575913113547970833",
+          "window_spent": "8236125723325681723",
+          "operators": [
+            "3074596049372834594",
+            "14040698164540146737",
+            "16203839390637276773",
+            "13265735579238358016",
+            "1938437451009478741",
+            "4359004153187641885",
+            "11194007848628445352",
+            "5976141807995191045"
+          ],
+          "reserved_slots_hex": "11815787c1e66768aa5e77839424e99438b092ee002023989b970b577187fa6e"
+        }
+      },
+      {
+        "name": "one_byte_short",
+        "data_hex": "d23bc3ba01f88c09a34468563100f7ea9005bd8562c28cc2d2ea99b91aeaed25c442863a1f3ee82c6d998fe79723cb2b54ad183d686e3b4907eac3de939ba87f5c0acf70f3393410de83b42cd63bc99444aa22735fb98bed75dae8ca6aab1fbe28bfead32a3894509627043f3cd4781ed43c13100c6dd4e7309f275c1b56951009cd8e776d7b4acfd0ee8712e7783b5ed7e5b9736ba8086cb78718f93aa9b4e1fc2dadf9bb487b93307aa489d40d94418b13781b29fbbdb2ba66b501e7d103f5",
+        "error": true,
+        "error_message": "grant 9 box too short: 192 bytes (want 193)",
+        "grant_id": "9"
+      }
+    ],
+    "grant_keys": [
+      {
+        "name": "pattern_exact_size",
+        "data_hex": "406a202b87a1b639417da4d2e5d2090b8e4d91be8a64ae09703d7d6a20f7a61252a52b481111ef298f3d54ecd4b0cba04acc745e8e543acb50df962a866c5abd824d21d8360404d2c81f3d26246c269f0bfa49842d28d0c9ef334ec11fda5ce7aa400d33019d54068d",
+        "error": false,
+        "grant_id": "9",
+        "agent": "TUNNPFJT75D7Z2U2HJRFBTAAO722N3MP57SW6RB7SZSSD7H742TT6PCVSI",
+        "grant_key": {
+          "grant_id": "9",
+          "agent_addr": "TUNNPFJT75D7Z2U2HJRFBTAAO722N3MP57SW6RB7SZSSD7H742TT6PCVSI",
+          "status": "64",
+          "expires_at": "7647160028808755521",
+          "max_per_ticket": "9053593035434691470",
+          "daily_limit": "5589458114147387760",
+          "window_start": "4430814298228789842",
+          "window_spent": "11901685678409197967",
+          "total_limit": "4419417532600655946",
+          "total_spent": "14732504246427241296",
+          "max_open_tickets": "16111111473796398466",
+          "open_tickets": "5557961141659161288",
+          "reserved_slots_hex": "1f3d26246c269f0bfa49842d28d0c9ef334ec11fda5ce7aa400d33019d54068d"
+        }
+      },
+      {
+        "name": "pattern_trailing_bytes_ignored",
+        "data_hex": "d06becf5c4670b4732d00bf6ba50422dc401ed3f484afe5e832f9805f1d9bc0856ed0687fc35785ceb31c44d9d4253a960c4de51c32d1658242df7a5c950d1935098564a441504f4b7f6fff934a148465f7396a177f7ac9c21746ecfc626bf28b2b4d1303db0f4411fd56b98cd",
+        "error": false,
+        "grant_id": "9",
+        "agent": "TUNNPFJT75D7Z2U2HJRFBTAAO722N3MP57SW6RB7SZSSD7H742TT6PCVSI",
+        "grant_key": {
+          "grant_id": "9",
+          "agent_addr": "TUNNPFJT75D7Z2U2HJRFBTAAO722N3MP57SW6RB7SZSSD7H742TT6PCVSI",
+          "status": "208",
+          "expires_at": "7776860880453191474",
+          "max_per_ticket": "14991347064703692228",
+          "daily_limit": "138836743246732931",
+          "window_start": "3429497652540868694",
+          "window_spent": "17079488154147773675",
+          "total_limit": "3586076541111740768",
+          "total_spent": "14185865774980552740",
+          "max_open_tickets": "3312298335017210704",
+          "open_tickets": "10977042798033040567",
+          "reserved_slots_hex": "f6fff934a148465f7396a177f7ac9c21746ecfc626bf28b2b4d1303db0f4411f"
+        }
+      },
+      {
+        "name": "one_byte_short",
+        "data_hex": "406a202b87a1b639417da4d2e5d2090b8e4d91be8a64ae09703d7d6a20f7a61252a52b481111ef298f3d54ecd4b0cba04acc745e8e543acb50df962a866c5abd824d21d8360404d2c81f3d26246c269f0bfa49842d28d0c9ef334ec11fda5ce7aa400d33019d5406",
+        "error": true,
+        "error_message": "grant 9 key TUNNPFJT75D7Z2U2HJRFBTAAO722N3MP57SW6RB7SZSSD7H742TT6PCVSI box too short: 104 bytes (want 105)",
+        "grant_id": "9",
+        "agent": "TUNNPFJT75D7Z2U2HJRFBTAAO722N3MP57SW6RB7SZSSD7H742TT6PCVSI"
+      }
+    ],
+    "grant_views": [
+      {
+        "name": "active",
+        "status": "1",
+        "active": true,
+        "key_active": true,
+        "algo_balance": "100000",
+        "ticket_mbr": "34100",
+        "open_tickets": "0",
+        "free_slots": "2"
+      },
+      {
+        "name": "revoked",
+        "status": "2",
+        "active": false,
+        "key_active": false,
+        "algo_balance": "100000",
+        "ticket_mbr": "34100",
+        "open_tickets": "0",
+        "free_slots": "2"
+      },
+      {
+        "name": "unknown_status",
+        "status": "3",
+        "active": false,
+        "key_active": false,
+        "algo_balance": "100000",
+        "ticket_mbr": "34100",
+        "open_tickets": "0",
+        "free_slots": "2"
+      },
+      {
+        "name": "some_slots_taken",
+        "status": "1",
+        "active": true,
+        "key_active": true,
+        "algo_balance": "102300",
+        "ticket_mbr": "34100",
+        "open_tickets": "2",
+        "free_slots": "1"
+      },
+      {
+        "name": "every_slot_taken",
+        "status": "1",
+        "active": true,
+        "key_active": true,
+        "algo_balance": "102300",
+        "ticket_mbr": "34100",
+        "open_tickets": "3",
+        "free_slots": "0"
+      },
+      {
+        "name": "more_open_than_the_deposit_backs",
+        "status": "1",
+        "active": true,
+        "key_active": true,
+        "algo_balance": "102299",
+        "ticket_mbr": "34100",
+        "open_tickets": "3",
+        "free_slots": "0"
+      },
+      {
+        "name": "deposit_size_not_loaded",
+        "status": "1",
+        "active": true,
+        "key_active": true,
+        "algo_balance": "102300",
+        "ticket_mbr": "0",
+        "open_tickets": "0",
+        "free_slots": "0"
       }
     ]
   },
@@ -1668,27 +1946,72 @@
       {
         "amount_charged": "0",
         "max_price": "0",
+        "grant_id": "0",
         "want": "0"
       },
       {
         "amount_charged": "0",
         "max_price": "5",
+        "grant_id": "0",
         "want": "1"
       },
       {
         "amount_charged": "5",
         "max_price": "5",
+        "grant_id": "0",
         "want": "2"
       },
       {
         "amount_charged": "5",
         "max_price": "9",
+        "grant_id": "0",
         "want": "3"
       },
       {
         "amount_charged": "9",
         "max_price": "5",
+        "grant_id": "0",
         "want": "2"
+      },
+      {
+        "amount_charged": "0",
+        "max_price": "0",
+        "grant_id": "3",
+        "want": "0"
+      },
+      {
+        "amount_charged": "0",
+        "max_price": "5",
+        "grant_id": "3",
+        "want": "0"
+      },
+      {
+        "amount_charged": "5",
+        "max_price": "5",
+        "grant_id": "3",
+        "want": "2"
+      },
+      {
+        "amount_charged": "5",
+        "max_price": "9",
+        "grant_id": "3",
+        "want": "2"
+      },
+      {
+        "amount_charged": "9",
+        "max_price": "5",
+        "grant_id": "3",
+        "want": "2"
+      }
+    ],
+    "grant_settle_op_ups": [
+      {
+        "grant_id": "0",
+        "want": "0"
+      },
+      {
+        "grant_id": "3",
+        "want": "1"
       }
     ],
     "ring": [

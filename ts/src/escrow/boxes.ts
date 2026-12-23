@@ -15,6 +15,8 @@ const OPERATOR_PREFIX = utf8('o:')
 const NODE_PREFIX = utf8('n:')
 const FREE_QUOTA_PREFIX = utf8('q:')
 const TOMBSTONE_PREFIX = utf8('r')
+const GRANT_PREFIX = utf8('g:')
+const GRANT_KEY_PREFIX = utf8('k:')
 
 const TICKET_ID_SIZE = 16
 
@@ -100,6 +102,55 @@ export function freeQuotaBoxKey(payerAddr: string): Uint8Array {
 // contract deletes.
 export function tombstoneBoxKey(accountAddr: string): Uint8Array {
     return concatBytes(TOMBSTONE_PREFIX, decodeAlgorandAddress(accountAddr))
+}
+
+// grantBoxKey returns "g:" + the grant id as 8-byte big-endian: a spending
+// grant's record.
+export function grantBoxKey(grantId: bigint): Uint8Array {
+    return concatBytes(GRANT_PREFIX, be64(grantId))
+}
+
+// grantKeyBoxKey returns "k:" + grantId_be8 + the agent's raw 32-byte public
+// key: one agent's limits on one grant. The grant id comes first so
+// grantKeyBoxPrefixForGrant can prefix-scan one grant's keys.
+export function grantKeyBoxKey(grantId: bigint, agentAddr: string): Uint8Array {
+    return concatBytes(GRANT_KEY_PREFIX, be64(grantId), decodeAlgorandAddress(agentAddr))
+}
+
+// grantKeyBoxPrefixForGrant returns "k:" + grantId_be8, the prefix every agent
+// key on that grant shares.
+export function grantKeyBoxPrefixForGrant(grantId: bigint): Uint8Array {
+    return concatBytes(GRANT_KEY_PREFIX, be64(grantId))
+}
+
+/** The ticket an ending names, from its own box or the record of its open. */
+export interface EndingTicket {
+    ticketIdRaw: Uint8Array
+    operatorId: bigint
+    nodeId: bigint
+    /** The grant that paid for it; absent or 0 for a wallet ticket. */
+    grantId?: bigint
+    /** The ticket's payer: the agent, on a grant ticket. */
+    payer: string
+}
+
+// endingBoxReferences returns the boxes a call that ends a ticket names: the
+// ticket, and the operator and node records it writes metrics on. A grant
+// ticket's ending also returns the payer's share to the grant and releases the
+// agent key's slot, so it names those two.
+export function endingBoxReferences(t: EndingTicket): Uint8Array[] {
+    const refs = [ticketBoxKey(t.ticketIdRaw), operatorBoxKey(t.operatorId), nodeBoxKey(t.operatorId, t.nodeId)]
+    if (t.grantId) refs.push(grantBoxKey(t.grantId), grantKeyBoxKey(t.grantId, t.payer))
+    return refs
+}
+
+// endingAccounts returns the accounts a settle names: those its USDC transfers
+// go to, and on a wallet ticket the payer, whose pool slot it releases. A grant
+// ticket sends the agent nothing, and leaving it out is what fits the call's
+// five boxes: 2 accounts, USDC and 5 boxes are the 8 references an app call
+// can hold.
+export function endingAccounts(t: Pick<EndingTicket, 'payer' | 'grantId'>, operatorOwner: string, treasury: string): string[] {
+    return t.grantId ? [operatorOwner, treasury] : [t.payer, operatorOwner, treasury]
 }
 
 // openBoxReferences returns the box names an open() app call must reference,

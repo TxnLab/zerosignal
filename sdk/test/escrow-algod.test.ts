@@ -19,6 +19,8 @@ import {
     decodeOperatorRecord,
     decodeTicketRecord,
     freeQuotaBoxKey,
+    grantBoxKey,
+    grantKeyBoxKey,
     nodeBoxKey,
     operatorBoxKey,
     ticketBoxKey,
@@ -298,14 +300,15 @@ function u64At(size: number, off: number, v: bigint): Uint8Array {
     return b
 }
 
-function ticketBox(pendingAmount: bigint, maxPrice: bigint, owner: string): Uint8Array {
+function ticketBox(pendingAmount: bigint, maxPrice: bigint, owner: string, grantId = 0n): Uint8Array {
     const b = new Uint8Array(TICKET_RECORD_SIZE)
     const v = new DataView(b.buffer)
     b.set(algosdk.decodeAddress(owner).publicKey, 48)
     v.setBigUint64(112, maxPrice)
     v.setBigUint64(145, pendingAmount)
+    v.setBigUint64(241, grantId)
     const rec = decodeTicketRecord(b)
-    expect([rec.pendingAmount, rec.maxPrice, rec.operatorOwnerAddr]).toEqual([pendingAmount, maxPrice, owner])
+    expect([rec.pendingAmount, rec.maxPrice, rec.operatorOwnerAddr, rec.grantId]).toEqual([pendingAmount, maxPrice, owner, grantId])
     return b
 }
 
@@ -771,7 +774,7 @@ describe('AlgodEscrowChain settle calls', () => {
             fake.boxes.set(b64(ticketBoxKey(TICKET)), ticketBox(100_000n, 100_000n, boxOwner))
             await chain.settleLapsed(lapse)
             const [t] = lastSent(fake)
-            expect(t!.txn.applicationCall!.accounts.map(String)).toEqual([boxOwner, PAYER, TREASURY])
+            expect(t!.txn.applicationCall!.accounts.map(String)).toEqual([PAYER, boxOwner, TREASURY])
             expect(t!.txn.applicationCall!.foreignAssets).toEqual([USDC])
             // Payout and fee, no refund, the base op-up, the outer call.
             expect(t!.txn.fee).toBe(4n * MIN_FEE)
@@ -781,7 +784,7 @@ describe('AlgodEscrowChain settle calls', () => {
         it("takes the caller's owner and the most inners when the box can't be read", async () => {
             await chain.settleLapsed(lapse)
             const [t] = lastSent(fake)
-            expect(t!.txn.applicationCall!.accounts.map(String)).toEqual([OWNER, PAYER, TREASURY])
+            expect(t!.txn.applicationCall!.accounts.map(String)).toEqual([PAYER, OWNER, TREASURY])
             expect(t!.txn.fee).toBe(5n * MIN_FEE)
         })
 
@@ -828,6 +831,36 @@ describe('AlgodEscrowChain settle calls', () => {
         expect(t!.txn.fee).toBe(2n * MIN_FEE)
         expect(t!.txn.applicationCall!.accounts.map(String)).toEqual([PAYER, TREASURY])
         expect(t!.txn.applicationCall!.foreignAssets).toEqual([USDC])
+    })
+
+    // Go's TestGrantTicketEndings: every call that ends a grant ticket names
+    // the grant and the agent's key on it and no agent account, and funds the
+    // op-up releasing them needs. The lapse takes the grant from the box where
+    // it can read one.
+    describe('on a grant ticket', () => {
+        const GRANT = 9n
+        const NO_OWNER = algosdk.generateAccount().addr.toString()
+        const named = [ticketBoxKey(TICKET), operatorBoxKey(7n), nodeBoxKey(7n, 1n), grantBoxKey(GRANT), grantKeyBoxKey(GRANT, PAYER)]
+        const lapse = { ticketIdRaw: TICKET, operatorId: 7n, nodeId: 1n, operatorOwnerAddr: OWNER, payer: PAYER }
+
+        it.each([
+            // Two disbursements, two op-ups and the call itself.
+            ['settle', false, () => chain.settleStandalone({ ...settleCall({ maxPrice: 80_000n }), grantId: GRANT }), 5n, true],
+            ['settleLapsed, box read', true, () => chain.settleLapsed({ ...lapse, operatorOwnerAddr: NO_OWNER }), 5n, true],
+            // Not knowing the charge, it funds a third disbursement.
+            ['settleLapsed, no box', false, () => chain.settleLapsed({ ...lapse, grantId: GRANT }), 6n, true],
+            ['refundInactive', false, () => chain.refundInactive({ ticketIdRaw: TICKET, operatorId: 7n, nodeId: 1n, payer: PAYER, grantId: GRANT }), 1n, false],
+        ] as const)('%s', async (_name, withBox, send, minFees, sendsUsdc) => {
+            if (withBox) fake.boxes.set(b64(ticketBoxKey(TICKET)), ticketBox(50_000n, 80_000n, OWNER, GRANT))
+            await send()
+            const { txn } = lastSent(fake)[0]!
+            const call = txn.applicationCall!
+            // No padding: five boxes are the read budget's share already.
+            expect(call.boxes.map((b) => b64(b.name))).toEqual(named.map(b64))
+            expect(call.accounts.map(String)).toEqual(sendsUsdc ? [OWNER, TREASURY] : [])
+            expect(call.foreignAssets).toEqual(sendsUsdc ? [USDC] : [])
+            expect(txn.fee).toBe(minFees * MIN_FEE)
+        })
     })
 
     it('stops on an aborted signal before submitting', async () => {

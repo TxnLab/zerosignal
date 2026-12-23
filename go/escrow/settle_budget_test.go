@@ -12,6 +12,7 @@ const (
 	groupedEntryBudget  = 627 // the same, on a day change
 	leastSoloEntry      = 247 // a settle sent alone that finalizes, on a day change
 	maxTotalRingOpcodes = 2 * 28 * 40
+	grantRelease        = 160 // what a grant ticket adds to the target
 )
 
 // opUpsIssued is how many op-ups the compiled ensureBudget issues for target: it
@@ -90,6 +91,28 @@ func TestSettleOpUpsNeverUnderFund(t *testing.T) {
 	}
 	if got := OpUpsForRingOpcodes(0); got != 0 {
 		t.Fatalf("a same-day grouped settle must fund 0 op-ups, got %d", got)
+	}
+}
+
+// The same for a grant ticket, whose op-ups a composer adds to the rings' own.
+// The entry budgets were measured on wallet tickets, so this also asks for 100
+// opcodes to spare.
+func TestGrantSettleOpUpsNeverUnderFund(t *testing.T) {
+	if got := grantSettleOpUps(0); got != 0 {
+		t.Fatalf("a wallet ticket funds %d grant op-ups, want 0", got)
+	}
+	if got := grantSettleOpUps(1); got != 1 {
+		t.Fatalf("a grant ticket funds %d op-ups of its own, want 1", got)
+	}
+	for opcodes := uint64(0); opcodes <= maxTotalRingOpcodes; opcodes++ {
+		target := uint64(settleBaseBudget + grantRelease + opcodes)
+		funded := OpUpsForRingOpcodes(opcodes) + grantSettleOpUps(1)
+		if issued := opUpsIssued(groupedEntryBudget-100, target); funded < issued {
+			t.Fatalf("grouped settle at %d ring opcodes: funds %d op-ups, contract issues %d", opcodes, funded, issued)
+		}
+		if issued := opUpsIssued(leastSoloEntry-100, target); 1+funded < issued {
+			t.Fatalf("separate settle at %d ring opcodes: funds %d op-ups, contract issues %d", opcodes, 1+funded, issued)
+		}
 	}
 }
 

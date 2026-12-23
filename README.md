@@ -93,6 +93,7 @@ The canonical implementation; it generates every golden vector.
 | `inject` | Body mutators applied before sealing (`DefaultStoreFalse`, `DropEmptyTools`, `DropRoutingPreferences`, `InjectSafetyIdentifier`, `InjectStreamOptionsIncludeUsage`) plus `FitsContextWindow`; discovery shapes (`OperatorDetails` / `OperatorDetailsModel` / `ModelReasoning`, `TEEAdvertisement` / `TEEEvidenceBundle`). None touch message/reasoning/tool history. |
 | `tools` | Built-in tool registry + tool-loop helpers (chat/responses rewriters, frame stitchers, marker/effect/status frame marshaling). |
 | `settle` | The settlement rules every payment rail shares: the ticket view, `Classify` (what call a live ticket allows now), and the protocol fee math (`NetFee`, `ComputeFeeBreakdown`). |
+| `grant` | The spending-grant rules every payment rail shares: `Check`, whether a grant and one agent key on it would pay for a ticket now, in the contracts' order, and the `Reason` when not. |
 | `escrow` | `ZeroSignalEscrow` ABI client (embedded ARC-56 JSON). `ComposeOpen` / `ComposeSettle` / `ComposeProtest`, `VerifyOpenAppCall` / `VerifyOpenGroup`, box decoders, operator-registry helpers. |
 | `solana` | The Solana rail's wire layer: keys and base58, program derived addresses, the transaction message codec (legacy, and v0 without lookup tables), and the token and compute-budget instructions the rail needs, all checked against the transactions the `zs_escrow` program's own tests build, whose token and compute-budget instructions come from those programs' interface crates. Hand-rolled rather than `solana-go`, whose dependencies every consumer would build. `TransactionSigner` is the custody seam for a transaction signature, and `Transaction.SignWith` puts one in its signer's slot. `solana/idl` holds the program's IDL. |
 | `solana/zsescrow` | The `zs_escrow` program: its addresses, a builder per instruction (each deriving the program addresses from operator and node ids), its account and event decoders, `VerifyOpenOffer` and `VerifyRelayedAck`, the payer's checks of a node's open offer and a relayer's ack before it co-signs, and `CompleteOpenOffer` / `CompleteRelayedAck`, which run those checks and only then sign. Also the cluster presets (`ClusterPreset`: RPC endpoint and program id per cluster), which the payer SDK and the node share. |
@@ -114,7 +115,7 @@ The canonical implementation; it generates every golden vector.
 
 A port of the vectored Go packages so a browser can speak the protocol directly to a node.
 Subpaths: `wire`, `ticket`, `selection`, `pricing`, `imageprice`, `tokenize`, `transient`,
-`steering`, `relay`, `attest`, `inject`, `escrow`, `settle`, `solana`, `tools`, plus the fixtures under `testdata/*`. See
+`steering`, `relay`, `attest`, `inject`, `escrow`, `settle`, `grant`, `solana`, `tools`, plus the fixtures under `testdata/*`. See
 [`ts/README.md`](./ts/README.md).
 
 Wire-shaped types use snake_case property names matching the JSON wire format, so `JSON.stringify(envelope)` produces the bytes the Go side emits — no field-rename layer. Function names are camelCase.

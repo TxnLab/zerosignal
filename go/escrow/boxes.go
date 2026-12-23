@@ -25,12 +25,16 @@ import (
 // key (an Algorand address decodes to exactly that).
 // `r` (one byte, no colon) is the tombstone map, keyed by the 32-byte public
 // key of the account whose tombstone it is.
+// `g:` is the spending-grant map, keyed by the 8-byte big-endian grant id, and
+// `k:` the agent keys on them, keyed by grant id ‖ 32-byte agent public key.
 var (
 	ticketBoxPrefix    = []byte("t:")
 	operatorBoxPrefix  = []byte("o:")
 	nodeBoxPrefix      = []byte("n:")
 	freeQuotaBoxPrefix = []byte("q:")
 	tombstoneBoxPrefix = []byte("r")
+	grantBoxPrefix     = []byte("g:")
+	grantKeyBoxPrefix  = []byte("k:")
 )
 
 // TicketBoxKey returns the full box key for a ticket: `"t:" +
@@ -96,6 +100,63 @@ func TombstoneBoxKey(key types.Address) []byte {
 	k := make([]byte, 0, len(tombstoneBoxPrefix)+len(key))
 	k = append(k, tombstoneBoxPrefix...)
 	return append(k, key[:]...)
+}
+
+// GrantBoxKey returns the full box key for a spending grant: `"g:" +
+// grant_id_be8` (10 bytes).
+func GrantBoxKey(grantID uint64) []byte {
+	k := make([]byte, 0, len(grantBoxPrefix)+8)
+	k = append(k, grantBoxPrefix...)
+	return binary.BigEndian.AppendUint64(k, grantID)
+}
+
+// GrantKeyBoxKey returns the full box key for an agent's key on a grant:
+// `"k:" + grant_id_be8 + agent_pubkey_32` (42 bytes). The grant id comes first
+// so GrantKeyBoxPrefixForGrant can prefix-scan one grant's keys.
+func GrantKeyBoxKey(grantID uint64, agent types.Address) []byte {
+	return append(GrantKeyBoxPrefixForGrant(grantID), agent[:]...)
+}
+
+// GrantKeyBoxPrefixForGrant returns `"k:" + grant_id_be8`, the box-name prefix
+// every agent key on grantID shares.
+func GrantKeyBoxPrefixForGrant(grantID uint64) []byte {
+	k := make([]byte, 0, len(grantKeyBoxPrefix)+8+len(types.Address{}))
+	k = append(k, grantKeyBoxPrefix...)
+	return binary.BigEndian.AppendUint64(k, grantID)
+}
+
+// boxRefs names boxes of the called app.
+func boxRefs(names ...[]byte) []types.AppBoxReference {
+	refs := make([]types.AppBoxReference, len(names))
+	for i, n := range names {
+		refs[i].Name = n
+	}
+	return refs
+}
+
+// endingBoxReferences returns the boxes a call that ends a ticket names: the
+// ticket, and the operator and node records it writes metrics on. A grant
+// ticket's ending also returns the payer's share to the grant and releases the
+// agent key's slot, so it names those two. payer is the ticket's, the agent on
+// a grant ticket; grantID is 0 for a ticket a wallet paid for.
+func endingBoxReferences(ticketIDRaw []byte, operatorID, nodeID, grantID uint64, payer types.Address) []types.AppBoxReference {
+	refs := boxRefs(TicketBoxKey(ticketIDRaw), OperatorBoxKey(operatorID), NodeBoxKey(operatorID, nodeID))
+	if grantID != 0 {
+		refs = append(refs, boxRefs(GrantBoxKey(grantID), GrantKeyBoxKey(grantID, payer))...)
+	}
+	return refs
+}
+
+// endingAccounts returns the accounts a settle names: those its USDC transfers
+// go to, and on a wallet ticket the payer, whose pool slot it releases. A grant
+// ticket sends the agent nothing, and leaving it out is what fits the call's
+// five boxes: 2 accounts, USDC and 5 boxes are the 8 references an app call
+// can hold.
+func endingAccounts(payer, operatorOwner, treasury string, grantID uint64) []string {
+	if grantID != 0 {
+		return []string{operatorOwner, treasury}
+	}
+	return []string{payer, operatorOwner, treasury}
 }
 
 const (
