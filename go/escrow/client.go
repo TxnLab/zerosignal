@@ -387,7 +387,7 @@ func (c *Client) readMbrForTicket(ctx context.Context, senderAddr string) (uint6
 		SuggestedParams: sp,
 		OnComplete:      types.NoOpOC,
 		Signer:          transaction.EmptyTransactionSigner{},
-		BoxReferences:   WithReadBudget(nil),
+		BoxReferences:   WithReadBudget(nil, 0),
 	}); err != nil {
 		return 0, fmt.Errorf("escrow: atc add mbrForTicket: %w", err)
 	}
@@ -481,7 +481,7 @@ func (c *Client) ReadPayerDeposit(ctx context.Context, payerAddr string) (PayerD
 		Signer:          transaction.EmptyTransactionSigner{},
 		MethodArgs:      []any{addr},
 		ForeignAccounts: []string{payerAddr},
-		BoxReferences:   WithReadBudget(nil),
+		BoxReferences:   WithReadBudget(nil, 1),
 	}); err != nil {
 		return PayerDeposit{}, fmt.Errorf("escrow: atc add payerDeposit: %w", err)
 	}
@@ -582,7 +582,7 @@ func (c *Client) readFreeQuotaMbr(ctx context.Context, senderAddr string) (uint6
 		SuggestedParams: sp,
 		OnComplete:      types.NoOpOC,
 		Signer:          transaction.EmptyTransactionSigner{},
-		BoxReferences:   WithReadBudget(nil),
+		BoxReferences:   WithReadBudget(nil, 0),
 	}); err != nil {
 		return 0, fmt.Errorf("escrow: atc add mbrForFreeQuota: %w", err)
 	}
@@ -715,9 +715,9 @@ func (c *Client) ReadFreeAllowance(ctx context.Context, senderAddr, payerAddr st
 		ForeignAccounts: []string{payerAddr},
 		// The readonly reads freeQuotas[payer]; without the box reference the
 		// simulate fails the same way a real call would.
-		BoxReferences: []types.AppBoxReference{
+		BoxReferences: WithReadBudget([]types.AppBoxReference{
 			{AppID: 0, Name: FreeQuotaBoxKey(payer)},
-		},
+		}, 1),
 	}); err != nil {
 		return FreeAllowance{}, fmt.Errorf("escrow: atc add freeTicketAllowance: %w", err)
 	}
@@ -1114,7 +1114,8 @@ func (c *Client) ComposeOpen(
 		// tickets[ticketId]; on a FREE (MaxPrice == 0) ticket it also reads and may
 		// create freeQuotas[payer]. OpenBoxReferences includes the quota box only
 		// for a free open — see its doc for why a paid open omits it.
-		BoxReferences: OpenBoxReferences(args.OperatorID, args.NodeID, args.TicketIDRaw, payerSenderAddr, args.MaxPrice),
+		BoxReferences: WithReadBudget(
+			OpenBoxReferences(args.OperatorID, args.NodeID, args.TicketIDRaw, payerSenderAddr, args.MaxPrice), len(openAccounts)),
 		// Only the payer on ForeignAccounts (for its prepaid-pool local state).
 		// No HAY/oracle/staking refs — the fee discount is retired.
 		ForeignAccounts: openAccounts,
@@ -1298,7 +1299,8 @@ func (c *Client) ComposeOpenGroup(
 		// operators[operatorID] + nodes[operatorID,nodeID] + tickets[ticketId] are
 		// read/written by open(); the free-quota box rides along only on a free
 		// open. See OpenBoxReferences.
-		BoxReferences: OpenBoxReferences(args.OperatorID, args.NodeID, args.TicketIDRaw, payerSenderAddr, args.MaxPrice),
+		BoxReferences: WithReadBudget(
+			OpenBoxReferences(args.OperatorID, args.NodeID, args.TicketIDRaw, payerSenderAddr, args.MaxPrice), len(openAccounts)),
 		// Only the payer on ForeignAccounts (for its prepaid-pool local state),
 		// baked onto the operator-signed gtxn[1] at reserve. No HAY/oracle/
 		// staking refs — the fee discount is retired.
@@ -1572,12 +1574,13 @@ func (c *Client) ComposeSettleGroup(
 	//
 	// finalizeSettlement sizes its ensureBudget target to the revenue-ring
 	// catch-up loop a multi-day-idle settle runs. On this grouped path the entry
-	// opcode budget already clears the base target, so a steady-state settle
-	// op-ups zero times and GapOpUps is 0; the caller raises it only when it
-	// knows the node has been idle across day boundaries. Under-funding here
-	// costs nothing — the group fails admission unconfirmed and the operator's
-	// settlement watchdog re-settles via the single-app-call path, which reads
-	// the real box days. See proto/SPEC.md "Atomic settle group".
+	// opcode budget already clears the base target, so a node's second and
+	// later settles of a day op-up zero times and GapOpUps is 0. Its first
+	// settle of a day, or after idle days, op-ups at least once, and the caller
+	// must fund that through GapOpUps. Under-funding here costs nothing — the
+	// group fails admission unconfirmed and the operator's settlement watchdog
+	// re-settles via the single-app-call path, which reads the real box days.
+	// See proto/SPEC.md "Atomic settle group".
 	spOp, err := c.Algod.SuggestedParams(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("escrow: suggested params: %w", err)
@@ -1859,13 +1862,15 @@ type SettleArgs struct {
 	MaxPrice uint64
 	// GapOpUps is the number of ensureBudget op-up inner-txns to fund on the
 	// ATOMIC GROUP path (ComposeSettleGroup) beyond the outers and the
-	// disbursements. Zero at steady state: the grouped call's entry opcode
-	// budget already clears the contract's base target, so it op-ups only when
-	// the revenue-ring catch-up loop runs after a multi-day-idle settle. A
-	// caller that knows a lower bound on the boxes' bucketsLastDay derives it
-	// as GapOpUpsForIters(2 * BoundedRingGapIters(lastDay, today)); a caller
-	// that doesn't know should pass 1 for headroom. Ignored by the
-	// single-app-call composers, which read the real box days themselves.
+	// disbursements. Zero while the node and operator boxes were both last
+	// written today: the grouped call's entry opcode budget already clears the
+	// contract's base target. The node's first settle of a day op-ups at least
+	// once, more after idle days. A caller that knows a lower bound on the
+	// boxes' bucketsLastDay derives it as
+	// OpUpsForRingOpcodes(2 * BoundedRingOpcodes(lastDay, today)). For one that
+	// doesn't know, 1 covers boxes up to 9 days old, and a lastDay of 0 in that
+	// formula covers any age. Ignored by the single-app-call composers, which
+	// read the real box days themselves.
 	GapOpUps uint64
 	// OuterFeeOnly is set by a caller that read the box and expects this call
 	// not to finalize the ticket: a first half on an open box, or a half that
@@ -2054,11 +2059,11 @@ func (c *Client) ComposeSettleStandalone(ctx context.Context, args SettleArgs, s
 		// STATUS_OPEN ticket records pending and fires none, in which case the
 		// surplus is harmless. The per-turn ALGO MBR refund inner is gone — the
 		// pool slot is released by openTickets--. Pooled from the outer fee.
-		// finalize's gap-aware ensureBudget always op-ups once on this
-		// single-app-call path (its entry budget is only ~30 opcodes above the
-		// steady body); gapSettleOpUps adds inner-txns for a multi-day
-		// revenue-ring gap so a long-idle node's settle finalizes instead of
-		// reverting for want of fee (see proto/SPEC.md "Atomic settle group").
+		// finalize's ensureBudget always op-ups once on this single-app-call
+		// path; gapSettleOpUps adds inner-txns for the revenue rings of boxes
+		// last written on an earlier day, so a long-idle node's settle
+		// finalizes instead of reverting for want of fee (see proto/SPEC.md
+		// "Atomic settle group").
 		// No on-chain ed25519verify_bare in settle().
 		inners,
 	)
@@ -2188,12 +2193,12 @@ func (c *Client) ComposeSettleLapsed(ctx context.Context, args SettleLapsedArgs,
 		// operator USDC payout, treasury USDC fee), sized above from the box, + 1
 		// base finalize op-up inner. The per-turn ALGO MBR refund inner is gone —
 		// the pool slot is released by openTickets--. settleLapsed is a single app
-		// call, so finalize's gap-aware ensureBudget always op-ups once here; the
-		// base op-up funds a no-gap settle. gapSettleOpUps adds inner-txns for a
-		// multi-day revenue-ring gap (the catch-up loop a long-idle node's first
-		// lapse runs) so it finalizes instead of reverting for want of fee. See
-		// proto/SPEC.md "Atomic settle group" and finalizeSettlement's
-		// ensureBudget.
+		// call, so finalize's ensureBudget always op-ups once here, which the base
+		// op-up funds. gapSettleOpUps adds inner-txns for the revenue rings of
+		// boxes last written on an earlier day (a long-idle node's first lapse
+		// zeroes a bucket per skipped day) so it finalizes instead of reverting
+		// for want of fee. See proto/SPEC.md "Atomic settle group" and
+		// finalizeSettlement's ensureBudget.
 		inners+1+c.gapSettleOpUps(ctx, args.OperatorID, args.NodeID),
 	)
 }
@@ -2288,7 +2293,7 @@ func (c *Client) ComposeDepositMbr(ctx context.Context, amount uint64, optIn boo
 		MethodArgs: []any{
 			transaction.TransactionWithSigner{Txn: payTxn, Signer: signer},
 		},
-		BoxReferences: WithReadBudget(nil),
+		BoxReferences: WithReadBudget(nil, 0),
 	}); err != nil {
 		return CallResult{}, fmt.Errorf("escrow: atc add depositMbr: %w", err)
 	}
@@ -2436,7 +2441,7 @@ func (c *Client) submitSingleOC(ctx context.Context, methodName string, signer t
 		MethodArgs:      methodArgs,
 		ForeignAccounts: foreignAccounts,
 		ForeignAssets:   foreignAssets,
-		BoxReferences:   WithReadBudget(boxRefs),
+		BoxReferences:   WithReadBudget(boxRefs, len(foreignAccounts)+len(foreignAssets)),
 	}); err != nil {
 		return CallResult{}, fmt.Errorf("escrow: atc add %s: %w", methodName, err)
 	}

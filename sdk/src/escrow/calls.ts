@@ -42,18 +42,34 @@ export function escrowMethod(name: string): ABIMethod {
 }
 
 /**
- * The box references for an escrow call naming `names` (Go's WithReadBudget):
- * one empty reference when there are none. The escrow's programs exceed the
- * 8,192 bytes an app had before consensus v42 let an update add pages, and
- * algod charges every byte past that against the read budget of each group
- * that can reach the app. That budget is 2,048 bytes per box reference in the
- * group, empty-named ones included, and zero without one, so a call naming no
- * box is refused with "read budget exceeded", simulated or not. Every escrow
- * box is far smaller than one reference's share.
+ * The box references every escrow call carries: four cover a program at the
+ * AVM's 16 KB cap, and the fifth the boxes a call reads, which together fit in
+ * one reference's share.
  */
-export function withReadBudget(names: readonly Uint8Array[] = []): algosdk.BoxReference[] {
-    if (names.length === 0) return [{ appIndex: 0, name: new Uint8Array() }]
-    return names.map((name) => ({ appIndex: 0, name }))
+const READ_BUDGET_REFS = 5
+
+/** The AVM's limit on one app call's references of every kind: accounts, assets, apps and boxes together. */
+const MAX_APP_CALL_REFS = 8
+
+/**
+ * The box references for an escrow call naming `names` (Go's WithReadBudget):
+ * those, then enough empty references to make five, or as many as fit beside
+ * `otherRefs`, the call's account, asset and app references.
+ *
+ * The escrow's programs exceed the 8,192 bytes an app had before consensus v42
+ * let an update add pages, and algod charges every byte past that, and every
+ * byte of the boxes read, against the read budget of each group that can reach
+ * the app. That budget is 2,048 bytes per box reference in the group,
+ * empty-named ones included, so a call with too few is refused with "read
+ * budget exceeded", simulated or not. The count is fixed at what the largest
+ * program needs rather than sized to today's: the contract then grows without
+ * breaking payers that haven't upgraded.
+ */
+export function withReadBudget(names: readonly Uint8Array[] = [], otherRefs = 0): algosdk.BoxReference[] {
+    const refs = names.map((name) => ({ appIndex: 0, name }))
+    const want = Math.min(READ_BUDGET_REFS, MAX_APP_CALL_REFS - otherRefs)
+    while (refs.length < want) refs.push({ appIndex: 0, name: new Uint8Array() })
+    return refs
 }
 
 /** What every escrow call needs: the app, who sends it, who signs it, and its params (fee included). */
@@ -132,8 +148,10 @@ export function addCloseDeposit(atc: AtomicTransactionComposer, c: EscrowCallPar
  * a second one. Nothing deletes a tombstone, so its MBR never comes back.
  *
  * The call carries no note, lease, rekey or foreign reference, and its box as
- * a box reference, not an access list: a signer that checks the transaction it
- * signs field by field can rebuild exactly these bytes.
+ * a box reference, not an access list, so a signer can rebuild exactly these
+ * bytes and refuse any others. Its rebuild must include the four empty
+ * references `withReadBudget` adds after the box: a change to their number
+ * makes such a signer refuse the call until it changes too.
  */
 export function addSetTombstone(
     atc: AtomicTransactionComposer,

@@ -6,7 +6,6 @@
 package escrow
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/hex"
@@ -119,23 +118,8 @@ func TestComposeOpen_BuildsExpectedGroup(t *testing.T) {
 	// referenced — the contract touches freeQuotas[payer] only when
 	// MaxPrice == 0. See TestComposeOpen_FreeOpenReferencesQuotaBox for the
 	// free-open case where it IS present.
-	wantBoxes := []types.BoxReference{
-		{ForeignAppIdx: 0, Name: OperatorBoxKey(operatorID)},
-		{ForeignAppIdx: 0, Name: NodeBoxKey(operatorID, nodeID)},
-		{ForeignAppIdx: 0, Name: TicketBoxKey(ticketIDRaw)},
-	}
-	gotBoxes := appCall.Txn.BoxReferences
-	if len(gotBoxes) != len(wantBoxes) {
-		t.Fatalf("BoxReferences = %d entries, want %d (%+v)", len(gotBoxes), len(wantBoxes), gotBoxes)
-	}
-	for i, want := range wantBoxes {
-		if gotBoxes[i].ForeignAppIdx != want.ForeignAppIdx {
-			t.Errorf("BoxReferences[%d].ForeignAppIdx = %d, want %d", i, gotBoxes[i].ForeignAppIdx, want.ForeignAppIdx)
-		}
-		if !bytes.Equal(gotBoxes[i].Name, want.Name) {
-			t.Errorf("BoxReferences[%d].Name = %x, want %x", i, gotBoxes[i].Name, want.Name)
-		}
-	}
+	checkBoxRefs(t, "paid open", appCall.Txn, 5,
+		OperatorBoxKey(operatorID), NodeBoxKey(operatorID, nodeID), TicketBoxKey(ticketIDRaw))
 
 	// Sanity-check the gtxn[1] sender is the operator and fee = 2000
 	// (covers both outer txns via Algorand fee pooling).
@@ -214,21 +198,8 @@ func TestComposeOpen_FreeOpenReferencesQuotaBox(t *testing.T) {
 	if err := msgpack.Decode(res.SignedGroup[1], &appCall); err != nil {
 		t.Fatalf("decode app call: %v", err)
 	}
-	wantBoxes := [][]byte{
-		OperatorBoxKey(operatorID),
-		NodeBoxKey(operatorID, nodeID),
-		TicketBoxKey(ticketIDRaw),
-		FreeQuotaBoxKey(payer.Address),
-	}
-	got := appCall.Txn.BoxReferences
-	if len(got) != len(wantBoxes) {
-		t.Fatalf("BoxReferences = %d, want %d (operator + node + ticket + free-quota) (%+v)", len(got), len(wantBoxes), got)
-	}
-	for i, want := range wantBoxes {
-		if !bytes.Equal(got[i].Name, want) {
-			t.Errorf("BoxReferences[%d].Name = %x, want %x", i, got[i].Name, want)
-		}
-	}
+	checkBoxRefs(t, "free open", appCall.Txn, 5,
+		OperatorBoxKey(operatorID), NodeBoxKey(operatorID, nodeID), TicketBoxKey(ticketIDRaw), FreeQuotaBoxKey(payer.Address))
 }
 
 // TestComposeOpen_NoDiscountRefs pins that the HAY fee discount is retired: even
@@ -325,20 +296,8 @@ func TestComposeOpen_NoDiscountRefs(t *testing.T) {
 	// by KEY, not count: a missing/wrong box name is rejected by algod at admit
 	// time with an opaque "invalid Box reference", so the names are the part
 	// worth pinning.
-	wantBoxes := [][]byte{
-		OperatorBoxKey(operatorID),
-		NodeBoxKey(operatorID, 1),
-		TicketBoxKey(ticketIDRaw),
-	}
-	if len(appCall.Txn.BoxReferences) != len(wantBoxes) {
-		t.Fatalf("BoxReferences = %d, want %d (operator + node + ticket, no staking or free-quota box)",
-			len(appCall.Txn.BoxReferences), len(wantBoxes))
-	}
-	for i, want := range wantBoxes {
-		if got := appCall.Txn.BoxReferences[i].Name; !bytes.Equal(got, want) {
-			t.Errorf("BoxReferences[%d].Name = %q, want %q", i, got, want)
-		}
-	}
+	checkBoxRefs(t, "paid open", appCall.Txn, 5,
+		OperatorBoxKey(operatorID), NodeBoxKey(operatorID, 1), TicketBoxKey(ticketIDRaw))
 }
 
 func equalUint64Slice(a, b []uint64) bool {
@@ -1885,16 +1844,8 @@ func TestComposeUpdateOperatorURL_BuildsExpectedTxn(t *testing.T) {
 		t.Errorf("Fee = %d, want 1000 (one min-fee for one outer txn)", stx.Txn.Fee)
 	}
 	// updateNodeUrl references the operator box (owner/status check) and the
-	// node box (the field it rewrites) — two entries, no others.
-	if len(stx.Txn.BoxReferences) != 2 {
-		t.Fatalf("BoxReferences len = %d, want 2 (operator + node box): %+v", len(stx.Txn.BoxReferences), stx.Txn.BoxReferences)
-	}
-	if !bytes.Equal(stx.Txn.BoxReferences[0].Name, OperatorBoxKey(7)) {
-		t.Errorf("BoxReferences[0].Name = %x, want %x (OperatorBoxKey(7))", stx.Txn.BoxReferences[0].Name, OperatorBoxKey(7))
-	}
-	if !bytes.Equal(stx.Txn.BoxReferences[1].Name, NodeBoxKey(7, 3)) {
-		t.Errorf("BoxReferences[1].Name = %x, want %x (NodeBoxKey(7,3))", stx.Txn.BoxReferences[1].Name, NodeBoxKey(7, 3))
-	}
+	// node box (the field it rewrites), no others.
+	checkBoxRefs(t, "updateNodeUrl", stx.Txn, 5, OperatorBoxKey(7), NodeBoxKey(7, 3))
 	if len(stx.Txn.Accounts) != 0 {
 		t.Errorf("Accounts should be empty for updateNodeUrl (no inner payments), got %v", stx.Txn.Accounts)
 	}

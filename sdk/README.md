@@ -562,9 +562,11 @@ evidence.
 To put an escrow call in an atomic group of your own, beside legs with other signers, use
 `addDepositMbr`, `addCloseDeposit` and `addSetTombstone` from the main entry. Each adds the call,
 and the payment to the app it takes, to your `AtomicTransactionComposer` with the right method,
-box references and on-complete; the fee is yours to set. Every escrow call needs a box
-reference for the app's read budget, even one that reads no box, and `withReadBudget` supplies
-it. `simulateEscrowReads` runs up to 16 readonly calls as one simulated group and returns their
+box references and on-complete; the fee is yours to set. Every escrow call needs box references
+for the app's read budget, even one that reads no box, and `withReadBudget` supplies them: the
+boxes you name, then empty references up to five. A call that also names accounts, assets or
+apps passes how many as the second argument, since the AVM takes eight references in all.
+`simulateEscrowReads` runs up to 16 readonly calls as one simulated group and returns their
 values and the round, and `readTombstones` uses it to read whether accounts have a tombstone.
 
 ## ZeroSignal Connect

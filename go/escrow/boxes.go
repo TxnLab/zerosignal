@@ -98,31 +98,51 @@ func TombstoneBoxKey(key types.Address) []byte {
 	return append(k, key[:]...)
 }
 
-// WithReadBudget returns refs, or one empty box reference when refs is empty.
-// The escrow's programs exceed the 8,192 bytes an app had before consensus
-// v42 let an update add pages, and algod charges every byte past that against
-// the read budget of each group that can reach the app. That budget is 2,048
-// bytes per box reference in the group (empty-named ones included) and zero
-// without one, so a call naming no box is refused with "read budget
-// exceeded", simulated or not. Every escrow box is far smaller than one
-// reference's share, so a call that already names a box needs nothing more.
-func WithReadBudget(refs []types.AppBoxReference) []types.AppBoxReference {
-	if len(refs) > 0 {
+const (
+	// readBudgetRefs is the box references every escrow call carries: four
+	// cover a program at the AVM's 16 KB cap, and the fifth the boxes a call
+	// reads, which together fit in one reference's share.
+	readBudgetRefs = 5
+	// maxAppCallRefs is the AVM's limit on one app call's references of every
+	// kind: accounts, assets, apps and boxes together.
+	maxAppCallRefs = 8
+)
+
+// WithReadBudget returns refs followed by enough empty box references to make
+// readBudgetRefs, or as many as fit beside otherRefs, the call's account, asset
+// and app references.
+//
+// The escrow's programs exceed the 8,192 bytes an app had before consensus v42
+// let an update add pages, and algod charges every byte past that, and every
+// byte of the boxes read, against the read budget of each group that can reach
+// the app. That budget is 2,048 bytes per box reference in the group,
+// empty-named ones included, so a call with too few is refused with "read
+// budget exceeded", simulated or not. The count is fixed at what the largest
+// program needs rather than sized to today's: the contract then grows without
+// breaking payers and nodes that haven't upgraded.
+//
+// An unused reference costs nothing. A settle that names three accounts and
+// USDC has room for only four, which cover a program of 14,836 bytes.
+func WithReadBudget(refs []types.AppBoxReference, otherRefs int) []types.AppBoxReference {
+	want := min(readBudgetRefs, maxAppCallRefs-otherRefs)
+	if len(refs) >= want {
 		return refs
 	}
-	return []types.AppBoxReference{{}}
+	out := make([]types.AppBoxReference, want)
+	copy(out, refs)
+	return out
 }
 
-// OpenBoxReferences returns the foreign-box array for an open() app call.
-// operators[operatorID], nodes[operatorID,nodeID] and tickets[ticketIDRaw] are
-// always present — open() reads or writes all three, and a missing one is a
-// hard admission failure. The free-quota box is added ONLY on a free
-// (maxPrice == 0) open, because the contract touches freeQuotas[payer]
-// exclusively inside its `maxPrice == 0` guard: on a paid open the reference is
-// unused, and omitting it keeps the payer-derived `q:` box name (a stable
-// payer pseudonym) off the chain. Conditioning is safe because
-// VerifyOpenAppCall / VerifyOpenGroup validate ABI args only, never box
-// references.
+// OpenBoxReferences returns the boxes an open() app call names; the composers
+// pad them with WithReadBudget. operators[operatorID], nodes[operatorID,nodeID]
+// and tickets[ticketIDRaw] are always present — open() reads or writes all
+// three, and a missing one is a hard admission failure. The free-quota box is
+// added ONLY on a free (maxPrice == 0) open, because the contract touches
+// freeQuotas[payer] exclusively inside its `maxPrice == 0` guard: on a paid
+// open the reference is unused, and omitting it keeps the payer-derived `q:`
+// box name (a stable payer pseudonym) off the chain. Conditioning is safe
+// because VerifyOpenAppCall / VerifyOpenGroup validate ABI args only, never
+// box references.
 func OpenBoxReferences(operatorID, nodeID uint64, ticketIDRaw []byte, payer types.Address, maxPrice uint64) []types.AppBoxReference {
 	refs := []types.AppBoxReference{
 		{AppID: 0, Name: OperatorBoxKey(operatorID)},

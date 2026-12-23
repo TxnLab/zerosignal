@@ -277,7 +277,7 @@ func NextOperatorID(ctx context.Context, appID uint64, algodClient protoalgod.Cl
 		SuggestedParams: sp,
 		OnComplete:      types.NoOpOC,
 		Signer:          transaction.EmptyTransactionSigner{},
-		BoxReferences:   WithReadBudget(nil),
+		BoxReferences:   WithReadBudget(nil, 0),
 	}); err != nil {
 		return 0, fmt.Errorf("escrow: atc add nextOperatorIdValue: %w", err)
 	}

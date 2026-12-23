@@ -12,10 +12,14 @@ import { REVENUE_BUCKET_COUNT } from './constants.js'
 
 export { computeFeeBreakdown, netFee, type FeeBreakdown } from '../settle/fee.js'
 
-// Mirror the contract's RING_GAP_OPCODES_PER_ITER and the AVM per-app-call
-// opcode budget one op-up grants.
+// Mirror the contract's DAY_CHANGE_OPCODES and RING_GAP_OPCODES_PER_ITER, then
+// what one op-up adds to the opcode budget (700 less the 21 it costs) and what
+// the compiled ensureBudget adds to its target. Go's settle_budget.go says what
+// each is for.
+const DAY_CHANGE_OPCODES = 120n
 const RING_GAP_OPCODES_PER_ITER = 40n
-const AVM_OPCODE_BUDGET_PER_OP_UP = 700n
+const OP_UP_NET_OPCODES = 679n
+const ENSURE_BUDGET_MARGIN = 10n
 
 // settleInnerCount is an upper bound on the USDC disbursement inner-txns a
 // settle submits: operator payout and treasury fee when amountCharged > 0, and
@@ -30,31 +34,40 @@ export function settleInnerCount(amountCharged: bigint, maxPrice: bigint): bigin
     return inners
 }
 
-// ringGapIters is the number of revenue-ring catch-up iterations a settle runs
-// for a box last written on lastDay. Only safe with the box's ACTUAL
-// bucketsLastDay: the full-wrap reset makes it non-monotonic, so a staler box
-// can score fewer iterations. Given only a lower bound on lastDay, use
-// boundedRingGapIters.
-export function ringGapIters(lastDay: bigint, currentDay: bigint): bigint {
-    if (lastDay === 0n || currentDay <= lastDay) return 0n
-    const gap = currentDay - lastDay
-    if (gap >= BigInt(REVENUE_BUCKET_COUNT)) return 0n
-    return gap - 1n
+// The cost of moving a ring on by gap days, at least DAY_CHANGE_OPCODES.
+function catchUpOpcodes(gap: bigint): bigint {
+    const zeroing = (gap - 1n) * RING_GAP_OPCODES_PER_ITER
+    return zeroing > DAY_CHANGE_OPCODES ? zeroing : DAY_CHANGE_OPCODES
 }
 
-// boundedRingGapIters is ringGapIters made monotone by clamping a full-wrap gap
-// to the loop's maximum, so it upper-bounds any box written on or after lastDay.
-export function boundedRingGapIters(lastDay: bigint, currentDay: bigint): bigint {
-    if (lastDay === 0n || currentDay <= lastDay) return 0n
+// ringOpcodes is what the contract adds to its opcode target for a box whose
+// revenue ring was last written on lastDay: 0 on the same day, otherwise the
+// zeroing of the skipped days' buckets and at least DAY_CHANGE_OPCODES. Only
+// safe with the box's ACTUAL bucketsLastDay: a gap of the whole ring resets it
+// in one step, so a staler box can cost less. Given only a lower bound on
+// lastDay, use boundedRingOpcodes.
+export function ringOpcodes(lastDay: bigint, currentDay: bigint): bigint {
+    if (currentDay <= lastDay) return 0n
     const gap = currentDay - lastDay
-    if (gap < BigInt(REVENUE_BUCKET_COUNT)) return gap - 1n
-    return BigInt(REVENUE_BUCKET_COUNT) - 1n
+    if (gap >= BigInt(REVENUE_BUCKET_COUNT)) return DAY_CHANGE_OPCODES
+    return catchUpOpcodes(gap)
 }
 
-// gapOpUpsForIters converts catch-up iterations (summed over the node and
-// operator boxes) into the extra op-up inner-txns a settle must fund:
-// ceil(iters * perIter / perOpUp).
-export function gapOpUpsForIters(iters: bigint): bigint {
-    if (iters === 0n) return 0n
-    return (iters * RING_GAP_OPCODES_PER_ITER + AVM_OPCODE_BUDGET_PER_OP_UP - 1n) / AVM_OPCODE_BUDGET_PER_OP_UP
+// boundedRingOpcodes is ringOpcodes made monotone by charging a gap past the
+// ring's length for the longest catch-up rather than the reset, so it
+// upper-bounds any box written on or after lastDay.
+export function boundedRingOpcodes(lastDay: bigint, currentDay: bigint): bigint {
+    if (currentDay <= lastDay) return 0n
+    const gap = currentDay - lastDay
+    const ring = BigInt(REVENUE_BUCKET_COUNT)
+    return catchUpOpcodes(gap < ring ? gap : ring)
+}
+
+// opUpsForRingOpcodes converts ring opcodes (summed over the node and operator
+// boxes) into the op-up inner-txns a settle must fund for them:
+// ceil((opcodes + ENSURE_BUDGET_MARGIN) / OP_UP_NET_OPCODES), and 0 for none.
+// The settles sent alone add one base op-up of their own.
+export function opUpsForRingOpcodes(opcodes: bigint): bigint {
+    if (opcodes === 0n) return 0n
+    return (opcodes + ENSURE_BUDGET_MARGIN + OP_UP_NET_OPCODES - 1n) / OP_UP_NET_OPCODES
 }

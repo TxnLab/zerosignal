@@ -1691,89 +1691,129 @@
         "want": "2"
       }
     ],
-    "ring_gap": [
+    "ring": [
+      {
+        "last_day": "0",
+        "current_day": "0",
+        "ring_opcodes": "0",
+        "bounded_ring_opcodes": "0"
+      },
       {
         "last_day": "0",
         "current_day": "100",
-        "ring_gap_iters": "0",
-        "bounded_ring_gap_iters": "0"
+        "ring_opcodes": "120",
+        "bounded_ring_opcodes": "1160"
       },
       {
         "last_day": "100",
         "current_day": "100",
-        "ring_gap_iters": "0",
-        "bounded_ring_gap_iters": "0"
+        "ring_opcodes": "0",
+        "bounded_ring_opcodes": "0"
       },
       {
         "last_day": "100",
         "current_day": "99",
-        "ring_gap_iters": "0",
-        "bounded_ring_gap_iters": "0"
+        "ring_opcodes": "0",
+        "bounded_ring_opcodes": "0"
       },
       {
         "last_day": "100",
         "current_day": "101",
-        "ring_gap_iters": "0",
-        "bounded_ring_gap_iters": "0"
+        "ring_opcodes": "120",
+        "bounded_ring_opcodes": "120"
       },
       {
         "last_day": "100",
-        "current_day": "102",
-        "ring_gap_iters": "1",
-        "bounded_ring_gap_iters": "1"
+        "current_day": "104",
+        "ring_opcodes": "120",
+        "bounded_ring_opcodes": "120"
+      },
+      {
+        "last_day": "100",
+        "current_day": "105",
+        "ring_opcodes": "160",
+        "bounded_ring_opcodes": "160"
       },
       {
         "last_day": "100",
         "current_day": "129",
-        "ring_gap_iters": "28",
-        "bounded_ring_gap_iters": "28"
+        "ring_opcodes": "1120",
+        "bounded_ring_opcodes": "1120"
       },
       {
         "last_day": "100",
         "current_day": "130",
-        "ring_gap_iters": "0",
-        "bounded_ring_gap_iters": "29"
+        "ring_opcodes": "120",
+        "bounded_ring_opcodes": "1160"
       },
       {
         "last_day": "100",
         "current_day": "131",
-        "ring_gap_iters": "0",
-        "bounded_ring_gap_iters": "29"
+        "ring_opcodes": "120",
+        "bounded_ring_opcodes": "1160"
       },
       {
         "last_day": "100",
         "current_day": "500",
-        "ring_gap_iters": "0",
-        "bounded_ring_gap_iters": "29"
+        "ring_opcodes": "120",
+        "bounded_ring_opcodes": "1160"
       }
     ],
-    "gap_op_ups_for_iters": [
+    "op_ups_for_ring_opcodes": [
       {
-        "iters": "0",
+        "opcodes": "0",
         "want": "0"
       },
       {
-        "iters": "1",
+        "opcodes": "1",
         "want": "1"
       },
       {
-        "iters": "17",
+        "opcodes": "120",
         "want": "1"
       },
       {
-        "iters": "18",
+        "opcodes": "240",
+        "want": "1"
+      },
+      {
+        "opcodes": "669",
+        "want": "1"
+      },
+      {
+        "opcodes": "670",
         "want": "2"
       },
       {
-        "iters": "35",
+        "opcodes": "1348",
         "want": "2"
       },
       {
-        "iters": "36",
+        "opcodes": "1349",
         "want": "3"
       },
       {
-        "iters": "58",
+        "opcodes": "1360",
+        "want": "3"
+      },
+      {
+        "opcodes": "2027",
+        "want": "3"
+      },
+      {
+        "opcodes": "2028",
+        "want": "4"
+      },
+      {
+        "opcodes": "2080",
+        "want": "4"
+      },
+      {
+        "opcodes": "2240",
+        "want": "4"
+      },
+      {
+        "opcodes": "2320",
         "want": "4"
       }
     ]

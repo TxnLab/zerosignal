@@ -17,10 +17,10 @@ import {
     decodeOperatorRecord,
     decodeTicketRecord,
     freeQuotaBoxKey,
-    gapOpUpsForIters,
     nodeBoxKey,
+    opUpsForRingOpcodes,
     operatorBoxKey,
-    ringGapIters,
+    ringOpcodes,
     settleInnerCount,
     ticketBoxKey,
 } from '@txnlab/zs-proto/escrow'
@@ -543,26 +543,27 @@ export class AlgodEscrowChain implements EscrowChain {
     // ---- plumbing ----
 
     /**
-     * The extra finalize op-ups a single-call settle funds for the revenue
-     * ring's catch-up on the node and operator boxes (Go's gapSettleOpUps).
-     * Best effort: an unreadable or absent box adds none.
+     * The extra finalize op-ups a single-call settle funds, beyond its base
+     * one, for the revenue rings of a node or operator box last written on an
+     * earlier day (Go's gapSettleOpUps). Best effort: an unreadable or absent
+     * box adds none.
      */
     async #gapSettleOpUps(operatorId: bigint, nodeId: bigint, signal?: AbortSignal): Promise<bigint> {
         const today = BigInt(Math.floor(this.#clock() / 1000)) / SECONDS_PER_DAY
-        let iters = 0n
+        let opcodes = 0n
         try {
             const box = await this.#algod.getApplicationBoxByName(this.#appId, nodeBoxKey(operatorId, nodeId)).do(undefined, this.#opts(signal))
-            iters += ringGapIters(decodeNodeRecord(operatorId, nodeId, box.value).bucketsLastDay, today)
+            opcodes += ringOpcodes(decodeNodeRecord(operatorId, nodeId, box.value).bucketsLastDay, today)
         } catch {
             // None.
         }
         try {
             const box = await this.#algod.getApplicationBoxByName(this.#appId, operatorBoxKey(operatorId)).do(undefined, this.#opts(signal))
-            iters += ringGapIters(decodeOperatorRecord(operatorId, box.value).bucketsLastDay, today)
+            opcodes += ringOpcodes(decodeOperatorRecord(operatorId, box.value).bucketsLastDay, today)
         } catch {
             // None.
         }
-        return gapOpUpsForIters(iters)
+        return opUpsForRingOpcodes(opcodes)
     }
 
     /** One app call signed by the payer, its fee pooling c.inners (Go's submitSingleOC). */
@@ -571,6 +572,9 @@ export class AlgodEscrowChain implements EscrowChain {
         signal?.throwIfAborted()
         const sp = await this.#params(signal)
         const fee = BigInt(sp.minFee) * (1n + c.inners)
+        const accounts = c.accounts ?? []
+        // Asset 0 is no asset, and the AVM refuses it as a reference.
+        const assets = (c.assets ?? []).filter((a) => a !== 0n)
         const atc = new AtomicTransactionComposer()
         atc.addMethodCall({
             appID: this.#appId,
@@ -579,10 +583,9 @@ export class AlgodEscrowChain implements EscrowChain {
             sender: payer,
             suggestedParams: { ...sp, flatFee: true, fee },
             onComplete: c.onComplete ?? OnApplicationComplete.NoOpOC,
-            appAccounts: c.accounts ?? [],
-            // Asset 0 is no asset, and the AVM refuses it as a reference.
-            appForeignAssets: (c.assets ?? []).filter((a) => a !== 0n),
-            boxes: withReadBudget(c.boxes ?? []),
+            appAccounts: accounts,
+            appForeignAssets: assets,
+            boxes: withReadBudget(c.boxes ?? [], accounts.length + assets.length),
             signer: this.#txnSigner(),
         })
         const [txid] = await this.#submit(c.method, atc, 1, signal)
@@ -730,7 +733,7 @@ export async function simulateReadonly(
 export interface EscrowReadCall {
     method: string
     args?: algosdk.ABIArgument[]
-    /** The boxes it reads; none gets the read budget's empty reference. */
+    /** The boxes it reads. `withReadBudget` adds the empty references every call needs. */
     boxes?: Uint8Array[]
     accounts?: string[]
 }
@@ -805,7 +808,7 @@ async function simulateCalls(
             sender,
             suggestedParams: sp,
             appAccounts: c.accounts ?? [],
-            boxes: withReadBudget(c.boxes ?? []),
+            boxes: withReadBudget(c.boxes ?? [], c.accounts?.length),
             signer,
         })
         return m

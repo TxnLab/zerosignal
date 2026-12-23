@@ -646,21 +646,22 @@ describe('AlgodEscrowChain pool writes', () => {
         expect(t!.txn.applicationCall!.onComplete).toBe(OnApplicationComplete.CloseOutOC)
     })
 
-    // Go's TestCallsWithoutBoxesCarryAReadBudget: the escrow's programs exceed
-    // 8,192 bytes, and algod refuses a group reaching it with no box reference.
+    // Go's TestEscrowCallsCarryAReadBudget: algod refuses a group whose box
+    // references don't cover the escrow's program past 8,192 bytes.
     it('gives every call naming no box a read budget', async () => {
         fake.simAnswers.payerDeposit = { value: [0n, 0n] }
         fake.simAnswers.mbrForTicket = { value: 115_300n }
         await chain.readPayerDeposit(PAYER)
         await chain.ticketMbr()
-        expect(fake.simulatedBoxes).toEqual({ payerDeposit: 1, mbrForTicket: 1 })
+        expect(fake.simulatedBoxes).toEqual({ payerDeposit: 5, mbrForTicket: 5 })
 
+        const empty = Array.from({ length: 5 }, () => ({ appIndex: 0n, name: new Uint8Array() }))
         await chain.depositMbr(PAYER, 115_300n, false)
-        expect(lastSent(fake)[1]!.txn.applicationCall!.boxes).toEqual([{ appIndex: 0n, name: new Uint8Array() }])
+        expect(lastSent(fake)[1]!.txn.applicationCall!.boxes).toEqual(empty)
         await chain.withdrawMbr(PAYER, 1n)
-        expect(lastSent(fake)[0]!.txn.applicationCall!.boxes).toEqual([{ appIndex: 0n, name: new Uint8Array() }])
+        expect(lastSent(fake)[0]!.txn.applicationCall!.boxes).toEqual(empty)
         await chain.closeDeposit(PAYER)
-        expect(lastSent(fake)[0]!.txn.applicationCall!.boxes).toEqual([{ appIndex: 0n, name: new Uint8Array() }])
+        expect(lastSent(fake)[0]!.txn.applicationCall!.boxes).toEqual(empty)
     })
 
     it('signs only as its own payer', async () => {
@@ -679,8 +680,10 @@ describe('AlgodEscrowChain settle calls', () => {
         expect(t!.txn.sender.toString()).toBe(PAYER)
         expect(call.accounts.map(String)).toEqual([PAYER, OWNER, TREASURY])
         expect(call.foreignAssets).toEqual([USDC])
+        // Three accounts and the asset leave room for four of the eight
+        // references, so the read-budget padding stops there.
         expect(call.boxes.map((b) => b64(b.name))).toEqual(
-            [ticketBoxKey(TICKET), operatorBoxKey(7n), nodeBoxKey(7n, 1n)].map(b64),
+            [ticketBoxKey(TICKET), operatorBoxKey(7n), nodeBoxKey(7n, 1n), new Uint8Array()].map(b64),
         )
         // Payout, fee and refund, finalize's op-up, the outer call.
         expect(t!.txn.fee).toBe(5n * MIN_FEE)
@@ -693,7 +696,7 @@ describe('AlgodEscrowChain settle calls', () => {
     it('sizes the settle fee to what it disburses and to the revenue-ring catch-up', async () => {
         await chain.settleStandalone(settleCall({ amountCharged: 0n, maxPrice: 0n }))
         expect(lastSent(fake)[0]!.txn.fee).toBe(2n * MIN_FEE)
-        // 4 + 14 catch-up iterations at 40 opcodes each: two 700-opcode op-ups.
+        // 4 + 14 catch-up iterations at 40 opcodes each: two op-ups of 679.
         fake.boxes.set(b64(nodeBoxKey(7n, 1n)), nodeBox(TODAY - 5n))
         fake.boxes.set(b64(operatorBoxKey(7n)), operatorBox(TODAY - 15n))
         await chain.settleStandalone(settleCall({ amountCharged: 0n, maxPrice: 0n }))

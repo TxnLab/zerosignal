@@ -20,9 +20,8 @@ import {
     decodeNodeRecord,
     decodeOperatorRecord,
     decodeTicketRecord,
-    boundedRingGapIters,
+    boundedRingOpcodes,
     freeQuotaBoxKey,
-    gapOpUpsForIters,
     nodeBoxKey,
     nodeBoxPrefix,
     nodeBoxPrefixForOperator,
@@ -31,11 +30,12 @@ import {
     NODE_RECORD_SIZE,
     NodeBaseUrlEncodingError,
     openBoxReferences,
+    opUpsForRingOpcodes,
     OPERATOR_RECORD_SIZE,
     operatorBoxKey,
     operatorBoxPrefix,
     operatorIdFromBoxName,
-    ringGapIters,
+    ringOpcodes,
     settleInnerCount,
     TICKET_RECORD_SIZE,
     ticketBoxKey,
@@ -105,8 +105,8 @@ describe('escrow_vectors.json', () => {
             v.revenue_windows,
             v.classify,
             v.fees.settle_inner_count,
-            v.fees.ring_gap,
-            v.fees.gap_op_ups_for_iters,
+            v.fees.ring,
+            v.fees.op_ups_for_ring_opcodes,
         ]) {
             expect(Array.isArray(section) && section.length > 0).toBe(true)
         }
@@ -305,16 +305,16 @@ describe('escrow_vectors.json', () => {
                 expect(String(settleInnerCount(BigInt(c.amount_charged), BigInt(c.max_price)))).toBe(c.want)
             })
         }
-        for (const c of v.fees.ring_gap) {
-            it(`ring gap ${c.last_day} → ${c.current_day}`, () => {
+        for (const c of v.fees.ring) {
+            it(`ring opcodes ${c.last_day} → ${c.current_day}`, () => {
                 const [last, cur] = [BigInt(c.last_day), BigInt(c.current_day)]
-                expect(String(ringGapIters(last, cur))).toBe(c.ring_gap_iters)
-                expect(String(boundedRingGapIters(last, cur))).toBe(c.bounded_ring_gap_iters)
+                expect(String(ringOpcodes(last, cur))).toBe(c.ring_opcodes)
+                expect(String(boundedRingOpcodes(last, cur))).toBe(c.bounded_ring_opcodes)
             })
         }
-        for (const c of v.fees.gap_op_ups_for_iters) {
-            it(`gapOpUpsForIters(${c.iters})`, () => {
-                expect(String(gapOpUpsForIters(BigInt(c.iters)))).toBe(c.want)
+        for (const c of v.fees.op_ups_for_ring_opcodes) {
+            it(`opUpsForRingOpcodes(${c.opcodes})`, () => {
+                expect(String(opUpsForRingOpcodes(BigInt(c.opcodes)))).toBe(c.want)
             })
         }
     })

@@ -5,114 +5,114 @@ import (
 	"time"
 )
 
-// Gap-aware op-up sizing for the single-app-call settle paths (settleLapsed and
-// the standalone operator/ack settle). These MIRROR finalizeSettlement's
-// gap-aware ensureBudget in zerosignal-contracts' algorand/contracts/ZeroSignalEscrow.algo.ts
-// (target = SETTLE_BASE_BUDGET + ringGapIters*RING_GAP_OPCODES_PER_ITER) — keep
-// them in lockstep with that contract. The contract sizes its opcode-budget
-// op-up to the daily-revenue ring's catch-up loop a multi-day-gap settle will
-// run; the off-chain composer must fund the matching inner-txn fees (the op-ups
-// draw from group credit), or a long-idle node's first settle reverts for want
-// of fee. The grouped happy path is unaffected — it carries far more pooled
-// budget and does not op-up at steady state (see ComposeSettleGroup).
+// Op-up sizing for the settle fee. finalizeSettlement tops its opcode budget up
+// to SETTLE_BASE_BUDGET plus revenueRingOpcodes for the node box and for the
+// operator box (zerosignal-contracts' algorand/contracts/ZeroSignalEscrow.algo.ts),
+// and each op-up is an inner-txn paid from the group's pooled fee. A composer
+// that funds fewer than the contract issues has its settle refused, so the
+// constants and ringOpcodes below MIRROR the contract's: change them together,
+// the mirror released first.
+//
+// They size wallet tickets only. The contract's target is higher for a ticket
+// paid from a spending grant (GRANT_RELEASE_OPCODES), which nothing here opens.
 const (
+	// dayChangeOpcodes mirrors the contract's DAY_CHANGE_OPCODES, what it adds
+	// for a box last written on an earlier day. It is not a measured cost: it
+	// is large enough that a grouped settle, which has no opcodes to spare for
+	// moving a ring to a new day, always op-ups on one.
+	dayChangeOpcodes = 120
 	// ringGapOpcodesPerIter mirrors the contract's RING_GAP_OPCODES_PER_ITER:
 	// an upper bound on the opcode cost of ONE revenue-ring catch-up iteration
 	// (bucket zeroing), which the contract runs on BOTH the node and operator
 	// boxes.
 	ringGapOpcodesPerIter = 40
-	// avmOpcodeBudgetPerOpUp is the opcode budget one ensureBudget op-up
-	// inner-txn grants (the AVM per-app-call dynamic opcode budget).
-	avmOpcodeBudgetPerOpUp = 700
+	// opUpNetOpcodes is what one ensureBudget op-up adds to the budget: the 700
+	// opcodes the AVM grants an app call, less the 20 its loop spends issuing
+	// the call and the 1 the call itself runs.
+	opUpNetOpcodes = 679
+	// ensureBudgetMargin is what the compiled ensureBudget adds to the target
+	// it is given.
+	ensureBudgetMargin = 10
 )
 
-// ringGapIters mirrors ZeroSignalEscrow.revenueRingGapIters: the number of
-// bucket-zeroing iterations the daily-revenue catch-up loop runs for a box last
-// written on day lastDay, evaluated at currentDay. 0 on the first write
-// (lastDay==0), same-day, or a full-wrap gap (>= RevenueBucketCount, the O(1)
-// reset branch); otherwise gap-1. Keep in lockstep with the contract loop.
+// ringOpcodes mirrors ZeroSignalEscrow.revenueRingOpcodes: what the contract
+// adds to its opcode target for a box whose revenue ring was last written on
+// day lastDay, evaluated at currentDay. 0 on the same day; otherwise the
+// zeroing of the skipped days' buckets, and at least dayChangeOpcodes. A gap of
+// the ring's whole length or more resets it in one step, so it costs only
+// dayChangeOpcodes, as does a box never written (lastDay 0).
 //
-// Exact, and only safe to call with a box's ACTUAL bucketsLastDay. The wrap
-// short-circuit makes it non-monotonic in lastDay — a staler box can score
-// FEWER iterations than a fresher one — so a caller holding only a lower bound
-// on lastDay must use BoundedRingGapIters instead.
-func ringGapIters(lastDay, currentDay uint64) uint64 {
-	if lastDay == 0 || currentDay <= lastDay {
+// Exact, and only safe to call with a box's ACTUAL bucketsLastDay. The reset
+// makes it non-monotonic in lastDay (a staler box can score FEWER opcodes than
+// a fresher one), so a caller holding only a lower bound on lastDay must use
+// BoundedRingOpcodes instead.
+func ringOpcodes(lastDay, currentDay uint64) uint64 {
+	if currentDay <= lastDay {
 		return 0
 	}
 	gap := currentDay - lastDay
 	if gap >= RevenueBucketCount {
-		return 0
+		return dayChangeOpcodes
 	}
-	return gap - 1
+	return max(dayChangeOpcodes, (gap-1)*ringGapOpcodesPerIter)
 }
 
-// BoundedRingGapIters is the monotone upper-bound form of ringGapIters, for
+// BoundedRingOpcodes is the monotone upper-bound form of ringOpcodes, for
 // callers that know only a LOWER bound on a box's bucketsLastDay (e.g. a node
 // tracking the day of its own last settle, which pins both its node box and its
-// operator rollup at or after that day). It clamps a full-wrap gap to the
-// loop's maximum RevenueBucketCount-1 iterations rather than taking the
-// contract's O(1) reset branch.
+// operator rollup at or after that day). It charges a gap past the ring's
+// length for the longest catch-up rather than for the contract's one-step
+// reset.
 //
-// The clamp is what makes it usable as a bound: with the reset short-circuit,
-// a 40-day-stale box scores 0 while a 20-day-stale box scores 19, so
-// ringGapIters(lowerBound) can UNDER-state the iterations of a fresher box and
-// under-fund the fee. Here, for any actual day d >= lastDay,
-// ringGapIters(d, currentDay) <= BoundedRingGapIters(lastDay, currentDay).
-func BoundedRingGapIters(lastDay, currentDay uint64) uint64 {
-	if lastDay == 0 || currentDay <= lastDay {
+// That is what makes it usable as a bound: a 40-day-stale box resets for
+// dayChangeOpcodes while a 20-day-stale box zeroes 19 buckets, so
+// ringOpcodes(lowerBound) can UNDER-state a fresher box and under-fund the fee.
+// Here, for any actual day d >= lastDay,
+// ringOpcodes(d, currentDay) <= BoundedRingOpcodes(lastDay, currentDay).
+func BoundedRingOpcodes(lastDay, currentDay uint64) uint64 {
+	if currentDay <= lastDay {
 		return 0
 	}
-	if gap := currentDay - lastDay; gap < RevenueBucketCount {
-		return gap - 1
-	}
-	return RevenueBucketCount - 1
+	gap := min(currentDay-lastDay, RevenueBucketCount)
+	return max(dayChangeOpcodes, (gap-1)*ringGapOpcodesPerIter)
 }
 
-// GapOpUpsForIters converts a total catch-up iteration count (summed across the
-// node + operator boxes) into the number of EXTRA finalize op-up inner-txns to
-// fund. ceil(iters * perIter / perOpUp).
+// OpUpsForRingOpcodes converts ring opcodes (summed across the node + operator
+// boxes) into the number of finalize op-up inner-txns to fund for them:
+// ceil((opcodes + ensureBudgetMargin) / opUpNetOpcodes), and 0 for none.
 //
-// The single-app-call finalize always issues one base op-up, which already
-// covers the contract SETTLE_BASE_BUDGET; only the gap term is extra. This
-// over-funds slightly by design (the contract's base budget leaves ~1 op-up of
-// headroom), so a small miscount — e.g. from off-chain/on-chain day-boundary
-// skew — cannot under-fund.
-//
-// The grouped settle issues NO base op-up (its entry opcode budget already
-// clears SETTLE_BASE_BUDGET; see the constant's docblock in the contract), yet
-// the same conversion bounds it: ensureBudget op-ups until the remaining budget
-// reaches SETTLE_BASE_BUDGET + iters*perIter, so with an available budget of at
-// least SETTLE_BASE_BUDGET the op-ups it issues are at most
-// ceil(iters*perIter / perOpUp) — exactly this value, and 0 at iters == 0.
-func GapOpUpsForIters(iters uint64) uint64 {
-	if iters == 0 {
+// The single-app-call settles add one base op-up of their own for
+// SETTLE_BASE_BUDGET, which their entry budget doesn't cover. The grouped
+// settle needs no base op-up. When both boxes were last written today it
+// arrives with the whole target, margin included. Otherwise it arrives with at
+// least SETTLE_BASE_BUDGET, so this many op-ups always reach the target.
+func OpUpsForRingOpcodes(opcodes uint64) uint64 {
+	if opcodes == 0 {
 		return 0
 	}
-	return (iters*ringGapOpcodesPerIter + avmOpcodeBudgetPerOpUp - 1) / avmOpcodeBudgetPerOpUp
+	return (opcodes + ensureBudgetMargin + opUpNetOpcodes - 1) / opUpNetOpcodes
 }
 
 // gapSettleOpUps reads the node + operator boxes' bucketsLastDay and returns the
-// extra finalize op-up inner-txns a single-app-call settle must fund so it does
-// not revert on group credit when finalize tops the opcode budget up for the
-// revenue-ring catch-up loop. Both boxes run that loop, so their iteration
-// counts are summed.
+// extra finalize op-up inner-txns a single-app-call settle must fund, beyond its
+// base one, so it does not revert on group credit when finalize tops the opcode
+// budget up for the two revenue rings.
 //
 // Best-effort: a box-read error or an absent box (mid-flight unregister, which
-// the contract skips too) contributes 0. The base fee still covers the common
-// no-gap settle; the worst case is the pre-feature behavior — a fee-short revert
-// on a rare long-gap settle, which the driver's retry / lapse backstop
-// re-attempts. Day bucketing uses wall-clock time, which mirrors the contract's
-// Global.latestTimestamp closely enough for fee sizing (the result
-// over-provisions, so a sub-day clock skew never under-funds).
+// the contract skips too) contributes 0. The base op-up alone still covers a
+// day change; the worst case is a fee-short revert on a rare long-gap settle,
+// which the driver's retry / lapse backstop re-attempts. Day bucketing uses
+// wall-clock time, which mirrors the contract's Global.latestTimestamp closely
+// enough for fee sizing: the base op-up also covers a settle that lands just
+// after midnight.
 func (c *Client) gapSettleOpUps(ctx context.Context, operatorID, nodeID uint64) uint64 {
 	currentDay := uint64(time.Now().Unix()) / SecondsPerDay
-	var iters uint64
+	var opcodes uint64
 	if node, err := ReadNodeBox(ctx, c.AppID, operatorID, nodeID, c.Algod); err == nil && node != nil {
-		iters += ringGapIters(node.BucketsLastDay, currentDay)
+		opcodes += ringOpcodes(node.BucketsLastDay, currentDay)
 	}
 	if op, err := ReadOperatorBox(ctx, c.AppID, operatorID, c.Algod); err == nil && op != nil {
-		iters += ringGapIters(op.BucketsLastDay, currentDay)
+		opcodes += ringOpcodes(op.BucketsLastDay, currentDay)
 	}
-	return GapOpUpsForIters(iters)
+	return OpUpsForRingOpcodes(opcodes)
 }

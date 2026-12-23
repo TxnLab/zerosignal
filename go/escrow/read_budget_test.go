@@ -6,6 +6,7 @@
 package escrow
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"io"
@@ -23,20 +24,66 @@ import (
 	protoalgod "github.com/TxnLab/zerosignal/go/algod"
 )
 
-func TestWithReadBudget(t *testing.T) {
-	if got := WithReadBudget(nil); len(got) != 1 || got[0].AppID != 0 || len(got[0].Name) != 0 {
-		t.Errorf("WithReadBudget(nil) = %+v, want one empty reference", got)
+// checkBoxRefs checks that tx names exactly these boxes, in order, then empty
+// references up to total.
+func checkBoxRefs(t *testing.T, what string, tx types.Transaction, total int, named ...[]byte) {
+	t.Helper()
+	got := tx.BoxReferences
+	if len(got) != total {
+		t.Fatalf("%s carries %d box references, want %d (%+v)", what, len(got), total, got)
 	}
-	named := []types.AppBoxReference{{Name: []byte("t:x")}}
-	if got := WithReadBudget(named); len(got) != 1 || string(got[0].Name) != "t:x" {
-		t.Errorf("WithReadBudget(named) = %+v, want it unchanged", got)
+	for i, ref := range got {
+		var want []byte
+		if i < len(named) {
+			want = named[i]
+		}
+		if ref.ForeignAppIdx != 0 || !bytes.Equal(ref.Name, want) {
+			t.Errorf("%s: box reference %d = {%d, %q}, want {0, %q}", what, i, ref.ForeignAppIdx, ref.Name, want)
+		}
 	}
 }
 
-// Every escrow call that names no box of its own must still carry a box
-// reference: the escrow's programs exceed 8,192 bytes, and algod refuses a
-// group that reaches it with no read budget, simulated or sent.
-func TestCallsWithoutBoxesCarryAReadBudget(t *testing.T) {
+func TestWithReadBudget(t *testing.T) {
+	box := func(names ...string) []types.AppBoxReference {
+		var refs []types.AppBoxReference
+		for _, n := range names {
+			refs = append(refs, types.AppBoxReference{Name: []byte(n)})
+		}
+		return refs
+	}
+	for _, tc := range []struct {
+		name  string
+		refs  []types.AppBoxReference
+		other int
+		want  []string
+	}{
+		{"no box", nil, 0, []string{"", "", "", "", ""}},
+		{"no box beside three references", nil, 3, []string{"", "", "", "", ""}},
+		{"one box", box("a"), 1, []string{"a", "", "", "", ""}},
+		{"three boxes beside four references: only one more fits", box("a", "b", "c"), 4, []string{"a", "b", "c", ""}},
+		{"three boxes beside five references: none fits", box("a", "b", "c"), 5, []string{"a", "b", "c"}},
+		{"already five", box("a", "b", "c", "d", "e"), 0, []string{"a", "b", "c", "d", "e"}},
+		{"already more", box("a", "b", "c", "d", "e", "f"), 0, []string{"a", "b", "c", "d", "e", "f"}},
+		{"more references than the AVM takes: left for algod to refuse", box("a"), 9, []string{"a"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := WithReadBudget(tc.refs, tc.other)
+			if len(got) != len(tc.want) {
+				t.Fatalf("got %d references, want %d (%+v)", len(got), len(tc.want), got)
+			}
+			for i, want := range tc.want {
+				if got[i].AppID != 0 || string(got[i].Name) != want {
+					t.Errorf("reference %d = %+v, want %q", i, got[i], want)
+				}
+			}
+		})
+	}
+}
+
+// Every escrow call must carry the box references a program larger than
+// today's needs: algod refuses one whose group has too little read budget,
+// simulated or sent, so a call left out breaks when the contract next grows.
+func TestEscrowCallsCarryAReadBudget(t *testing.T) {
 	const appID = uint64(1234)
 	var simulated []types.Transaction
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -76,6 +123,10 @@ func TestCallsWithoutBoxesCarryAReadBudget(t *testing.T) {
 	ctx := context.Background()
 	acct := crypto.GenerateAccount()
 	addr := acct.Address.String()
+	c.TicketMbr = 115_300
+	c.UsdcAssetID = 31566704
+	c.Treasury = crypto.GenerateAccount().Address.String()
+	owner := crypto.GenerateAccount().Address.String()
 
 	// The fake refuses each simulate after recording it, so these reads
 	// fail; the count below catches one that returned before simulating.
@@ -83,38 +134,69 @@ func TestCallsWithoutBoxesCarryAReadBudget(t *testing.T) {
 	_, _ = c.ReadPayerDeposit(ctx, addr)
 	_, _ = c.readFreeQuotaMbr(ctx, addr)
 	_, _ = NextOperatorID(ctx, appID, ac, addr)
-	if len(simulated) != 4 {
-		t.Fatalf("simulated %d calls, want 4", len(simulated))
+	_, _ = c.ReadFreeAllowance(ctx, addr, addr)
+	if len(simulated) != 5 {
+		t.Fatalf("simulated %d calls, want 5", len(simulated))
 	}
-	budgetRef := func(tx types.Transaction) bool {
-		return len(tx.BoxReferences) == 1 && tx.BoxReferences[0].ForeignAppIdx == 0 && len(tx.BoxReferences[0].Name) == 0
+	for i, tx := range simulated[:4] {
+		checkBoxRefs(t, "simulated call "+string(rune('0'+i)), tx, 5)
 	}
-	for i, tx := range simulated {
-		if !budgetRef(tx) {
-			t.Errorf("simulated call %d carries %+v, want one empty box reference", i, tx.BoxReferences)
-		}
+	checkBoxRefs(t, "freeTicketAllowance", simulated[4], 5, FreeQuotaBoxKey(acct.Address))
+
+	id := make([]byte, 16)
+	signer := transaction.BasicAccountTransactionSigner{Account: acct}
+	escrowBoxes := [][]byte{TicketBoxKey(id), OperatorBoxKey(7), NodeBoxKey(7, 3)}
+	settle := SettleArgs{
+		TicketIDRaw: id, AmountCharged: 5, MaxPrice: 9, OutputUsageType: 1,
+		PayerAddr: addr, OperatorOwnerAddr: owner, OperatorID: 7, NodeID: 3,
+	}
+	for _, tc := range []struct {
+		name  string
+		total int
+		boxes [][]byte
+		call  func() (CallResult, error)
+	}{
+		{"depositMbr", 5, nil, func() (CallResult, error) { return c.ComposeDepositMbr(ctx, 100_000, true, signer, addr) }},
+		{"withdrawMbr", 5, nil, func() (CallResult, error) { return c.ComposeWithdrawMbr(ctx, 100_000, signer, addr) }},
+		{"closeDeposit", 5, nil, func() (CallResult, error) { return c.ComposeCloseDeposit(ctx, signer, addr) }},
+		{"updateNodeUrl", 5, [][]byte{OperatorBoxKey(7), NodeBoxKey(7, 3)}, func() (CallResult, error) {
+			return c.ComposeUpdateNodeURL(ctx, UpdateNodeURLArgs{OperatorID: 7, NodeID: 3, BaseURL: "https://n.example"}, signer, addr)
+		}},
+		// Three accounts and USDC beside the boxes: 8 references in all.
+		{"settle", 4, escrowBoxes, func() (CallResult, error) { return c.ComposeSettleStandalone(ctx, settle, signer, addr) }},
+		{"settleLapsed", 4, escrowBoxes, func() (CallResult, error) {
+			return c.ComposeSettleLapsed(ctx, SettleLapsedArgs{TicketIDRaw: id, OperatorID: 7, NodeID: 3, OperatorOwnerAddr: owner, PayerAddr: addr}, signer, addr)
+		}},
+		{"refundInactive", 5, escrowBoxes, func() (CallResult, error) {
+			return c.ComposeRefundInactive(ctx, RefundInactiveArgs{TicketIDRaw: id, OperatorID: 7, NodeID: 3, PayerAddr: addr}, signer, addr)
+		}},
+		{"protest", 5, escrowBoxes, func() (CallResult, error) {
+			return c.ComposeProtest(ctx, ProtestArgs{TicketIDRaw: id, ReceiptSig: make([]byte, 64), ReasonCode: 1, OperatorID: 7, NodeID: 3}, signer, addr)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res, err := tc.call()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var stx types.SignedTxn
+			if err := msgpack.Decode(res.SignedTxn, &stx); err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+			checkBoxRefs(t, tc.name, stx.Txn, tc.total, tc.boxes...)
+			if n := len(stx.Txn.BoxReferences) + len(stx.Txn.Accounts) + len(stx.Txn.ForeignAssets) + len(stx.Txn.ForeignApps); n > 8 {
+				t.Errorf("%d references in all, and the AVM takes 8", n)
+			}
+		})
 	}
 
-	signer := transaction.BasicAccountTransactionSigner{Account: acct}
-	deposit, err := c.ComposeDepositMbr(ctx, 100_000, true, signer, addr)
+	// The co-signed settle has no padding: its two calls name three boxes
+	// each, six references for the group.
+	group, err := c.ComposeSettleGroup(ctx, settle, signer, addr)
 	if err != nil {
-		t.Fatalf("ComposeDepositMbr: %v", err)
+		t.Fatal(err)
 	}
-	withdraw, err := c.ComposeWithdrawMbr(ctx, 100_000, signer, addr)
-	if err != nil {
-		t.Fatalf("ComposeWithdrawMbr: %v", err)
-	}
-	closeOut, err := c.ComposeCloseDeposit(ctx, signer, addr)
-	if err != nil {
-		t.Fatalf("ComposeCloseDeposit: %v", err)
-	}
-	for name, res := range map[string]CallResult{"depositMbr": deposit, "withdrawMbr": withdraw, "closeDeposit": closeOut} {
-		var stx types.SignedTxn
-		if err := msgpack.Decode(res.SignedTxn, &stx); err != nil {
-			t.Fatalf("%s: decode: %v", name, err)
-		}
-		if !budgetRef(stx.Txn) {
-			t.Errorf("%s carries %+v, want one empty box reference", name, stx.Txn.BoxReferences)
-		}
+	for i, stx := range group {
+		checkBoxRefs(t, "settle group call "+string(rune('0'+i)), stx.Txn, 3, escrowBoxes...)
 	}
 }

@@ -257,16 +257,16 @@ type feeVectors struct {
 		MaxPrice      string `json:"max_price"`
 		Want          string `json:"want"`
 	} `json:"settle_inner_count"`
-	RingGap []struct {
+	Ring []struct {
 		LastDay    string `json:"last_day"`
 		CurrentDay string `json:"current_day"`
-		Exact      string `json:"ring_gap_iters"`
-		Bounded    string `json:"bounded_ring_gap_iters"`
-	} `json:"ring_gap"`
-	GapOpUps []struct {
-		Iters string `json:"iters"`
-		Want  string `json:"want"`
-	} `json:"gap_op_ups_for_iters"`
+		Exact      string `json:"ring_opcodes"`
+		Bounded    string `json:"bounded_ring_opcodes"`
+	} `json:"ring"`
+	RingOpUps []struct {
+		Opcodes string `json:"opcodes"`
+		Want    string `json:"want"`
+	} `json:"op_ups_for_ring_opcodes"`
 }
 
 type escrowVectorsFile struct {
@@ -568,19 +568,19 @@ func buildFeeVectors() feeVectors {
 			Want          string `json:"want"`
 		}{u64(c[0]), u64(c[1]), u64(SettleInnerCount(c[0], c[1]))})
 	}
-	for _, c := range [][2]uint64{{0, 100}, {100, 100}, {100, 99}, {100, 101}, {100, 102}, {100, 129}, {100, 130}, {100, 131}, {100, 500}} {
-		v.RingGap = append(v.RingGap, struct {
+	for _, c := range [][2]uint64{{0, 0}, {0, 100}, {100, 100}, {100, 99}, {100, 101}, {100, 104}, {100, 105}, {100, 129}, {100, 130}, {100, 131}, {100, 500}} {
+		v.Ring = append(v.Ring, struct {
 			LastDay    string `json:"last_day"`
 			CurrentDay string `json:"current_day"`
-			Exact      string `json:"ring_gap_iters"`
-			Bounded    string `json:"bounded_ring_gap_iters"`
-		}{u64(c[0]), u64(c[1]), u64(ringGapIters(c[0], c[1])), u64(BoundedRingGapIters(c[0], c[1]))})
+			Exact      string `json:"ring_opcodes"`
+			Bounded    string `json:"bounded_ring_opcodes"`
+		}{u64(c[0]), u64(c[1]), u64(ringOpcodes(c[0], c[1])), u64(BoundedRingOpcodes(c[0], c[1]))})
 	}
-	for _, it := range []uint64{0, 1, 17, 18, 35, 36, 58} {
-		v.GapOpUps = append(v.GapOpUps, struct {
-			Iters string `json:"iters"`
-			Want  string `json:"want"`
-		}{u64(it), u64(GapOpUpsForIters(it))})
+	for _, n := range []uint64{0, 1, 120, 240, 669, 670, 1348, 1349, 1360, 2027, 2028, 2080, 2240, 2320} {
+		v.RingOpUps = append(v.RingOpUps, struct {
+			Opcodes string `json:"opcodes"`
+			Want    string `json:"want"`
+		}{u64(n), u64(OpUpsForRingOpcodes(n))})
 	}
 	return v
 }
