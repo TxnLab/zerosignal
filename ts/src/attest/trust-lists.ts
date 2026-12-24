@@ -61,6 +61,7 @@ export function trustedNodeImages(): string[] {
         'ghcr.io/txnlab/zs-node@sha256:361b764ca7b7b241f6dbcffa018d1c79b64ec306fe8619dda77b47cfe86868b9',
         'ghcr.io/txnlab/zs-node@sha256:cb14c37e10d1879bfca3a3487466d6e6179601f9bc819f830889bb55a2963fd1',
         'ghcr.io/txnlab/zs-node@sha256:ce4b292230e2d6808e60d9426cd5050cfe7318b4421696999bce7f14f22bd13d',
+        'ghcr.io/txnlab/zs-node@sha256:6207f731b53ad392df3a189ae9176df35cca5a54a6d194cf5fa8ace2ca8ca773',
     ]
 }
 
