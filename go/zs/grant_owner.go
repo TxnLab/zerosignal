@@ -80,13 +80,14 @@ type GrantTicket struct {
 	account *SolanaPayerTicket
 }
 
-// Refusals of an owner's call, made before anything is signed.
+// Refusals of an owner's call, made before anything is signed, but for
+// ErrGrantHasTickets, which can be the chain's.
 var (
 	ErrGrantNotFound = errors.New("zs: no such spending grant")
 	ErrNotGrantOwner = errors.New("zs: the spending grant belongs to another account")
 	// ErrGrantHasTickets is a close, or a key's deletion, while a ticket it
-	// opened is live. EndTicket ends one past its deadline.
-	ErrGrantHasTickets = errors.New("zs: tickets are still open")
+	// opened is live, on either rail. EndTicket ends one past its deadline.
+	ErrGrantHasTickets = escrow.ErrGrantHasTickets
 	// ErrNoOwnerKey is a call that needs a signature on a GrantOwner built
 	// without a signer.
 	ErrNoOwnerKey = errors.New("zs: the grant owner has no signer")
@@ -118,7 +119,9 @@ type grantOwnerChain interface {
 	update(ctx context.Context, id string, t grant.Terms) (string, error)
 	withdraw(ctx context.Context, id string, usdc, deposit uint64) (string, error)
 	revoke(ctx context.Context, id string) (string, error)
-	close(ctx context.Context, id string) (string, error)
+	// close deletes the keys of agents, at most GrantCloseKeys, and the grant,
+	// all or none of them.
+	close(ctx context.Context, id string, agents []string) (string, error)
 	addKey(ctx context.Context, id, agent string, l grant.Limits) (string, error)
 	updateKey(ctx context.Context, id, agent string, l grant.Limits) (string, error)
 	revokeKey(ctx context.Context, id, agent string) (string, error)
@@ -224,17 +227,25 @@ func (o *GrantOwner) Revoke(ctx context.Context, id string) (string, error) {
 	return o.chain.revoke(ctx, id)
 }
 
-// Close revokes a grant still active, deletes its keys and then the grant, and
-// sends the owner all it held. ErrGrantHasTickets when a ticket is still open,
-// before anything is deleted. One that failed partway can be called again.
+// GrantCloseKeys is how many keys the transaction that closes a grant can delete
+// with it. An Algorand group holds 16 transactions, and the close is one. A
+// Solana transaction has room for as many.
+const GrantCloseKeys = 15
+
+// Close deletes a grant and its keys, and sends the owner all they held.
+// ErrGrantHasTickets when a ticket is still open. It is one transaction, or one
+// group of them, so a close that is refused changes nothing: a grant that was
+// active still is. Only a grant with more than GrantCloseKeys keys takes
+// several: it is revoked first, the keys over that number are deleted one by
+// one, and a Close that failed partway can be called again.
 func (o *GrantOwner) Close(ctx context.Context, id string) (string, error) {
 	g, err := o.toClose(ctx, id)
 	if err != nil {
 		return "", err
 	}
-	// A key could open a ticket between these calls, which would stop the close
-	// with some of the keys gone. A grant with none has nothing to stop.
-	if g.Active && len(g.Keys) > 0 {
+	// A key could open a ticket between the calls, which would stop the close
+	// with some of the keys gone.
+	if g.Active && len(g.Keys) > GrantCloseKeys {
 		if txid, err := o.chain.revoke(ctx, id); err != nil {
 			return txid, err
 		}
@@ -242,12 +253,16 @@ func (o *GrantOwner) Close(ctx context.Context, id string) (string, error) {
 			return "", err
 		}
 	}
-	for _, k := range g.Keys {
-		if txid, err := o.chain.deleteKey(ctx, id, k.Agent); err != nil {
+	agents := make([]string, len(g.Keys))
+	for i, k := range g.Keys {
+		agents[i] = k.Agent
+	}
+	for ; len(agents) > GrantCloseKeys; agents = agents[1:] {
+		if txid, err := o.chain.deleteKey(ctx, id, agents[0]); err != nil {
 			return txid, err
 		}
 	}
-	return o.chain.close(ctx, id)
+	return o.chain.close(ctx, id, agents)
 }
 
 // toClose is the owner's grant, with no ticket open.
@@ -521,8 +536,12 @@ func (a *algorandGrantOwner) revoke(ctx context.Context, id string) (string, err
 	return a.c.RevokeGrant(ctx, grantNumber(id), a.signer, a.addr)
 }
 
-func (a *algorandGrantOwner) close(ctx context.Context, id string) (string, error) {
-	return a.c.CloseGrant(ctx, grantNumber(id), a.signer, a.addr)
+func (a *algorandGrantOwner) close(ctx context.Context, id string, agents []string) (string, error) {
+	keys := make([]types.Address, len(agents))
+	for i, agent := range agents {
+		keys[i] = agentKey(agent)
+	}
+	return a.c.CloseGrant(ctx, grantNumber(id), keys, a.signer, a.addr)
 }
 
 func (a *algorandGrantOwner) addKey(ctx context.Context, id, agent string, l grant.Limits) (string, error) {

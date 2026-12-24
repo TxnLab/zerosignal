@@ -224,7 +224,9 @@ for (const t of await owner.tickets(id)) {
 await owner.close(id) // GrantHasTicketsError while a ticket is still open
 ```
 
-`close` revokes the grant if you haven't, deletes the keys and returns everything left. A ticket can
+With no ticket open, `close` is all it takes, revoked or not: it deletes the keys and the grant in one
+transaction and returns everything left, or changes nothing. Only a grant with more than 15 keys takes
+several, and `close` can then be called again if it stops partway. A ticket can
 end once its `deadline` has passed, at most 24 hours after it opened, unless a dispute froze it: that
 one waits for the protocol's admin. Each call resolves once the chain has confirmed it. A
 `GrantCallSentError` is one that was sent, or may have been, and then failed or was never seen to

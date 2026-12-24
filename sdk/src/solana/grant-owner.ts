@@ -17,6 +17,8 @@ import {
 } from '@txnlab/zs-proto/solana'
 import {
     type Deployment,
+    ERR_GRANT_HAS_OPEN_TICKETS,
+    ERR_KEY_HAS_OPEN_TICKETS,
     GRANT_KEY_GRANT_OFFSET,
     GRANT_KEY_SIZE,
     GRANT_OWNER_OFFSET,
@@ -37,6 +39,7 @@ import {
     type GrantAmounts,
     GrantCallSentError,
     type GrantCosts,
+    GrantHasTicketsError,
     GrantOwner,
     type GrantOwnerChain,
     NoOwnerKeyError,
@@ -51,7 +54,7 @@ import { SOLANA_SIGNATURE_FEE } from './rent.js'
 import type { Account, KeyedAccount, SolanaRpc } from './rpc.js'
 import { SolanaAckSendError, refundFallback, sendSolana } from './send.js'
 import { fetchSolanaTickets } from './tickets.js'
-import { readSolanaConfig } from './wallet.js'
+import { readSolanaConfig, refusedAs } from './wallet.js'
 
 // Confirmed, as the wallet reads.
 const COMMITMENT = 'confirmed'
@@ -196,8 +199,9 @@ class SolanaGrants implements GrantOwnerChain {
         try {
             return (await sendSolana(s, what, ixs, SOLANA_SIGNATURE_FEE, signal)).signature
         } catch (err) {
-            if (err instanceof SolanaAckSendError) throw new GrantCallSentError(err.signature, err.message, err)
-            throw err
+            const sent = err instanceof SolanaAckSendError ? new GrantCallSentError(err.signature, err.message, err) : err
+            if (refusedAs(err, ERR_GRANT_HAS_OPEN_TICKETS) || refusedAs(err, ERR_KEY_HAS_OPEN_TICKETS)) throw new GrantHasTicketsError(message(err), sent)
+            throw sent
         }
     }
 
@@ -246,8 +250,10 @@ class SolanaGrants implements GrantOwnerChain {
         return this.#send('revoke grant', signal, this.#d.revokeGrant(this.owner, id))
     }
 
-    close(id: string, signal?: AbortSignal): Promise<string> {
-        return this.#send('close grant', signal, this.#ownUsdc(), this.#d.closeGrant(this.owner, id))
+    close(id: string, agents: readonly string[], signal?: AbortSignal): Promise<string> {
+        const keys = agents.map((agent) => this.#d.deleteGrantKey(this.owner, id, agent))
+        // After the deletions, whose rent can pay for the owner's token account.
+        return this.#send('close grant', signal, ...keys, this.#ownUsdc(), this.#d.closeGrant(this.owner, id))
     }
 
     addKey(id: string, agent: string, l: GrantKeyLimits, signal?: AbortSignal): Promise<string> {

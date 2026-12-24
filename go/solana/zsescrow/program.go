@@ -55,6 +55,10 @@ const (
 	// ErrPastDeadline: the settle window has closed, so no half, cooperative
 	// settle or protest is accepted any more.
 	ErrPastDeadline uint32 = 6011
+	// ErrGrantHasOpenTickets and ErrKeyHasOpenTickets: a ticket stops the
+	// grant's close, or its key's deletion.
+	ErrGrantHasOpenTickets uint32 = 6073
+	ErrKeyHasOpenTickets   uint32 = 6075
 )
 
 // Deployment is one deployment of the program: its id and the USDC mint its

@@ -39,6 +39,8 @@ import {
     OfferRejectedError,
     CONFIG_SIZE,
     Deployment,
+    ERR_GRANT_HAS_OPEN_TICKETS,
+    ERR_KEY_HAS_OPEN_TICKETS,
     ERR_PAST_DEADLINE,
     EVENT_IX_TAG,
     GRANT_KEY_SIZE,
@@ -986,5 +988,7 @@ describe('the IDL', () => {
     it('lists the error codes a payer branches on', () => {
         const codes = new Map((idl.errors as Json[]).map((e) => [e.name as string, e.code as number]))
         expect(codes.get('PastDeadline')).toBe(ERR_PAST_DEADLINE)
+        expect(codes.get('GrantHasOpenTickets')).toBe(ERR_GRANT_HAS_OPEN_TICKETS)
+        expect(codes.get('KeyHasOpenTickets')).toBe(ERR_KEY_HAS_OPEN_TICKETS)
     })
 })

@@ -27,6 +27,9 @@ import {
 } from '@txnlab/zs-proto/solana'
 import {
     Deployment,
+    ERR_GRANT_HAS_OPEN_TICKETS,
+    ERR_KEY_HAS_OPEN_TICKETS,
+    ERR_PAST_DEADLINE,
     GRANT_KEY_GRANT_OFFSET,
     GRANT_KEY_SIZE,
     GRANT_OWNER_OFFSET,
@@ -45,7 +48,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 
 import { solanaSigner } from '../src/accounts/solana.js'
 import type { GrantOwner } from '../src/grant-owner.js'
-import { GrantCallSentError, NoOwnerKeyError, SignerAddressError, solanaGrantOwner } from '../src/index.js'
+import { GRANT_CLOSE_KEYS, GrantCallSentError, GrantHasTicketsError, NoOwnerKeyError, SignerAddressError, solanaGrantOwner } from '../src/index.js'
 import type { SolanaFeePayer } from '../src/ports.js'
 import { type Account, CODE_PREFLIGHT_FAILURE, type Filter, type SolanaRpc, SolanaRpcError } from '../src/solana/rpc.js'
 
@@ -211,12 +214,10 @@ describe('solanaGrantOwner', () => {
     ]
     const ownUsdc = createAssociatedTokenAccountIdempotent(OWNER, OWNER, d.mint)
     const both = { usdc: 7n, deposit: 8n }
-    /** With no ticket open and, for a close, no key. */
-    const idle = (keys: boolean) => {
+    /** With no ticket open. */
+    const idle = () => {
         new DataView(c.state.accounts.get(GRANT)!.data.buffer).setBigUint64(51, 0n, true)
-        const key = d.grantKey(GRANT, AGENT)
-        if (!keys) c.state.accounts.delete(key)
-        else new DataView(c.state.accounts.get(key)!.data.buffer).setBigUint64(KEY_OPEN_TICKETS, 0n, true)
+        new DataView(c.state.accounts.get(d.grantKey(GRANT, AGENT))!.data.buffer).setBigUint64(KEY_OPEN_TICKETS, 0n, true)
     }
     // Past the grant, the agent and eight u64s.
     const KEY_OPEN_TICKETS = 11 + 32 + 32 + 8 * 8
@@ -236,14 +237,64 @@ describe('solanaGrantOwner', () => {
         ['update', (o) => o.update(GRANT, terms), [d.updateGrant(OWNER, GRANT, kept)]],
         ['withdraw', (o) => o.withdraw(GRANT, both), [ownUsdc, d.withdrawGrant(OWNER, GRANT, 7n, 8n)]],
         ['revoke', (o) => o.revoke(GRANT), [d.revokeGrant(OWNER, GRANT)]],
-        ['close', (o) => o.close(GRANT), [ownUsdc, d.closeGrant(OWNER, GRANT)], () => idle(false)],
+        ['close', (o) => o.close(GRANT), [d.deleteGrantKey(OWNER, GRANT, AGENT), ownUsdc, d.closeGrant(OWNER, GRANT)], idle],
         ['add key', (o) => o.addKey(GRANT, OTHER, limits), [d.addGrantKey(OWNER, GRANT, OTHER, limits)]],
         ['update key', (o) => o.updateKey(GRANT, AGENT, limits), [d.updateGrantKey(OWNER, GRANT, AGENT, limits)]],
         ['revoke key', (o) => o.revokeKey(GRANT, AGENT), [d.revokeGrantKey(OWNER, GRANT, AGENT)]],
-        ['delete key', (o) => o.deleteKey(GRANT, AGENT), [d.deleteGrantKey(OWNER, GRANT, AGENT)], () => idle(true)],
+        ['delete key', (o) => o.deleteKey(GRANT, AGENT), [d.deleteGrantKey(OWNER, GRANT, AGENT)], idle],
     ])('sends %s', async (_name, call, want, edit) => {
         edit?.()
         expectSent(await call(o), want)
+    })
+
+    // A transaction has a size limit, and as many keys as close puts in one must
+    // stay under it.
+    it('closes a grant with fifteen keys in one transaction', async () => {
+        idle()
+        const first = c.state.accounts.get(d.grantKey(GRANT, AGENT))!
+        for (let i = 1; i < GRANT_CLOSE_KEYS; i++) {
+            const agent = encodeBase58(new Uint8Array(32).fill(i))
+            const data = first.data.slice()
+            data.set(publicKeyBytes(agent), GRANT_KEY_GRANT_OFFSET + 32)
+            c.state.accounts.set(d.grantKey(GRANT, agent), { ...first, data })
+        }
+        const agents = (await o.grant(GRANT)).keys.map((k) => k.agent)
+        expect(agents).toHaveLength(15)
+        expectSent(await o.close(GRANT), [...agents.map((a) => d.deleteGrantKey(OWNER, GRANT, a)), ownUsdc, d.closeGrant(OWNER, GRANT)])
+    })
+
+    // A ticket opened since the grant was read stops a close, or a key's
+    // deletion, in the preflight, or, when that didn't see it yet, once landed.
+    const deletions: [string, () => Promise<string>][] = [
+        ['close', () => o.close(GRANT)],
+        ["key's deletion", () => o.deleteKey(GRANT, AGENT)],
+    ]
+    it.each(
+        deletions.flatMap(([name, call]) => [
+            { name, call, code: ERR_GRANT_HAS_OPEN_TICKETS, tickets: true },
+            { name, call, code: ERR_KEY_HAS_OPEN_TICKETS, tickets: true },
+            { name, call, code: ERR_PAST_DEADLINE, tickets: false },
+        ]),
+    )('reads a $name that failed with $code', async ({ call, code, tickets }) => {
+        idle()
+        const txErr = { InstructionError: [1, { Custom: code }] }
+        const preflight = new SolanaRpcError('sendTransaction', CODE_PREFLIGHT_FAILURE, 'm', { err: txErr })
+        c.state.sendErr = preflight
+        const refused = await call().catch((e: unknown) => e as Error)
+        expect(refused).toBeInstanceOf(Error)
+        expect(refused instanceof GrantHasTicketsError).toBe(tickets)
+        expect(refused).not.toBeInstanceOf(GrantCallSentError)
+        if (tickets) expect(((refused as Error).cause as Error).cause).toBe(preflight)
+
+        c.state.sendErr = undefined
+        c.state.sent = []
+        c.state.landed = txErr
+        const failed = await call().catch((e: unknown) => e as Error)
+        expect(failed instanceof GrantHasTicketsError).toBe(tickets)
+        // The transaction that failed is still named.
+        const sent = tickets ? (failed as Error).cause : failed
+        expect(sent).toBeInstanceOf(GrantCallSentError)
+        expect((sent as GrantCallSentError).txid).toBe(encodeBase58(c.state.sent[0]!.signatures[0]!))
     })
 
     it('refuses the zero address as an agent', async () => {

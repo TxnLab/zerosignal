@@ -84,14 +84,16 @@ export class NotGrantOwnerError extends Error {
     }
 }
 
-/** A close, or a key's deletion, while a ticket it opened is live. endTicket ends one past its deadline. Go's ErrGrantHasTickets. */
+/**
+ * A close, or a key's deletion, while a ticket it opened is live. endTicket ends
+ * one past its deadline. The chain's refusal is one too, as the cause, since a
+ * ticket can open after the owner's read, and a fresh read may not show it yet.
+ * Go's ErrGrantHasTickets.
+ */
 export class GrantHasTicketsError extends Error {
     override readonly name = 'GrantHasTicketsError'
-    constructor(
-        readonly openTickets: bigint,
-        what: string,
-    ) {
-        super(`tickets are still open: ${openTickets} ${what}`)
+    constructor(why: string, cause?: unknown) {
+        super(`tickets are still open: ${why}`, { cause })
     }
 }
 
@@ -150,7 +152,8 @@ export interface GrantOwnerChain {
     update(id: string, t: GrantTerms, signal?: AbortSignal): Promise<string>
     withdraw(id: string, f: GrantAmounts, signal?: AbortSignal): Promise<string>
     revoke(id: string, signal?: AbortSignal): Promise<string>
-    close(id: string, signal?: AbortSignal): Promise<string>
+    /** Deletes the keys of agents, at most GRANT_CLOSE_KEYS, and the grant, all or none of them. */
+    close(id: string, agents: readonly string[], signal?: AbortSignal): Promise<string>
     addKey(id: string, agent: string, l: GrantKeyLimits, signal?: AbortSignal): Promise<string>
     updateKey(id: string, agent: string, l: GrantKeyLimits, signal?: AbortSignal): Promise<string>
     revokeKey(id: string, agent: string, signal?: AbortSignal): Promise<string>
@@ -160,6 +163,13 @@ export interface GrantOwnerChain {
     tickets(id: string, now: Date, signal?: AbortSignal): Promise<OwnedGrantTicket[]>
     end(t: OwnedGrantTicket, signal?: AbortSignal): Promise<string>
 }
+
+/**
+ * How many keys the transaction that closes a grant can delete with it. An
+ * Algorand group holds 16 transactions, and the close is one. A Solana
+ * transaction has room for as many. Go's GrantCloseKeys.
+ */
+export const GRANT_CLOSE_KEYS = 15
 
 /**
  * GrantOwner manages the spending grants one account owns, on either rail.
@@ -244,28 +254,30 @@ export class GrantOwner {
     }
 
     /**
-     * Revokes a grant still active, deletes its keys and then the grant, and
-     * sends the owner all it held. GrantHasTicketsError when a ticket is still
-     * open, before anything is deleted. One that failed partway can be called
-     * again.
+     * Deletes a grant and its keys, and sends the owner all they held.
+     * GrantHasTicketsError when a ticket is still open. It is one transaction,
+     * or one group of them, so a close that is refused changes nothing: a grant
+     * that was active still is. Only a grant with more than GRANT_CLOSE_KEYS
+     * keys takes several: it is revoked first, the keys over that number are
+     * deleted one by one, and a close that failed partway can be called again.
      */
     async close(id: string, signal?: AbortSignal): Promise<string> {
         let g = await this.#toClose(id, signal)
-        // A key could open a ticket between these calls, which would stop the
-        // close with some of the keys gone. A grant with none has nothing to
-        // stop.
-        if (g.active && g.keys.length > 0) {
+        // A key could open a ticket between the calls, which would stop the
+        // close with some of the keys gone.
+        if (g.active && g.keys.length > GRANT_CLOSE_KEYS) {
             await this.#chain.revoke(id, signal)
             g = await this.#toClose(id, signal)
         }
-        for (const k of g.keys) await this.#chain.deleteKey(id, k.agent, signal)
-        return this.#chain.close(id, signal)
+        const agents = g.keys.map((k) => k.agent)
+        while (agents.length > GRANT_CLOSE_KEYS) await this.#chain.deleteKey(id, agents.shift()!, signal)
+        return this.#chain.close(id, agents, signal)
     }
 
     /** The owner's grant, with no ticket open. */
     async #toClose(id: string, signal?: AbortSignal): Promise<OwnedGrant> {
         const g = await this.#toChange(id, signal)
-        if (g.openTickets > 0n) throw new GrantHasTicketsError(g.openTickets, `on spending grant ${id}`)
+        if (g.openTickets > 0n) throw new GrantHasTicketsError(`${g.openTickets} on spending grant ${id}`)
         return g
     }
 
@@ -298,7 +310,7 @@ export class GrantOwner {
     /** Removes a key and returns its storage to the owner. GrantHasTicketsError while a ticket it opened is live. */
     async deleteKey(id: string, agent: string, signal?: AbortSignal): Promise<string> {
         const k = await this.#keyToChange(id, agent, signal)
-        if (k.openTickets > 0n) throw new GrantHasTicketsError(k.openTickets, `of agent key ${agent}`)
+        if (k.openTickets > 0n) throw new GrantHasTicketsError(`${k.openTickets} of agent key ${agent}`)
         return this.#chain.deleteKey(id, agent, signal)
     }
 

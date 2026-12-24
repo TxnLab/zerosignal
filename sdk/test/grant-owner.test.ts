@@ -38,6 +38,7 @@ import {
     RetryingAlgodClient,
     SignerAddressError,
     algorandGrantOwner,
+    approvalErrorMessages,
 } from '../src/index.js'
 import { knownProgram } from './escrow-program.js'
 
@@ -67,15 +68,24 @@ function fakeChain(canSign: boolean) {
         },
         gone: false,
         sent: [] as string[],
+        /** The call that is sent, and fails. */
         fail: '',
+        /** The call the chain refuses, so that nothing goes out. */
+        refuse: '',
         onSend: undefined as (() => void) | undefined,
         listed: [] as OwnedGrantTicket[],
+        /** Gives the grant n idle keys, K01 on. */
+        manyKeys(n: number) {
+            f.grant.openTickets = 0n
+            f.grant.keys = Array.from({ length: n }, (_, i) => ({ ...key, agent: `K${String(i + 1).padStart(2, '0')}`, openTickets: 0n }))
+        },
     }
     const send = async (...what: (string | bigint)[]) => {
         const line = what.join(' ')
         f.sent.push(line)
         f.onSend?.()
-        if (f.fail !== '' && line.startsWith(f.fail)) throw new Error('refused')
+        if (f.fail !== '' && line.startsWith(f.fail)) throw new GrantCallSentError('FAILEDTX', 'refused')
+        if (f.refuse !== '' && line.startsWith(f.refuse)) throw new Error('refused')
         return 'TX'
     }
     const unused = () => {
@@ -96,7 +106,7 @@ function fakeChain(canSign: boolean) {
         update: (id, t) => send('update', id, t.dailyLimit),
         withdraw: (id, a) => send('withdraw', id, a.usdc, a.deposit),
         revoke: (id) => send('revoke', id),
-        close: (id) => send('close', id),
+        close: (id, agents) => send('close', id, ...agents),
         addKey: (id, agent, l) => send('addKey', id, agent, l.totalLimit),
         updateKey: (id, agent, l) => send('updateKey', id, agent, l.totalLimit),
         revokeKey: (id, agent) => send('revokeKey', id, agent),
@@ -117,6 +127,8 @@ describe('GrantOwner', () => {
     const both = { usdc: 7n, deposit: 8n }
     const ticket = (verdict: OwnedGrantTicket['verdict']) => ({ id: 'T', verdict }) as OwnedGrantTicket
     const revoked = (f: Fake) => void (f.grant.active = false)
+    const close = (o: GrantOwner) => o.close('9')
+    const fifteen = 'K02 K03 K04 K05 K06 K07 K08 K09 K10 K11 K12 K13 K14 K15 K16'
 
     interface Row {
         name: string
@@ -160,36 +172,82 @@ describe('GrantOwner', () => {
         { name: 'revoke', call: (o) => o.revoke('9'), want: ['revoke 9'] },
         { name: 'revoke twice', call: (o) => o.revoke('9'), edit: revoked },
 
-        {
-            name: 'close stops the keys, then deletes them',
-            call: (o) => o.close('9'),
-            edit: (f) => void (f.grant.openTickets = f.grant.keys[1]!.openTickets = 0n),
-            want: ['revoke 9', 'deleteKey 9 A', 'deleteKey 9 B', 'close 9'],
-        },
+        { name: 'close deletes the keys with the grant', call: close, edit: (f) => void (f.grant.openTickets = 0n), want: ['close 9 A B'] },
         {
             name: 'close a revoked grant',
-            call: (o) => o.close('9'),
+            call: close,
             edit: (f) => {
                 f.grant.active = false
                 f.grant.openTickets = 0n
             },
-            want: ['deleteKey 9 A', 'deleteKey 9 B', 'close 9'],
+            want: ['close 9 A B'],
         },
         {
-            name: 'close a grant with no keys',
-            call: (o) => o.close('9'),
+            name: 'close deletes a revoked key too',
+            call: close,
             edit: (f) => {
                 f.grant.openTickets = 0n
-                f.grant.keys = []
+                f.grant.keys[0]!.active = false
             },
-            want: ['close 9'],
+            want: ['close 9 A B'],
         },
-        { name: 'close with a ticket open', call: (o) => o.close('9'), err: '2 on spending grant 9', is: GrantHasTicketsError },
+        { name: 'close a grant with no keys', call: close, edit: (f) => f.manyKeys(0), want: ['close 9'] },
+        { name: 'close with a ticket open', call: close, err: '2 on spending grant 9', is: GrantHasTicketsError },
         {
-            name: 'close with a ticket opened before the revoke landed',
-            call: (o) => o.close('9'),
+            name: 'close refused',
+            call: close,
             edit: (f) => {
                 f.grant.openTickets = 0n
+                f.refuse = 'close'
+            },
+            want: ['close 9 A B'],
+            err: 'refused',
+        },
+        {
+            name: 'close sent and failed',
+            call: close,
+            edit: (f) => {
+                f.grant.openTickets = 0n
+                f.fail = 'close'
+            },
+            want: ['close 9 A B'],
+            err: 'refused',
+            is: GrantCallSentError,
+        },
+
+        {
+            name: 'close with as many keys as fit',
+            call: close,
+            edit: (f) => {
+                f.manyKeys(16)
+                f.grant.keys.shift()
+            },
+            want: [`close 9 ${fifteen}`],
+        },
+        { name: 'close with one key too many', call: close, edit: (f) => f.manyKeys(16), want: ['revoke 9', 'deleteKey 9 K01', `close 9 ${fifteen}`] },
+        {
+            name: 'close a revoked grant with one key too many',
+            call: close,
+            edit: (f) => {
+                f.manyKeys(16)
+                f.grant.active = false
+            },
+            want: ['deleteKey 9 K01', `close 9 ${fifteen}`],
+        },
+        {
+            name: 'close many keys goes by the ones left after the revoke',
+            call: close,
+            edit: (f) => {
+                f.manyKeys(16)
+                f.onSend = () => (f.grant = { ...f.grant, keys: f.grant.keys.slice(1) })
+            },
+            want: ['revoke 9', `close 9 ${fifteen}`],
+        },
+        {
+            name: 'close many keys with a ticket opened before the revoke landed',
+            call: close,
+            edit: (f) => {
+                f.manyKeys(16)
                 f.onSend = () => (f.grant.openTickets = 1n)
             },
             want: ['revoke 9'],
@@ -197,23 +255,23 @@ describe('GrantOwner', () => {
             is: GrantHasTicketsError,
         },
         {
-            name: 'close stops when the revoke fails',
-            call: (o) => o.close('9'),
+            name: 'close many keys stops when the revoke fails',
+            call: close,
             edit: (f) => {
-                f.grant.openTickets = 0n
+                f.manyKeys(16)
                 f.fail = 'revoke'
             },
             want: ['revoke 9'],
             err: 'refused',
         },
         {
-            name: "close stops at a key it can't delete",
-            call: (o) => o.close('9'),
+            name: "close many keys stops at one it can't delete",
+            call: close,
             edit: (f) => {
-                f.grant.openTickets = 0n
-                f.fail = 'deleteKey 9 B'
+                f.manyKeys(17)
+                f.fail = 'deleteKey 9 K02'
             },
-            want: ['revoke 9', 'deleteKey 9 A', 'deleteKey 9 B'],
+            want: ['revoke 9', 'deleteKey 9 K01', 'deleteKey 9 K02'],
             err: 'refused',
         },
 
@@ -628,6 +686,31 @@ describe('algorandGrantOwner', () => {
         expect(app.foreignAssets).toEqual(usdc ? [USDC] : [])
     })
 
+    // A grant and as many keys as a group holds go together, each call paying
+    // for what it does and naming what it touches, under the close's own id.
+    it('closes a grant and its keys in one group', async () => {
+        idle()
+        algod.boxes.delete(b64(grantKeyBoxKey(42n, AGENT)))
+        for (let i = 1; i <= 15; i++) algod.set(grantKeyBoxKey(42n, algosdk.encodeAddress(new Uint8Array(32).fill(i))), keyRecord(0n))
+        const o = await owner()
+        const agents = (await o.grant('42')).keys.map((k) => k.agent)
+        const txid = await o.close('42')
+        expect(algod.groups).toHaveLength(1)
+        const sent = algod.groups[0]!.map(({ txn, sig }) => {
+            expect(sig).toBeDefined()
+            expect(txn.group).toEqual(algod.groups[0]![0]!.txn.group)
+            const app = txn.applicationCall!
+            return [txn.fee, app.appArgs.map(hexOf), app.boxes.map((b) => hexOf(b.name)).filter((n) => n !== ''), app.foreignAssets]
+        })
+        const box = hexOf(grantBoxKey(42n))
+        expect(sent).toEqual([
+            ...agents.map((a) => [2000n, ['8a44c310', hexOf(id), hexOf(pk(a))], [box, hexOf(grantKeyBoxKey(42n, a))], []]),
+            [3000n, ['16f02c4e', hexOf(id)], [box], [USDC]],
+        ])
+        expect(sent).toHaveLength(16)
+        expect(txid).toBe(algod.groups[0]!.at(-1)!.txn.txID())
+    })
+
     // The first grant of an app gets 1, and a create that another beat to its
     // number takes the next one rather than fail.
     it("creates under the counter's number", async () => {
@@ -675,7 +758,32 @@ describe('algorandGrantOwner', () => {
         expect((err as Error).cause).toMatchObject({ method: 'revokeGrant', pc: 77, assert: 'over the grant daily limit' })
     })
 
-    it('stops naming a refused call when the caller gives up', async () => {
+    // A ticket can open after the owner's read, and the contract then refuses.
+    it.each([
+        ['grant has open tickets', true],
+        ['key has open tickets', true],
+        ['grant still has keys', false],
+    ])('reads a refusal over %s', async (assert, tickets) => {
+        expect(approvalErrorMessages()).toContain(assert)
+        knownProgram(algosdk.ABIMethod.fromSignature(OPEN_FROM_GRANT_SIGNATURE).getSelector(), { [assert]: [77] })
+        idle()
+        algod.refuse = () => 'logic eval error: assert failed pc=77'
+        const o = await owner()
+        for (const [method, call] of [
+            ['closeGrant', () => o.close('42')],
+            ['deleteGrantKey', () => o.deleteKey('42', AGENT)],
+        ] as const) {
+            const err = await call().catch((e: unknown) => e as Error)
+            expect((err as Error).cause).toMatchObject({ method, assert })
+            expect(err instanceof GrantHasTicketsError).toBe(tickets)
+        }
+    })
+
+    it.each<[string, (o: GrantOwner, signal: AbortSignal) => Promise<string>]>([
+        ['revoke', (o, signal) => o.revoke('42', signal)],
+        ['close', (o, signal) => o.close('42', signal)],
+    ])('stops naming a refused %s when the caller gives up', async (_name, call) => {
+        idle()
         const caller = new AbortController()
         algod.refuse = () => {
             algod.appHangs = true
@@ -685,7 +793,7 @@ describe('algorandGrantOwner', () => {
         // The read's own timeout never comes, so only the caller's abort ends it.
         const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => new AbortController().signal)
         try {
-            const err = await (await owner()).revoke('42', caller.signal).catch((e: unknown) => e as Error)
+            const err = await call(await owner(), caller.signal).catch((e: unknown) => e as Error)
             expect((err as Error).cause).toMatchObject({ pc: 77, assert: '' })
         } finally {
             timeout.mockRestore()

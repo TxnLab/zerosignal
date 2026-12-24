@@ -845,7 +845,7 @@ function handleIds(what: string, h: OpenHandle): { ticketId: Uint8Array; opId: b
 // Whether a transaction failed on the program's error code: in its
 // simulation, which sendTransaction's preflight runs, or once landed. Go's
 // refusedAs.
-function refusedAs(err: unknown, code: number): boolean {
+export function refusedAs(err: unknown, code: number): boolean {
     const sent = findError(err, SolanaAckSendError)
     const preflight = findError(sent === undefined ? err : sent.sendErr, SolanaRpcError)
     return txCustomError(sent?.txErr ?? preflight?.txErr) === code

@@ -44,6 +44,7 @@ type fakeOwnerChain struct {
 	unsigned        bool
 	sent            []string
 	fail            string // the call that is sent, and fails
+	refuse          string // the call the chain refuses, so that nothing goes out
 	onSend          func(string)
 	listed          []GrantTicket
 }
@@ -73,7 +74,20 @@ func (f *fakeOwnerChain) send(format string, args ...any) (string, error) {
 	if f.fail != "" && strings.HasPrefix(f.sent[len(f.sent)-1], f.fail) {
 		return "FAILEDTX", errors.New("refused")
 	}
+	if f.refuse != "" && strings.HasPrefix(f.sent[len(f.sent)-1], f.refuse) {
+		return "", errors.New("refused")
+	}
 	return "TX", nil
+}
+
+// manyKeys gives the grant n idle keys, K01 on, and returns their names.
+func (f *fakeOwnerChain) manyKeys(n int) (names []string) {
+	f.g.OpenTickets, f.g.Keys = 0, nil
+	for i := range n {
+		names = append(names, fmt.Sprintf("K%02d", i+1))
+		f.g.Keys = append(f.g.Keys, OwnedGrantKey{names[i], grant.Key{Active: true}})
+	}
+	return names
 }
 
 func (f *fakeOwnerChain) create(_ context.Context, t grant.Terms, usdc, deposit uint64) (string, string, error) {
@@ -92,8 +106,8 @@ func (f *fakeOwnerChain) withdraw(_ context.Context, id string, usdc, deposit ui
 func (f *fakeOwnerChain) revoke(_ context.Context, id string) (string, error) {
 	return f.send("revoke %s", id)
 }
-func (f *fakeOwnerChain) close(_ context.Context, id string) (string, error) {
-	return f.send("close %s", id)
+func (f *fakeOwnerChain) close(_ context.Context, id string, agents []string) (string, error) {
+	return f.send("close %s", strings.Join(append([]string{id}, agents...), " "))
 }
 func (f *fakeOwnerChain) addKey(_ context.Context, id, agent string, l grant.Limits) (string, error) {
 	return f.send("addKey %s %s %d", id, agent, l.TotalLimit)
@@ -119,6 +133,8 @@ func TestGrantOwner_Calls(t *testing.T) {
 	limits := grant.Limits{ExpiresAt: 1_800_000_001, MaxPerTicket: 1, DailyLimit: 2, TotalLimit: 3, MaxOpenTickets: 4}
 	with := func(edit func(*grant.Limits)) grant.Limits { l := limits; edit(&l); return l }
 	ctx := t.Context()
+	const fifteen = " K02 K03 K04 K05 K06 K07 K08 K09 K10 K11 K12 K13 K14 K15 K16"
+	closeIt := func(o *GrantOwner) (string, error) { return o.Close(ctx, "9") }
 
 	for _, tc := range []struct {
 		name string
@@ -166,22 +182,29 @@ func TestGrantOwner_Calls(t *testing.T) {
 		{"revoke twice", func(o *GrantOwner) (string, error) { return o.Revoke(ctx, "9") },
 			func(f *fakeOwnerChain) { f.g.Active = false }, "", "", nil},
 
-		{"close stops the keys, then deletes them", func(o *GrantOwner) (string, error) { return o.Close(ctx, "9") },
-			func(f *fakeOwnerChain) { f.g.OpenTickets, f.g.Keys[1].OpenTickets = 0, 0 }, "revoke 9|deleteKey 9 A|deleteKey 9 B|close 9", "", nil},
-		{"close a revoked grant", func(o *GrantOwner) (string, error) { return o.Close(ctx, "9") },
-			func(f *fakeOwnerChain) { f.g.Active, f.g.OpenTickets = false, 0 }, "deleteKey 9 A|deleteKey 9 B|close 9", "", nil},
-		{"close a grant with no keys", func(o *GrantOwner) (string, error) { return o.Close(ctx, "9") },
-			func(f *fakeOwnerChain) { f.g.OpenTickets, f.g.Keys = 0, nil }, "close 9", "", nil},
-		{"close with a ticket open", func(o *GrantOwner) (string, error) { return o.Close(ctx, "9") }, nil, "", "2 on spending grant 9", ErrGrantHasTickets},
-		{"close with a ticket opened before the revoke landed", func(o *GrantOwner) (string, error) { return o.Close(ctx, "9") },
-			func(f *fakeOwnerChain) {
-				f.g.OpenTickets = 0
-				f.onSend = func(string) { f.g.OpenTickets = 1 }
-			}, "revoke 9", "1 on spending grant 9", ErrGrantHasTickets},
-		{"close stops when the revoke fails", func(o *GrantOwner) (string, error) { return o.Close(ctx, "9") },
-			func(f *fakeOwnerChain) { f.g.OpenTickets, f.fail = 0, "revoke" }, "revoke 9", "refused", nil},
-		{"close stops at a key it can't delete", func(o *GrantOwner) (string, error) { return o.Close(ctx, "9") },
-			func(f *fakeOwnerChain) { f.g.OpenTickets, f.fail = 0, "deleteKey 9 B" }, "revoke 9|deleteKey 9 A|deleteKey 9 B", "refused", nil},
+		{"close deletes the keys with the grant", closeIt, func(f *fakeOwnerChain) { f.g.OpenTickets = 0 }, "close 9 A B", "", nil},
+		{"close a revoked grant", closeIt, func(f *fakeOwnerChain) { f.g.Active, f.g.OpenTickets = false, 0 }, "close 9 A B", "", nil},
+		{"close deletes a revoked key too", closeIt, func(f *fakeOwnerChain) { f.g.OpenTickets, f.g.Keys[0].Active = 0, false }, "close 9 A B", "", nil},
+		{"close a grant with no keys", closeIt, func(f *fakeOwnerChain) { f.manyKeys(0) }, "close 9", "", nil},
+		{"close with a ticket open", closeIt, nil, "", "2 on spending grant 9", ErrGrantHasTickets},
+		{"close refused", closeIt, func(f *fakeOwnerChain) { f.g.OpenTickets, f.refuse = 0, "close" }, "close 9 A B", "refused", nil},
+		{"close sent and failed", closeIt, func(f *fakeOwnerChain) { f.g.OpenTickets, f.fail = 0, "close" }, "close 9 A B", "refused", nil},
+
+		{"close with as many keys as fit", closeIt, func(f *fakeOwnerChain) { f.manyKeys(16); f.g.Keys = f.g.Keys[1:] }, "close 9" + fifteen, "", nil},
+		{"close with one key too many", closeIt, func(f *fakeOwnerChain) { f.manyKeys(16) }, "revoke 9|deleteKey 9 K01|close 9" + fifteen, "", nil},
+		{"close a revoked grant with one key too many", closeIt, func(f *fakeOwnerChain) { f.manyKeys(16); f.g.Active = false },
+			"deleteKey 9 K01|close 9" + fifteen, "", nil},
+		{"close many keys goes by the ones left after the revoke", closeIt, func(f *fakeOwnerChain) {
+			f.manyKeys(16)
+			f.onSend = func(string) { g := *f.g; g.Keys = g.Keys[1:]; f.g = &g }
+		}, "revoke 9|close 9" + fifteen, "", nil},
+		{"close many keys with a ticket opened before the revoke landed", closeIt, func(f *fakeOwnerChain) {
+			f.manyKeys(16)
+			f.onSend = func(string) { f.g.OpenTickets = 1 }
+		}, "revoke 9", "1 on spending grant 9", ErrGrantHasTickets},
+		{"close many keys stops when the revoke fails", closeIt, func(f *fakeOwnerChain) { f.manyKeys(16); f.fail = "revoke" }, "revoke 9", "refused", nil},
+		{"close many keys stops at one it can't delete", closeIt, func(f *fakeOwnerChain) { f.manyKeys(17); f.fail = "deleteKey 9 K02" },
+			"revoke 9|deleteKey 9 K01|deleteKey 9 K02", "refused", nil},
 
 		{"add a key", func(o *GrantOwner) (string, error) { return o.AddKey(ctx, "9", "C", limits) }, nil, "addKey 9 C 3", "", nil},
 		{"add a listed key", func(o *GrantOwner) (string, error) { return o.AddKey(ctx, "9", "A", limits) }, nil, "", "already has agent key A", nil},
@@ -419,7 +442,7 @@ func TestAlgorandGrantOwner(t *testing.T) {
 		{"\xde\xce\xba\xc4", &agent, func() (string, error) { return o.UpdateKey(t.Context(), "42", agent.String(), limits) }},
 		{"\x14\xfe\xcc\x69", &agent, func() (string, error) { return o.RevokeKey(t.Context(), "42", agent.String()) }},
 		{"\x8a\x44\xc3\x10", &agent, func() (string, error) { return o.chain.deleteKey(t.Context(), "42", agent.String()) }},
-		{"\x16\xf0\x2c\x4e", nil, func() (string, error) { return o.chain.close(t.Context(), "42") }},
+		{"\x16\xf0\x2c\x4e", nil, func() (string, error) { return o.chain.close(t.Context(), "42", nil) }},
 	} {
 		a.calls = nil
 		tx, err := tc.call()
@@ -430,6 +453,15 @@ func TestAlgorandGrantOwner(t *testing.T) {
 		args := a.calls[0].ApplicationArgs
 		if string(args[0]) != tc.selector || !bytes.Equal(args[1], u(42)) || tc.agent != nil && !bytes.Equal(args[2], tc.agent[:]) {
 			t.Errorf("sent %x, want %x on 42 for %v", args, tc.selector, tc.agent)
+		}
+	}
+	a.calls = nil
+	if _, err := o.chain.close(t.Context(), "42", []string{agent.String(), other.String()}); err != nil || len(a.calls) != 3 {
+		t.Fatalf("close with two keys: %v; %d calls", err, len(a.calls))
+	}
+	for i, k := range []types.Address{agent, other} {
+		if args := a.calls[i].ApplicationArgs; string(args[0]) != "\x8a\x44\xc3\x10" || !bytes.Equal(args[2], k[:]) {
+			t.Errorf("close sent %x, want key %s deleted", args, k)
 		}
 	}
 
@@ -521,6 +553,8 @@ type ownerCluster struct {
 	sendErr error
 	// unseen is a cluster past the transaction's last height without it.
 	unseen bool
+	// txErr is what each transaction fails with once landed.
+	txErr json.RawMessage
 }
 
 func (c *ownerCluster) GetMinimumBalanceForRentExemption(_ context.Context, n uint64, _ rpc.Commitment) (uint64, error) {
@@ -550,7 +584,7 @@ func (c *ownerCluster) GetSignatureStatuses(_ context.Context, sigs []solana.Sig
 	if c.unseen {
 		return []*rpc.SignatureStatus{nil}, nil
 	}
-	return []*rpc.SignatureStatus{{Slot: 5, ConfirmationStatus: rpc.Confirmed}}, nil
+	return []*rpc.SignatureStatus{{Slot: 5, ConfirmationStatus: rpc.Confirmed, Err: c.txErr}}, nil
 }
 
 func TestSolanaGrantOwner(t *testing.T) {
@@ -642,6 +676,13 @@ func TestSolanaGrantOwner(t *testing.T) {
 	}
 	ownUSDC := solana.CreateAssociatedTokenAccountIdempotent(owner, owner, d.Mint)
 	other := solana.PublicKey{42}
+	var fifteen []string
+	var closeAll []solana.Instruction
+	for i := range byte(GrantCloseKeys) {
+		k := solana.PublicKey{i + 1}
+		fifteen, closeAll = append(fifteen, k.String()), append(closeAll, d.DeleteGrantKey(owner, id, k))
+	}
+	closeAll = append(closeAll, ownUSDC, d.CloseGrant(owner, id))
 	ctx, gid := t.Context(), id.String()
 	for _, tc := range []struct {
 		name string
@@ -660,7 +701,10 @@ func TestSolanaGrantOwner(t *testing.T) {
 		{"update", func() (string, error) { return o.Update(ctx, gid, terms) }, []solana.Instruction{d.UpdateGrant(owner, id, pTerms)}},
 		{"withdraw", func() (string, error) { return o.Withdraw(ctx, gid, 7, 8) }, []solana.Instruction{ownUSDC, d.WithdrawGrant(owner, id, 7, 8)}},
 		{"revoke", func() (string, error) { return o.Revoke(ctx, gid) }, []solana.Instruction{d.RevokeGrant(owner, id)}},
-		{"close", func() (string, error) { return o.chain.close(ctx, gid) }, []solana.Instruction{ownUSDC, d.CloseGrant(owner, id)}},
+		{"close", func() (string, error) { return o.chain.close(ctx, gid, nil) }, []solana.Instruction{ownUSDC, d.CloseGrant(owner, id)}},
+		// A transaction has a size limit, and as many keys as Close puts in one
+		// must stay under it.
+		{"close with fifteen keys", func() (string, error) { return o.chain.close(ctx, gid, fifteen) }, closeAll},
 		{"add key", func() (string, error) { return o.AddKey(ctx, gid, other.String(), limits) }, []solana.Instruction{d.AddGrantKey(owner, id, other, pLimits)}},
 		{"update key", func() (string, error) { return o.UpdateKey(ctx, gid, agent.String(), limits) }, []solana.Instruction{d.UpdateGrantKey(owner, id, agent, pLimits)}},
 		{"revoke key", func() (string, error) { return o.RevokeKey(ctx, gid, agent.String()) }, []solana.Instruction{d.RevokeGrantKey(owner, id, agent)}},
@@ -699,6 +743,27 @@ func TestSolanaGrantOwner(t *testing.T) {
 		t.Errorf("refused: %q, %v; want no transaction", sig, err)
 	}
 	c.sendErr = nil
+
+	// A ticket opened since the grant was read stops a close, or a key's
+	// deletion, in the preflight, or, when that didn't see it yet, once landed.
+	for name, call := range map[string]func() (string, error){
+		"close":      func() (string, error) { return o.chain.close(ctx, gid, fifteen) },
+		"delete key": func() (string, error) { return o.chain.deleteKey(ctx, gid, agent.String()) },
+	} {
+		for code, tickets := range map[uint32]bool{zsescrow.ErrGrantHasOpenTickets: true, zsescrow.ErrKeyHasOpenTickets: true, zsescrow.ErrPastDeadline: false} {
+			txErr := fmt.Sprintf(`{"InstructionError":[1,{"Custom":%d}]}`, code)
+			refused := &rpc.Error{Method: "sendTransaction", Code: rpc.CodePreflightFailure, Message: "m", Data: json.RawMessage(`{"err":` + txErr + `}`)}
+			c.sent, c.sendErr = nil, refused
+			if sig, err := call(); !errors.Is(err, refused) || sig != "" || errors.Is(err, ErrGrantHasTickets) != tickets {
+				t.Errorf("%s refused with %d: %q, %v; want the RPC's error with no transaction, and tickets open = %v", name, code, sig, err, tickets)
+			}
+			c.sent, c.sendErr, c.txErr = nil, nil, json.RawMessage(txErr)
+			if sig, err := call(); err == nil || sig != c.sent[0].Signatures[0].String() || errors.Is(err, ErrGrantHasTickets) != tickets {
+				t.Errorf("%s landed and failed with %d: %q, %v; want its transaction, and tickets open = %v", name, code, sig, err, tickets)
+			}
+			c.txErr = nil
+		}
+	}
 
 	// The grant's own ticket, refunded by the owner once its deadline is past.
 	deadline := time.Unix(tk.Deadline(), 0)

@@ -176,6 +176,9 @@ func (s *solanaGrantOwner) view(ctx context.Context, key solana.PublicKey, acct 
 
 func (s *solanaGrantOwner) send(ctx context.Context, what string, ixs ...solana.Instruction) (string, error) {
 	r, err := s.w.send(ctx, what, ixs, solanaSignatureFee)
+	if refusedAs(err, r.TxErr, zsescrow.ErrGrantHasOpenTickets) || refusedAs(err, r.TxErr, zsescrow.ErrKeyHasOpenTickets) {
+		err = fmt.Errorf("%w: %w", ErrGrantHasTickets, err)
+	}
 	return r.Sig, err
 }
 
@@ -242,8 +245,14 @@ func (s *solanaGrantOwner) revoke(ctx context.Context, id string) (string, error
 	return s.send(ctx, "revoke grant", s.w.deployment.RevokeGrant(s.w.payer, solanaKey(id)))
 }
 
-func (s *solanaGrantOwner) close(ctx context.Context, id string) (string, error) {
-	return s.send(ctx, "close grant", s.ownUSDC(), s.w.deployment.CloseGrant(s.w.payer, solanaKey(id)))
+func (s *solanaGrantOwner) close(ctx context.Context, id string, agents []string) (string, error) {
+	d, key := s.w.deployment, solanaKey(id)
+	var ixs []solana.Instruction
+	for _, agent := range agents {
+		ixs = append(ixs, d.DeleteGrantKey(s.w.payer, key, solanaKey(agent)))
+	}
+	// After the deletions, whose rent can pay for the owner's token account.
+	return s.send(ctx, "close grant", append(ixs, s.ownUSDC(), d.CloseGrant(s.w.payer, key))...)
 }
 
 func (s *solanaGrantOwner) addKey(ctx context.Context, id, agent string, l grant.Limits) (string, error) {

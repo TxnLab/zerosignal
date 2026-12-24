@@ -250,7 +250,11 @@ func TestSolanaE2E_AnOwnerRunsAGrant(t *testing.T) {
 		return
 	}
 	must(tx, err)
+	// As many keys as one transaction can delete with the grant.
 	must(o.AddKey(ctx, id, agentKey.String(), limits))
+	for range 14 {
+		must(o.AddKey(ctx, id, solanastub.PublicKey(newKey()).String(), limits))
+	}
 	must(o.Fund(ctx, id, payerUSDC/4, costs.Ticket))
 
 	l.Node.SetBehavior(agentKey, solanastub.Behavior{NoReceipt: true, TicketLifetime: 10 * time.Second})
@@ -318,7 +322,7 @@ func TestSolanaE2E_AnOwnerRunsAGrant(t *testing.T) {
 		t.Errorf("the owner holds %d micro-USDC at the end, want the %d it started with", got, payerUSDC)
 	}
 	// Its own token account's rent was the harness's; the rest is fees.
-	if got, err := l.Chain.RPC.GetBalance(ctx, ownerKey, rpc.Confirmed); err != nil || got < 50_000_000-20*5_000 {
+	if got, err := l.Chain.RPC.GetBalance(ctx, ownerKey, rpc.Confirmed); err != nil || got < 50_000_000-35*5_000 {
 		t.Errorf("the owner holds %d lamports at the end, %v; want all but the fees back", got, err)
 	}
 }

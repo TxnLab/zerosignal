@@ -86,6 +86,7 @@ export { USAGE_FRAME_EVENT, USAGE_FRAME_HEADER } from './fetch/usage.js'
 export { AgentUnfundedError } from './grant.js'
 export { type GrantToken, type NewGrantToken, looksLikeGrantToken, newGrantToken, parseGrantToken } from './grant-token.js'
 export {
+    GRANT_CLOSE_KEYS,
     GrantCallSentError,
     type GrantCosts,
     type GrantFunds,

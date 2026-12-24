@@ -130,13 +130,18 @@ func (c *Client) RevokeGrant(ctx context.Context, id uint64, signer transaction.
 	}, signer, owner)
 }
 
-// CloseGrant deletes a grant with no open tickets and no keys, and sends the
-// owner all it holds.
-func (c *Client) CloseGrant(ctx context.Context, id uint64, signer transaction.TransactionSigner, owner string) (string, error) {
-	return c.sendOwnerCall(ctx, ownerCall{
+// CloseGrant deletes a grant with no open tickets and the keys of agents, which
+// must be all it has, and sends the owner everything they hold. It is one group,
+// so a refused close leaves every key as it was. A group has room for 15 keys.
+func (c *Client) CloseGrant(ctx context.Context, id uint64, agents []types.Address, signer transaction.TransactionSigner, owner string) (string, error) {
+	calls := make([]ownerCall, 0, len(agents)+1)
+	for _, agent := range agents {
+		calls = append(calls, deleteGrantKeyCall(id, agent))
+	}
+	return c.sendOwnerCalls(ctx, append(calls, ownerCall{
 		method: closeGrantMethod, boxes: boxRefs(GrantBoxKey(id)),
 		args: []any{id}, assets: filterNonZero(c.UsdcAssetID), inners: 2,
-	}, signer, owner)
+	}), signer, owner)
 }
 
 // AddGrantKey lets agent spend from the grant within l. The owner pays
@@ -167,9 +172,13 @@ func (c *Client) RevokeGrantKey(ctx context.Context, id uint64, agent types.Addr
 
 // DeleteGrantKey removes a key with no open tickets, in any status.
 func (c *Client) DeleteGrantKey(ctx context.Context, id uint64, agent types.Address, signer transaction.TransactionSigner, owner string) (string, error) {
-	return c.sendOwnerCall(ctx, ownerCall{
+	return c.sendOwnerCall(ctx, deleteGrantKeyCall(id, agent), signer, owner)
+}
+
+func deleteGrantKeyCall(id uint64, agent types.Address) ownerCall {
+	return ownerCall{
 		method: deleteGrantKeyMethod, boxes: boxRefs(GrantBoxKey(id), GrantKeyBoxKey(id, agent)), args: []any{id, agent}, inners: 1,
-	}, signer, owner)
+	}
 }
 
 type ownerCall struct {
@@ -183,6 +192,15 @@ type ownerCall struct {
 // refusedCallError is a call algod refused, so nothing of it is on chain or will
 // be.
 type refusedCallError struct{ err error }
+
+// ErrGrantHasTickets is a grant's close, or a key's deletion, while a ticket it
+// opened is live. The contract's refusal wraps it too, since a ticket can open
+// after the owner's read, and a fresh read may not show it yet.
+var ErrGrantHasTickets = errors.New("escrow: tickets are still open")
+
+// The asserts behind that refusal. They aren't among the Assert constants, which
+// every known program must raise: the first to have grants is newer.
+var assertsOpenTickets = []string{"grant has open tickets", "key has open tickets"}
 
 func (e *refusedCallError) Error() string { return e.err.Error() }
 func (e *refusedCallError) Unwrap() error { return e.err }
@@ -198,11 +216,17 @@ func refusedByAlgod(err error, attempts *protoalgod.Attempts) bool {
 	return attempts.Refused() && !strings.Contains(err.Error(), "already in ledger")
 }
 
-// sendOwnerCall sends one call from owner and waits for it to confirm. The call
-// pays the group's fees. A transaction that went out, or may have, and wasn't
-// seen to confirm returns its id beside the error, for the caller to look up.
 func (c *Client) sendOwnerCall(ctx context.Context, call ownerCall, signer transaction.TransactionSigner, owner string) (string, error) {
-	name := call.method.Name
+	return c.sendOwnerCalls(ctx, []ownerCall{call}, signer, owner)
+}
+
+// sendOwnerCalls sends calls from owner in one group and waits for it to
+// confirm. The last call names the group, in its id and in an error, and each
+// pays its own fees and its payments'. A group that went out, or may have, and
+// wasn't seen to confirm returns its id beside the error, for the caller to look
+// up.
+func (c *Client) sendOwnerCalls(ctx context.Context, calls []ownerCall, signer transaction.TransactionSigner, owner string) (string, error) {
+	name := calls[len(calls)-1].method.Name
 	if !c.HasGrants {
 		return "", ErrNoGrants
 	}
@@ -216,33 +240,35 @@ func (c *Client) sendOwnerCall(ctx context.Context, call ownerCall, signer trans
 	}
 	sp.FlatFee, sp.Fee = true, 0
 	sp.LastRoundValid = sp.FirstRoundValid + ownerCallRounds
-	args := slices.Clone(call.args)
-	size := uint64(1)
-	for i, a := range args {
-		var txn types.Transaction
-		switch amount := a.(type) {
-		case algoIn:
-			txn, err = transaction.MakePaymentTxn(owner, c.AppAddr.String(), uint64(amount), nil, "", sp)
-		case usdcIn:
-			txn, err = transaction.MakeAssetTransferTxn(owner, c.AppAddr.String(), uint64(amount), nil, sp, "", c.UsdcAssetID)
-		default:
-			continue
-		}
-		if err != nil {
-			return "", fmt.Errorf("escrow: %s payment: %w", name, err)
-		}
-		args[i] = transaction.TransactionWithSigner{Txn: txn, Signer: signer}
-		size++
-	}
-	sp.Fee = types.MicroAlgos(sp.MinFee * (size + call.inners))
-
 	atc := transaction.AtomicTransactionComposer{}
-	if err := atc.AddMethodCall(transaction.AddMethodCallParams{
-		AppID: c.AppID, Method: call.method, Sender: sender, SuggestedParams: sp, OnComplete: types.NoOpOC,
-		Signer: signer, MethodArgs: args, ForeignAssets: call.assets,
-		BoxReferences: WithReadBudget(call.boxes, len(call.assets)),
-	}); err != nil {
-		return "", fmt.Errorf("escrow: build %s: %w", name, err)
+	for _, call := range calls {
+		args := slices.Clone(call.args)
+		size := uint64(1)
+		for i, a := range args {
+			var txn types.Transaction
+			switch amount := a.(type) {
+			case algoIn:
+				txn, err = transaction.MakePaymentTxn(owner, c.AppAddr.String(), uint64(amount), nil, "", sp)
+			case usdcIn:
+				txn, err = transaction.MakeAssetTransferTxn(owner, c.AppAddr.String(), uint64(amount), nil, sp, "", c.UsdcAssetID)
+			default:
+				continue
+			}
+			if err != nil {
+				return "", fmt.Errorf("escrow: %s payment: %w", name, err)
+			}
+			args[i] = transaction.TransactionWithSigner{Txn: txn, Signer: signer}
+			size++
+		}
+		paying := sp
+		paying.Fee = types.MicroAlgos(sp.MinFee * (size + call.inners))
+		if err := atc.AddMethodCall(transaction.AddMethodCallParams{
+			AppID: c.AppID, Method: call.method, Sender: sender, SuggestedParams: paying, OnComplete: types.NoOpOC,
+			Signer: signer, MethodArgs: args, ForeignAssets: call.assets,
+			BoxReferences: WithReadBudget(call.boxes, len(call.assets)),
+		}); err != nil {
+			return "", fmt.Errorf("escrow: build %s: %w", name, err)
+		}
 	}
 	group, err := atc.BuildGroup()
 	if err != nil {
@@ -256,7 +282,11 @@ func (c *Client) sendOwnerCall(ctx context.Context, call ownerCall, signer trans
 	sendCtx, attempts := protoalgod.WithAttempts(ctx)
 	_, sent := atc.Submit(c.Algod.SDKClient(), sendCtx)
 	if sent != nil && refusedByAlgod(sent, attempts) {
-		return "", &refusedCallError{c.submitError(ctx, name, sent)}
+		err := c.submitError(ctx, name, sent)
+		if revert, ok := errors.AsType[*ApprovalError](err); ok && slices.Contains(assertsOpenTickets, revert.Message) {
+			err = fmt.Errorf("%w: %w", ErrGrantHasTickets, err)
+		}
+		return "", &refusedCallError{err}
 	}
 	if _, err := c.confirmOwnerCall(ctx, name, txid); err != nil {
 		if sent != nil {

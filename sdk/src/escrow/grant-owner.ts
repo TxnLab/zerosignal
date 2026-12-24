@@ -38,6 +38,7 @@ import {
     type GrantAmounts,
     GrantCallSentError,
     type GrantCosts,
+    GrantHasTicketsError,
     GrantOwner,
     type GrantOwnerChain,
     NoGrantsError,
@@ -51,6 +52,7 @@ import { type ApplicationBox, BoxValuesUnsupportedError, listApplicationBoxes } 
 import { untilAborted } from '../sleep.js'
 import { AlgodEscrowChain, isNotFound, requestOptions, requestTimeoutOrDefault, suggestedParams } from './algod.js'
 import { withReadBudget } from './calls.js'
+import { ApprovalError } from './revert.js'
 
 // Written out for the reason OPEN_FROM_GRANT_SIGNATURE is: the ABI this SDK is
 // generated from can be that of an app without grants.
@@ -317,9 +319,11 @@ class AlgorandGrants implements GrantOwnerChain {
         return this.#send({ method: 'revokeGrant', args: [n], boxes: [grantBoxKey(n)] }, signal)
     }
 
-    close(id: string, signal?: AbortSignal): Promise<string> {
+    // One group, so a refused close leaves every key as it was.
+    close(id: string, agents: readonly string[], signal?: AbortSignal): Promise<string> {
         const n = parseGrantId(id)
-        return this.#send({ method: 'closeGrant', args: [n], boxes: [grantBoxKey(n)], inners: 2n, usdc: true }, signal)
+        const close: OwnerCall = { method: 'closeGrant', args: [n], boxes: [grantBoxKey(n)], inners: 2n, usdc: true }
+        return this.#sendAll([...agents.map((agent) => deleteKeyCall(n, agent)), close], signal)
     }
 
     addKey(id: string, agent: string, l: GrantKeyLimits, signal?: AbortSignal): Promise<string> {
@@ -340,8 +344,7 @@ class AlgorandGrants implements GrantOwnerChain {
     }
 
     deleteKey(id: string, agent: string, signal?: AbortSignal): Promise<string> {
-        const n = parseGrantId(id)
-        return this.#send({ method: 'deleteGrantKey', args: [n, agent], boxes: [grantBoxKey(n), grantKeyBoxKey(n, agent)], inners: 1n }, signal)
+        return this.#send(deleteKeyCall(parseGrantId(id), agent), signal)
     }
 
     async end(t: OwnedGrantTicket, signal?: AbortSignal): Promise<string> {
@@ -369,10 +372,15 @@ class AlgorandGrants implements GrantOwnerChain {
         return txid
     }
 
-    // Sends one call from the owner and waits for it to confirm. The call pays
-    // the group's fees.
-    async #send(call: OwnerCall, signal: AbortSignal | undefined): Promise<string> {
-        const name = call.method
+    #send(call: OwnerCall, signal: AbortSignal | undefined): Promise<string> {
+        return this.#sendAll([call], signal)
+    }
+
+    // Sends calls from the owner in one group and waits for it to confirm. The
+    // last call names the group, in its id and in an error, and each pays its
+    // own fees and its payments'.
+    async #sendAll(calls: OwnerCall[], signal: AbortSignal | undefined): Promise<string> {
+        const name = calls.at(-1)!.method
         const signer = this.#signer
         if (signer === undefined) throw new NoOwnerKeyError()
         const sign: algosdk.TransactionSigner = (txns, idx) => signer.signTransactions(txns, idx)
@@ -380,28 +388,30 @@ class AlgorandGrants implements GrantOwnerChain {
         const free = { ...sp, flatFee: true, fee: 0n, lastValid: BigInt(sp.firstValid) + BigInt(OWNER_CALL_ROUNDS) }
         const receiver = algosdk.getApplicationAddress(this.#appId)
         const base = { sender: this.owner, receiver, suggestedParams: free }
-        let size = 1n
-        const methodArgs = call.args.map((a): algosdk.ABIArgument => {
-            if (typeof a !== 'object') return a
-            let txn
-            if ('algoIn' in a) txn = algosdk.makePaymentTxnWithSuggestedParamsFromObject({ ...base, amount: a.algoIn })
-            else if ('usdcIn' in a) txn = algosdk.makeAssetTransferTxnWithSuggestedParamsFromObject({ ...base, amount: a.usdcIn, assetIndex: this.#usdc })
-            else return a
-            size++
-            return { txn, signer: sign }
-        })
-        const assets = call.usdc === true ? [this.#usdc] : []
         const atc = new AtomicTransactionComposer()
-        atc.addMethodCall({
-            appID: this.#appId,
-            method: ABIMethod.fromSignature(SIGNATURES[name]),
-            methodArgs,
-            sender: this.owner,
-            signer: sign,
-            suggestedParams: { ...free, fee: BigInt(sp.minFee) * (size + (call.inners ?? 0n)) },
-            appForeignAssets: assets,
-            boxes: withReadBudget(call.boxes, assets.length),
-        })
+        for (const call of calls) {
+            let size = 1n
+            const methodArgs = call.args.map((a): algosdk.ABIArgument => {
+                if (typeof a !== 'object') return a
+                let txn
+                if ('algoIn' in a) txn = algosdk.makePaymentTxnWithSuggestedParamsFromObject({ ...base, amount: a.algoIn })
+                else if ('usdcIn' in a) txn = algosdk.makeAssetTransferTxnWithSuggestedParamsFromObject({ ...base, amount: a.usdcIn, assetIndex: this.#usdc })
+                else return a
+                size++
+                return { txn, signer: sign }
+            })
+            const assets = call.usdc === true ? [this.#usdc] : []
+            atc.addMethodCall({
+                appID: this.#appId,
+                method: ABIMethod.fromSignature(SIGNATURES[call.method]),
+                methodArgs,
+                sender: this.owner,
+                signer: sign,
+                suggestedParams: { ...free, fee: BigInt(sp.minFee) * (size + (call.inners ?? 0n)) },
+                appForeignAssets: assets,
+                boxes: withReadBudget(call.boxes, assets.length),
+            })
+        }
         // Taken from the group itself, since an answer that is lost names none.
         const txid = atc.buildGroup().at(-1)!.txn.txID()
         let signed: Uint8Array[]
@@ -417,6 +427,7 @@ class AlgorandGrants implements GrantOwnerChain {
         } catch (err) {
             if (refusedByAlgod(err)) {
                 const named = await this.#escrow.submitError(name, err, signal)
+                if (named instanceof ApprovalError && ASSERTS_OPEN_TICKETS.includes(named.assert)) throw new GrantHasTicketsError(named.message, named)
                 throw new RefusedCallError(named.message, { cause: named })
             }
             lost = err
@@ -430,6 +441,11 @@ class AlgorandGrants implements GrantOwnerChain {
     }
 }
 
+// The asserts behind a GrantHasTicketsError from the contract. They aren't in
+// APPROVAL_ASSERT, which every known program must raise: the first to have
+// grants is newer.
+const ASSERTS_OPEN_TICKETS = ['grant has open tickets', 'key has open tickets']
+
 /** A call algod refused, so nothing of it is on chain or will be. */
 class RefusedCallError extends Error {}
 
@@ -438,6 +454,13 @@ class RefusedCallError extends Error {}
 function refusedByAlgod(err: unknown): boolean {
     return err instanceof AlgodHTTPError && err.refused && !err.message.includes('already in ledger')
 }
+
+const deleteKeyCall = (n: bigint, agent: string): OwnerCall => ({
+    method: 'deleteGrantKey',
+    args: [n, agent],
+    boxes: [grantBoxKey(n), grantKeyBoxKey(n, agent)],
+    inners: 1n,
+})
 
 // The approved operators as the contract takes them, every slot said.
 function slots(t: GrantTerms): bigint[] {

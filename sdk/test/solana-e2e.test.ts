@@ -920,7 +920,9 @@ describe.skipIf(RPC === '' || (AUTHORITY === '' && FUNDER === '')).concurrent('S
             console.info("this cluster's program has no spending grants")
             return
         }
+        // As many keys as one transaction can delete with the grant.
         await o.addKey(id, key.address, limits)
+        for (let i = 0; i < 14; i++) await o.addKey(id, (await newKey()).address, limits)
         await o.fund(id, { usdc: usdc / 4n, deposit: costs.ticket })
 
         await control('/stub/behavior', {
@@ -934,7 +936,10 @@ describe.skipIf(RPC === '' || (AUTHORITY === '' && FUNDER === '')).concurrent('S
         const g = await o.grant(id)
         const price = usdc / 2n + usdc / 4n - g.balance
         expect(price).toBeGreaterThan(0n)
-        expect(g).toMatchObject({ openTickets: 1n, freeSlots: 1n, keys: [{ agent: key.address, openTickets: 1n, totalSpent: price }] })
+        const own = (from: typeof g) => from.keys.find((k) => k.agent === key.address)
+        expect(g).toMatchObject({ openTickets: 1n, freeSlots: 1n })
+        expect(g.keys).toHaveLength(15)
+        expect(own(g)).toMatchObject({ openTickets: 1n, totalSpent: price })
         let [ticket, ...more] = await o.tickets(id)
         expect(ticket).toMatchObject({ id: ticketId, grantId: id, agent: key.address, maxPrice: price })
         expect(more).toEqual([])
@@ -946,14 +951,15 @@ describe.skipIf(RPC === '' || (AUTHORITY === '' && FUNDER === '')).concurrent('S
         await o.revokeKey(id, key.address)
         await o.revoke(id)
         await o.withdraw(id, { usdc: g.balance, deposit: g.freeDeposit })
-        expect(await o.grant(id)).toMatchObject({
+        const stopped = await o.grant(id)
+        expect(stopped).toMatchObject({
             active: false,
             dailyLimit: 5n,
             operators: [1n, 2n, 0n, 0n, 0n, 0n, 0n, 0n],
             balance: 0n,
             freeDeposit: 0n,
-            keys: [{ active: false, maxOpenTickets: 3n }],
         })
+        expect(own(stopped)).toMatchObject({ active: false, maxOpenTickets: 3n })
         await expect(o.close(id)).rejects.toThrow(GrantHasTicketsError)
 
         const deadline = Date.now() + 10_000 + stub.default_grace * 1000 + 120_000
@@ -974,7 +980,7 @@ describe.skipIf(RPC === '' || (AUTHORITY === '' && FUNDER === '')).concurrent('S
         await expect(o.grant(id)).rejects.toThrow(GrantNotFoundError)
         expect(BigInt((await payerState(owner.address)).usdc), "the owner's USDC at the end").toBe(usdc)
         const left = await rpc.getBalance(owner.address, { commitment: 'confirmed' })
-        expect(left, "the owner's lamports at the end").toBeGreaterThanOrEqual(lamports - 20n * SIGNATURE_FEE)
+        expect(left, "the owner's lamports at the end").toBeGreaterThanOrEqual(lamports - 35n * SIGNATURE_FEE)
     }, ENDING_MS)
 
     // The watchdog refunds an unserved ticket to the grant in full, its fee

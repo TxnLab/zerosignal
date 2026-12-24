@@ -48,6 +48,10 @@ export const BASE_URL_MAX = 248
  */
 export const ERR_PAST_DEADLINE = 6011
 
+/** A ticket stops the grant's close, or its key's deletion. Go's ErrGrantHasOpenTickets and ErrKeyHasOpenTickets. */
+export const ERR_GRANT_HAS_OPEN_TICKETS = 6073
+export const ERR_KEY_HAS_OPEN_TICKETS = 6075
+
 export function u64le(v: bigint): Uint8Array {
     if (v < 0n || v >= 1n << 64n) throw new RangeError(`zsescrow: ${v} is not a u64`)
     const out = new Uint8Array(8)

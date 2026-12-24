@@ -231,7 +231,7 @@ func TestGrantOwnerCalls(t *testing.T) {
 			nil, "16a5035e", [][]byte{u(42), u(5), u(6)}, [][]byte{grantBox}, true, 3000},
 		{"revoke", func(c *Client) (string, error) { return c.RevokeGrant(ctx, 42, signer, owner) },
 			nil, "b7821288", [][]byte{u(42)}, [][]byte{grantBox}, false, 1000},
-		{"close", func(c *Client) (string, error) { return c.CloseGrant(ctx, 42, signer, owner) },
+		{"close", func(c *Client) (string, error) { return c.CloseGrant(ctx, 42, nil, signer, owner) },
 			nil, "16f02c4e", [][]byte{u(42)}, [][]byte{grantBox}, true, 3000},
 		{"add key", func(c *Client) (string, error) { return c.AddGrantKey(ctx, 42, agent, limits, signer, owner) },
 			[]pay{{algo: 61_300}}, "ecf5ac4d",
@@ -303,6 +303,57 @@ func TestGrantOwnerCalls(t *testing.T) {
 	}
 }
 
+// A grant and as many keys as a group holds go together, each call paying for
+// what it does and naming what it touches, under the close's own id.
+func TestCloseGrant_DeletesItsKeysInOneGroup(t *testing.T) {
+	acct := crypto.GenerateAccount()
+	closing := func(a *ownerAlgod, keys int) ([]types.Address, string, error) {
+		agents := make([]types.Address, keys)
+		for i := range agents {
+			agents[i] = types.Address{byte(i + 1)}
+		}
+		txid, err := ownerClient(t, a).CloseGrant(t.Context(), 42, agents, transaction.BasicAccountTransactionSigner{Account: acct}, acct.Address.String())
+		return agents, txid, err
+	}
+	a := &ownerAlgod{}
+	agents, txid, err := closing(a, 15)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(a.groups) != 1 || len(a.groups[0]) != 16 {
+		t.Fatalf("sent %d groups, the first of %d; want 1 of 16", len(a.groups), len(a.groups[0]))
+	}
+	group := a.groups[0]
+	for i, stx := range group {
+		method, fee, boxes := closeGrantMethod, types.MicroAlgos(3000), [][]byte{GrantBoxKey(42)}
+		args := [][]byte{binary.BigEndian.AppendUint64(nil, 42)}
+		if i < 15 {
+			method, fee = deleteGrantKeyMethod, 2000
+			boxes, args = append(boxes, GrantKeyBoxKey(42, agents[i])), append(args, agents[i][:])
+		}
+		txn := stx.Txn
+		if txn.Group == (types.Digest{}) || txn.Group != group[0].Txn.Group || stx.Sig == (types.Signature{}) || txn.Sender != acct.Address || txn.Fee != fee {
+			t.Errorf("gtxn[%d]: group %x, fee %d; want the one group, signed by the owner for %d", i, txn.Group, txn.Fee, fee)
+		}
+		if !bytes.Equal(txn.ApplicationArgs[0], method.GetSelector()) || !slices.EqualFunc(txn.ApplicationArgs[1:], args, bytes.Equal) {
+			t.Errorf("gtxn[%d]: args %x, want %s of %x", i, txn.ApplicationArgs, method.Name, args)
+		}
+		for j, name := range boxes {
+			if !bytes.Equal(txn.BoxReferences[j].Name, name) {
+				t.Errorf("gtxn[%d]: box %x, want %x", i, txn.BoxReferences[j].Name, name)
+			}
+		}
+	}
+	if got := crypto.GetTxID(group[15].Txn); got != txid {
+		t.Errorf("returned %s, not the close", txid)
+	}
+
+	a = &ownerAlgod{}
+	if _, txid, err := closing(a, 16); err == nil || txid != "" || len(a.groups) != 0 {
+		t.Errorf("one key too many: %q, %v, sent %d groups", txid, err, len(a.groups))
+	}
+}
+
 // The first grant of an app gets 1, and a create that another beat to its
 // number takes the next one rather than fail.
 func TestCreateGrant_TakesTheCountersNumber(t *testing.T) {
@@ -352,15 +403,31 @@ func TestCreateGrant_TakesTheCountersNumber(t *testing.T) {
 func TestOwnerCall_NamesTheAssertThatRefusedIt(t *testing.T) {
 	spec := MustSpec()
 	program := []byte("an app with grants")
-	spec.approvalErrors[programHash(program)] = map[uint64]string{77: "grant has open tickets"}
 	t.Cleanup(func() { delete(spec.approvalErrors, programHash(program)) })
+	known := spec.ApprovalErrorMessages()
 
 	acct := crypto.GenerateAccount()
 	c := ownerClient(t, &ownerAlgod{program: program, refuse: func(int) error { return errors.New("logic eval error: assert failed pc=77") }})
-	_, err := c.CloseGrant(t.Context(), 5, transaction.BasicAccountTransactionSigner{Account: acct}, acct.Address.String())
-	revert, ok := errors.AsType[*ApprovalError](err)
-	if !ok || revert.Method != "closeGrant" || revert.Message != "grant has open tickets" {
-		t.Errorf("close: %v, want closeGrant refused with the app's own words", err)
+	for msg, tickets := range map[string]bool{"grant has open tickets": true, "key has open tickets": true, "grant still has keys": false} {
+		if !slices.Contains(known, msg) {
+			t.Errorf("no known program raises %q", msg)
+		}
+		spec.approvalErrors[programHash(program)] = map[uint64]string{77: msg}
+		signer, owner := transaction.BasicAccountTransactionSigner{Account: acct}, acct.Address.String()
+		for method, call := range map[string]func() (string, error){
+			// A group is named for its last call, not for a key's deletion.
+			"closeGrant":     func() (string, error) { return c.CloseGrant(t.Context(), 5, []types.Address{{1}}, signer, owner) },
+			"deleteGrantKey": func() (string, error) { return c.DeleteGrantKey(t.Context(), 5, types.Address{1}, signer, owner) },
+		} {
+			txid, err := call()
+			revert, ok := errors.AsType[*ApprovalError](err)
+			if !ok || revert.Method != method || revert.Message != msg || txid != "" {
+				t.Errorf("%q, %v; want %s refused with the app's own words", txid, err, method)
+			}
+			if got := errors.Is(err, ErrGrantHasTickets); got != tickets {
+				t.Errorf("%s: %q is ErrGrantHasTickets: %v, want %v", method, msg, got, tickets)
+			}
+		}
 	}
 }
 
@@ -377,7 +444,7 @@ func TestOwnerCall_StopsNamingWhenTheCallerGivesUp(t *testing.T) {
 	}
 	acct := crypto.GenerateAccount()
 	start := time.Now()
-	_, err := ownerClient(t, a).CloseGrant(ctx, 5, transaction.BasicAccountTransactionSigner{Account: acct}, acct.Address.String())
+	_, err := ownerClient(t, a).CloseGrant(ctx, 5, nil, transaction.BasicAccountTransactionSigner{Account: acct}, acct.Address.String())
 	if revert, ok := errors.AsType[*ApprovalError](err); !ok || revert.PC != 77 || revert.Message != "" {
 		t.Errorf("close: %v, want an unnamed revert at pc 77", err)
 	}

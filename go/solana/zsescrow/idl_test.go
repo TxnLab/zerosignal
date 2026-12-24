@@ -39,7 +39,9 @@ func TestIDLErrorCodes(t *testing.T) {
 	for _, e := range idl.Errors {
 		codes[e.Name] = e.Code
 	}
-	for name, want := range map[string]uint32{"PastDeadline": zsescrow.ErrPastDeadline} {
+	for name, want := range map[string]uint32{
+		"PastDeadline": zsescrow.ErrPastDeadline, "GrantHasOpenTickets": zsescrow.ErrGrantHasOpenTickets, "KeyHasOpenTickets": zsescrow.ErrKeyHasOpenTickets,
+	} {
 		if got, ok := codes[name]; !ok || got != want {
 			t.Errorf("error %s: the IDL has %d (listed %v), the constant %d", name, got, ok, want)
 		}
