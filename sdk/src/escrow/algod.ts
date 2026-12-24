@@ -49,7 +49,7 @@ import type {
 } from '../wallet.js'
 import { addDepositMbr, escrowMethod, withReadBudget } from './calls.js'
 import { OPEN_FROM_GRANT_SIGNATURE } from './open.js'
-import { enrichSubmitError } from './revert.js'
+import { enrichSubmitError, extractPC } from './revert.js'
 
 export interface AlgodEscrowChainOptions {
     algod: algosdk.Algodv2
@@ -70,6 +70,9 @@ export interface AlgodEscrowChainOptions {
 }
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000
+// submitError's bound on its read of the app, since only a revert's name rests
+// on it (Go's programReadTimeout).
+const PROGRAM_READ_TIMEOUT_MS = 5_000
 
 /** The contract globals the chain composes with, read once (Go's RefreshConfig). */
 interface Globals extends EscrowChainConfig {
@@ -248,6 +251,25 @@ export class AlgodEscrowChain implements EscrowChain {
         }
     }
 
+    /**
+     * Types a failed submit of method (Go's submitError): a revert is named from
+     * the program the app runs now. That is read at each revert, not kept with
+     * the globals, because an app's update moves every assert under a tab that
+     * stays open. If it can't be read, the revert stays unnamed: another
+     * version's table can hold a different assert at the same pc.
+     */
+    async submitError(method: string, err: unknown, signal?: AbortSignal): Promise<Error> {
+        let program: Uint8Array | undefined
+        if (extractPC(message(err)) !== undefined) {
+            const read = AbortSignal.timeout(PROGRAM_READ_TIMEOUT_MS)
+            program = await this.#application(signal ? AbortSignal.any([signal, read]) : read).then(
+                (app) => app.params?.approvalProgram,
+                () => undefined,
+            )
+        }
+        return enrichSubmitError(method, err, program)
+    }
+
     // Go's readGlobals: usdc and treasury are required, a contract missing
     // either is misconfigured. The same fetch answers whether the program
     // routes resolveFrozen and openFromGrant.
@@ -397,7 +419,7 @@ export class AlgodEscrowChain implements EscrowChain {
         try {
             await this.#algod.sendRawTransaction(signed).do(undefined, this.#opts(signal))
         } catch (err) {
-            throw enrichSubmitError(method, err)
+            throw await this.submitError(method, err, signal)
         }
     }
 
@@ -664,7 +686,7 @@ export class AlgodEscrowChain implements EscrowChain {
         try {
             await this.#algod.sendRawTransaction(signed).do(undefined, this.#opts(signal))
         } catch (err) {
-            throw enrichSubmitError(name, err)
+            throw await this.submitError(name, err, signal)
         }
         return txids
     }

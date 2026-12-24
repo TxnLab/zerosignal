@@ -185,7 +185,7 @@ const escrowOpenMethod = "open"
 //
 // Matches the typed revert, never the error text. algod reports only
 // "assert failed pc=NNN" — the assert message exists solely because the escrow
-// client resolves that PC through the embedded ARC-56 source map — so a
+// client resolves that PC through the deployed program's source map — so a
 // text-matching version of this check is testable but inert against a real
 // node, which is exactly what it was.
 func isPoolExhaustedOpenError(err error) bool {

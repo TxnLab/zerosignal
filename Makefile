@@ -21,7 +21,8 @@ PNPM ?= pnpm
 
 .PHONY: test test-go test-ts test-sdk test-examples build-ts build-sdk check-lockstep verify-vectors update-vectors update-sealed-vectors \
 	update-ts-sealed-vectors check-vector-generators check-no-hayai check-gofmt check-escrow-client vet typecheck \
-	release-pr release-tag release-status check-release-script solana-e2e check-root-crl-pin record-collateral
+	release-pr release-tag release-status check-release-script solana-e2e check-root-crl-pin record-collateral \
+	update-approval-errors
 
 # Default goal: run both implementations' suites. test-go includes every
 # Test*Vectors, which fails if its fixture has drifted from current Go output, so
@@ -114,8 +115,8 @@ check-vector-generators:
 	./scripts/check-vector-generators.sh
 
 # Fails when sdk/'s committed escrow client, or its ABI table, is not what the
-# in-repo ARC-56 generates, which is how the client's copy came to embed a
-# stale contract.
+# in-repo ARC-56 (and, for the table, approval_errors.json) generates, which is
+# how the client's copy came to embed a stale contract.
 check-escrow-client: node_modules
 	@tmp="$$(mktemp -d)" || exit 1; trap 'rm -rf "$$tmp"' EXIT; \
 	sdk/scripts/gen-escrow-client.sh "$$tmp/ZeroSignalEscrowClient.ts" || exit 1; \
@@ -123,6 +124,14 @@ check-escrow-client: node_modules
 	{ cmp -s "$$tmp/ZeroSignalEscrowClient.ts" sdk/src/escrow/generated/ZeroSignalEscrowClient.ts && \
 	  cmp -s "$$tmp/abi.ts" sdk/src/escrow/generated/abi.ts; } || \
 	{ echo "sdk escrow client is stale (run: pnpm -C sdk gen:client)"; exit 1; }
+
+# Before a release that is to be out when an escrow app is updated: takes the next
+# program's assert messages from its ARC-56, so that release names the reverts of
+# both. ARC56 lists every program to carry besides the embedded one.
+update-approval-errors:
+	@test -n "$(ARC56)" || { echo "usage: make update-approval-errors ARC56=<ZeroSignalEscrow.arc56.json>" >&2; exit 2; }
+	node sdk/scripts/gen-approval-errors.mjs $(ARC56)
+	node sdk/scripts/gen-escrow-abi.mjs sdk/src/escrow/generated/abi.ts
 
 # Fails when the old project name reappears in the published code. The test
 # runs first: on the real tree the guard only ever passes, so the test is what

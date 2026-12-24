@@ -28,7 +28,7 @@ import {
     operatorBoxKey,
     ticketBoxKey,
 } from '@txnlab/zs-proto/escrow'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { RESOLVE_FROZEN_SIGNATURE, programHasMethod, settleOutcomeOf } from '../src/escrow/algod.js'
 import { OPEN_FROM_GRANT_SIGNATURE } from '../src/escrow/open.js'
@@ -42,8 +42,8 @@ import {
     ProtestReason,
     SignerAddressError,
     type Signer,
-    approvalErrorMessage,
 } from '../src/index.js'
+import { EMBEDDED_PROGRAM, knownProgram, pcsOf } from './escrow-program.js'
 
 const APP = 1234n
 const USDC = 31566704n
@@ -71,7 +71,8 @@ type SimAnswer = { value?: ABIValue; failure?: string }
 /** algod as the chain reaches it, with every request it saw. */
 class FakeAlgod implements algosdk.BaseHTTPClient {
     globals = new Map<string, Global>()
-    approvalProgram = new Uint8Array()
+    /** undefined fails a read of the app. */
+    approvalProgram: Uint8Array | undefined = new Uint8Array()
     /** Box values by base64 name; a number is the status a read fails with. */
     boxes = new Map<string, Uint8Array | number>()
     accounts = new Map<string, { amount: bigint; minBalance: bigint; apps: bigint[] }>()
@@ -88,12 +89,14 @@ class FakeAlgod implements algosdk.BaseHTTPClient {
     signals: (AbortSignal | undefined)[] = []
     /** While set, every request waits for it, or for its signal, as fetch does. */
     gate: Promise<void> | undefined
+    /** While set, the one path the gate holds. */
+    gated: string | undefined
 
     async #enter(path: string, opts?: Record<string, unknown>) {
         this.paths.push(path)
         const signal = opts?.signal as AbortSignal | undefined
         this.signals.push(signal)
-        if (this.gate === undefined) return
+        if (this.gate === undefined || (this.gated !== undefined && path !== this.gated)) return
         const gate = this.gate
         await new Promise<void>((resolve, reject) => {
             signal?.addEventListener('abort', () => reject(signal.reason), { once: true })
@@ -129,6 +132,7 @@ class FakeAlgod implements algosdk.BaseHTTPClient {
             return { status: 200, body: algosdk.encodeMsgpack(resp), headers: { 'content-type': 'application/msgpack' } }
         }
         if (path === `/v2/applications/${APP}`) {
+            if (this.approvalProgram === undefined) throw httpError(503, 'algod unavailable')
             const state = [...this.globals].map(([k, v]) => ({
                 key: b64(utf8(k)),
                 value: v.type === 1 ? { type: 1, bytes: b64(v.bytes), uint: 0 } : { type: 2, bytes: '', uint: Number(v.uint) },
@@ -1073,10 +1077,54 @@ describe('AlgodEscrowChain requests', () => {
 })
 
 describe('AlgodEscrowChain reverts', () => {
-    const pcOf = (assert: string) => {
-        for (let pc = 0; pc < 1 << 16; pc++) if (approvalErrorMessage(pc) === assert) return pc
-        throw new Error(`no pc for ${assert}`)
-    }
+    const pcOf = (assert: string) => pcsOf(assert)[0]!
+    const appReads = () => fake.paths.filter((p) => p === `/v2/applications/${APP}`).length
+    beforeEach(() => {
+        fake.approvalProgram = EMBEDDED_PROGRAM
+    })
+
+    // TestSubmitError_NamesByTheProgramTheAppRuns: an app is updated under an
+    // open tab, so the program it runs at each revert decides the name.
+    it('names each revert by the program the app runs then', async () => {
+        const pc = pcOf(APPROVAL_ASSERT.ticketNotSettleable)
+        const next = knownProgram('the next version', { [APPROVAL_ASSERT.insufficientMbrDeposit]: [pc] })
+        fake.sendError = `logic eval error: assert failed pc=${pc}`
+        const assertOf = async () => ((await chain.sendGroup(new Uint8Array([1]), 'settle').catch((e: unknown) => e)) as ApprovalError).assert
+        expect(await assertOf()).toBe(APPROVAL_ASSERT.ticketNotSettleable)
+        fake.approvalProgram = next
+        expect(await assertOf()).toBe(APPROVAL_ASSERT.insufficientMbrDeposit)
+        fake.approvalProgram = new Uint8Array([1])
+        expect(await assertOf()).toBe('')
+        fake.approvalProgram = undefined
+        expect(await assertOf()).toBe('')
+    })
+
+    // TestSubmitError_AnAppReadThatHangs: the caller gets no answer until the
+    // revert is named, so neither a silent algod nor a cancel may hold it.
+    it('leaves a revert unnamed when the read of the app hangs', async () => {
+        fake.gate = new Promise(() => {})
+        fake.gated = `/v2/applications/${APP}`
+        fake.sendError = 'logic eval error: assert failed pc=7'
+        const send = (signal?: AbortSignal) => chain.sendGroup(new Uint8Array([1]), 'settle', signal).catch((e: unknown) => e)
+        // Only the read's own 5 s fires; algosdk sets a longer one per request.
+        let fires = true
+        const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+            const c = new AbortController()
+            if (fires && ms === 5_000) setTimeout(() => c.abort(new DOMException('timed out', 'TimeoutError')), 5)
+            return c.signal
+        })
+        try {
+            expect(await send()).toMatchObject({ pc: 7, assert: '' })
+            expect(await send(new AbortController().signal)).toMatchObject({ pc: 7, assert: '' })
+
+            fires = false
+            const caller = new AbortController()
+            setTimeout(() => caller.abort(), 20)
+            expect(await send(caller.signal)).toMatchObject({ pc: 7, assert: '' })
+        } finally {
+            timeout.mockRestore()
+        }
+    })
 
     // TestSubmitPresignedOpenGroup_RevertIsTyped: a drained pool reads as one.
     it('names a reverted group by its method and assert', async () => {
@@ -1100,7 +1148,10 @@ describe('AlgodEscrowChain reverts', () => {
 
     it('wraps a failure with no pc as a plain error', async () => {
         fake.sendError = 'overspend'
+        const reads = appReads()
         const err = await chain.sendGroup(new Uint8Array([1]), 'settle').catch((e: unknown) => e)
+        // Nothing to name, so nothing to read.
+        expect(appReads()).toBe(reads)
         expect(err).not.toBeInstanceOf(ApprovalError)
         expect(String(err)).toBe('Error: escrow: submit settle: Network request error. Received status 400: overspend')
     })

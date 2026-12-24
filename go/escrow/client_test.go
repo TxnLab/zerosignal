@@ -312,6 +312,20 @@ func equalUint64Slice(a, b []uint64) bool {
 	return true
 }
 
+func TestComposeDepositMbr_RevertIsTyped(t *testing.T) {
+	payer := crypto.GenerateAccount()
+	pc := pcsForApprovalMessage(t, MustSpec(), AssertPayerHasNoMbrDeposit)[0]
+	client, err := NewClient(fakeAppID, newFakeAlgodRejectingSubmit(t, pc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = client.ComposeDepositMbr(t.Context(), 922_400, true, transaction.BasicAccountTransactionSigner{Account: payer}, payer.Address.String())
+	revert, ok := errors.AsType[*ApprovalError](err)
+	if !ok || revert.Method != "depositMbr" || revert.Message != AssertPayerHasNoMbrDeposit {
+		t.Errorf("err = %v, want a depositMbr revert named %q", err, AssertPayerHasNoMbrDeposit)
+	}
+}
+
 // TestComposeDepositMbr_BuildsOptInGroup drives the 2-tx deposit group
 // (payment + depositMbr AppCall) end-to-end: the first call opts in
 // (OnComplete=OptIn) and fee-pools both outers on the AppCall; a top-up
@@ -512,12 +526,31 @@ func TestIsPayerOptedIn(t *testing.T) {
 // a protoalgod.Client pointed at it plus a bool pointer that flips
 // true when the submit endpoint is hit.
 // newFakeAlgod serves suggested-params and hands the submit POST to onSubmit,
-// so a test can choose between a committed group and a contract revert.
+// so a test can choose between a committed group and a contract revert. Its app
+// runs the embedded ARC-56's program.
 func newFakeAlgod(t *testing.T, onSubmit http.HandlerFunc) protoalgod.Client {
+	t.Helper()
+	return newFakeAlgodRunning(t, &fakeApp{program: MustSpec().ApprovalProgram}, onSubmit)
+}
+
+const fakeAppID = 1234
+
+// fakeApp is the app a fake algod holds, under fakeAppID.
+type fakeApp struct {
+	program []byte // nil: the app can't be read
+	reads   int
+}
+
+func newFakeAlgodRunning(t *testing.T, app *fakeApp, onSubmit http.HandlerFunc) protoalgod.Client {
 	t.Helper()
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, fmt.Sprintf("/v2/applications/%d", fakeAppID)) && app.program != nil:
+			app.reads++
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprintf(w, `{"id":%d,"params":{"creator":"","approval-program":%q,"clear-state-program":""}}`,
+				fakeAppID, base64.StdEncoding.EncodeToString(app.program))
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/v2/transactions/params"):
 			w.Header().Set("Content-Type", "application/json")
 			// GenesisHash is arbitrary but must base64-decode to 32 bytes
@@ -565,11 +598,15 @@ func newFakeAlgodForCompose(t *testing.T) (protoalgod.Client, *bool) {
 // than cosmetic.
 func newFakeAlgodRejectingSubmit(t *testing.T, pc uint64) protoalgod.Client {
 	t.Helper()
-	return newFakeAlgod(t, func(w http.ResponseWriter, _ *http.Request) {
+	return newFakeAlgod(t, rejectWithPC(pc))
+}
+
+func rejectWithPC(pc uint64) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
 		_, _ = fmt.Fprintf(w, `{"message":"TransactionPool.Remember: transaction ABC: logic eval error: assert failed pc=%d. Details: pc=%d, opcodes=..."}`, pc, pc)
-	})
+	}
 }
 
 // TestComposeOpen_ValidatesInputs covers the early-return guards in

@@ -6,17 +6,34 @@
 package escrow
 
 import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
+
+	protoalgod "github.com/TxnLab/zerosignal/go/algod"
 )
+
+// enrichEmbedded is enrichSubmitError for an app that runs the embedded
+// ARC-56's program.
+func enrichEmbedded(method string, err error) error {
+	return enrichSubmitError(method, err, MustSpec().ApprovalProgram)
+}
 
 // pcsForApprovalMessage walks the embedded ARC-56 approval-program
 // sourceInfo map and returns every PC whose source-mapped errorMessage
 // equals msg. Same-package _test.go gives us access to the
-// unexported approvalErrorMessages field, which keeps this helper
+// unexported approvalErrors field, which keeps this helper
 // from needing a public API.
 //
 // We drive tests off the assert/err *string* rather than off PCs
@@ -33,7 +50,7 @@ import (
 func pcsForApprovalMessage(t *testing.T, spec *Spec, msg string) []uint64 {
 	t.Helper()
 	var pcs []uint64
-	for pc, m := range spec.approvalErrorMessages {
+	for pc, m := range spec.approvalErrors[programHash(spec.ApprovalProgram)] {
 		if m == msg {
 			pcs = append(pcs, pc)
 		}
@@ -108,7 +125,7 @@ func TestApprovalErrorMessage_TicketNotFound(t *testing.T) {
 	}
 	const want = "ticket not found"
 	for _, pc := range pcsForApprovalMessage(t, spec, want) {
-		msg, ok := spec.ApprovalErrorMessage(pc)
+		msg, ok := spec.ApprovalErrorMessage(spec.ApprovalProgram, pc)
 		if !ok {
 			t.Errorf("pc=%d: no source-info entry on round-trip", pc)
 			continue
@@ -132,7 +149,7 @@ func TestEnrichSubmitError_TicketNotFound(t *testing.T) {
 	}
 	pc := pcsForApprovalMessage(t, spec, "ticket not found")[0]
 	algodErr := fmt.Errorf("HTTP 400: TransactionPool.Remember: logic eval error: assert failed pc=%d. Details: pc=%d, opcodes=...", pc, pc)
-	got := enrichSubmitError("settle", algodErr)
+	got := enrichEmbedded("settle", algodErr)
 	if got == nil {
 		t.Fatal("enrichSubmitError returned nil for non-nil input")
 	}
@@ -162,7 +179,7 @@ func TestApprovalErrorMessage_SettleAfterRefundDeadline(t *testing.T) {
 	}
 	const want = "settle after refund deadline"
 	for _, pc := range pcsForApprovalMessage(t, spec, want) {
-		msg, ok := spec.ApprovalErrorMessage(pc)
+		msg, ok := spec.ApprovalErrorMessage(spec.ApprovalProgram, pc)
 		if !ok {
 			t.Errorf("pc=%d: no source-info entry on round-trip", pc)
 			continue
@@ -184,7 +201,7 @@ func TestEnrichSubmitError_SettleAfterRefundDeadline(t *testing.T) {
 	}
 	pc := pcsForApprovalMessage(t, spec, "settle after refund deadline")[0]
 	algodErr := fmt.Errorf("HTTP 400: TransactionPool.Remember: logic eval error: assert failed pc=%d. Details: pc=%d, opcodes=...", pc, pc)
-	got := enrichSubmitError("settle", algodErr)
+	got := enrichEmbedded("settle", algodErr)
 	if got == nil {
 		t.Fatal("enrichSubmitError returned nil for non-nil input")
 	}
@@ -212,7 +229,7 @@ func TestApprovalErrorMessage_TicketNotSettleable(t *testing.T) {
 	}
 	const want = "ticket not settleable"
 	for _, pc := range pcsForApprovalMessage(t, spec, want) {
-		msg, ok := spec.ApprovalErrorMessage(pc)
+		msg, ok := spec.ApprovalErrorMessage(spec.ApprovalProgram, pc)
 		if !ok {
 			t.Errorf("pc=%d: no source-info entry on round-trip", pc)
 			continue
@@ -235,7 +252,7 @@ func TestEnrichSubmitError_TicketNotSettleable(t *testing.T) {
 	}
 	pc := pcsForApprovalMessage(t, spec, "ticket not settleable")[0]
 	algodErr := fmt.Errorf("HTTP 400: TransactionPool.Remember: logic eval error: assert failed pc=%d. Details: pc=%d, opcodes=...", pc, pc)
-	got := enrichSubmitError("settle", algodErr)
+	got := enrichEmbedded("settle", algodErr)
 	if got == nil {
 		t.Fatal("enrichSubmitError returned nil for non-nil input")
 	}
@@ -257,7 +274,7 @@ func TestEnrichSubmitError_TicketNotSettleable(t *testing.T) {
 // just without a sentinel.
 func TestEnrichSubmitError_UnknownPC(t *testing.T) {
 	algodErr := errors.New("logic eval error: assert failed pc=999999")
-	got := enrichSubmitError("settle", algodErr)
+	got := enrichEmbedded("settle", algodErr)
 	if got == nil {
 		t.Fatal("nil result for non-nil input")
 	}
@@ -278,7 +295,7 @@ func TestEnrichSubmitError_UnknownPC(t *testing.T) {
 // chained for inspection.
 func TestEnrichSubmitError_NoPC(t *testing.T) {
 	transport := errors.New("read tcp: connection reset by peer")
-	got := enrichSubmitError("settle", transport)
+	got := enrichEmbedded("settle", transport)
 	if got == nil {
 		t.Fatal("nil result for non-nil input")
 	}
@@ -295,7 +312,7 @@ func TestEnrichSubmitError_NoPC(t *testing.T) {
 // keeping it nil-safe avoids landmine if a future caller forgets
 // the guard.
 func TestEnrichSubmitError_Nil(t *testing.T) {
-	if got := enrichSubmitError("settle", nil); got != nil {
+	if got := enrichEmbedded("settle", nil); got != nil {
 		t.Errorf("got %v, want nil", got)
 	}
 }
@@ -365,7 +382,7 @@ func TestApprovalAssertConstants_ExistInARC56(t *testing.T) {
 	for _, want := range exportedApprovalAsserts {
 		// pcsForApprovalMessage fatals when the message is absent.
 		for _, pc := range pcsForApprovalMessage(t, spec, want) {
-			got, ok := spec.ApprovalErrorMessage(pc)
+			got, ok := spec.ApprovalErrorMessage(spec.ApprovalProgram, pc)
 			if !ok {
 				t.Errorf("%q: pc=%d has no source-info entry on round-trip", want, pc)
 				continue
@@ -383,6 +400,132 @@ func TestApprovalAssertConstants_ExistInARC56(t *testing.T) {
 	for msg := range sentinelByApprovalMessage {
 		pcsForApprovalMessage(t, spec, msg)
 	}
+	// A program an app is about to be updated to must keep them too, or the
+	// classifiers stop matching the day it is.
+	for program, byPC := range spec.approvalErrors {
+		msgs := slices.Collect(maps.Values(byPC))
+		for _, want := range exportedApprovalAsserts {
+			if !slices.Contains(msgs, want) {
+				t.Errorf("program %s never raises %q", program, want)
+			}
+		}
+	}
+}
+
+// Each program in approval_errors.json has its own table, which a second read
+// of the file agrees with.
+func TestApprovalErrors_CarriesEveryListedProgram(t *testing.T) {
+	var listed []struct {
+		Program string              `json:"program"`
+		Errors  map[string][]uint64 `json:"errors"`
+	}
+	if err := json.Unmarshal(approvalErrorsJSON, &listed); err != nil {
+		t.Fatal(err)
+	}
+	spec := MustSpec()
+	// A listed program becomes the embedded one when its ARC-56 is synced.
+	known := map[string]bool{programHash(spec.ApprovalProgram): true}
+	for _, p := range listed {
+		known[p.Program] = true
+		if raw, err := hex.DecodeString(p.Program); err != nil || len(raw) != sha256.Size {
+			t.Errorf("program %q is not a sha256", p.Program)
+		}
+		n := 0
+		for msg, pcs := range p.Errors {
+			for _, pc := range pcs {
+				n++
+				if got := spec.approvalErrors[p.Program][pc]; got != msg {
+					t.Errorf("program %s pc %d = %q, want %q", p.Program, pc, got, msg)
+				}
+			}
+		}
+		if got := len(spec.approvalErrors[p.Program]); n == 0 || got != n {
+			t.Errorf("program %s: %d PCs loaded of %d", p.Program, got, n)
+		}
+	}
+	if got := len(spec.approvalErrors); got != len(known) {
+		t.Errorf("%d programs known, want %d: the embedded one and those listed", got, len(known))
+	}
+}
+
+// An app is updated under a running process, so the program it runs at the time
+// of each revert decides the name: the same PC raises another assert in another
+// version. A program that isn't known, or can't be read, leaves the revert
+// unnamed rather than guess.
+func TestSubmitError_NamesByTheProgramTheAppRuns(t *testing.T) {
+	spec := MustSpec()
+	pc := pcsForApprovalMessage(t, spec, AssertTicketNotSettleable)[0]
+	next := []byte("the next version")
+	spec.approvalErrors[programHash(next)] = map[uint64]string{pc: AssertInsufficientMbrDeposit}
+	t.Cleanup(func() { delete(spec.approvalErrors, programHash(next)) })
+
+	app := &fakeApp{}
+	c, err := NewClient(fakeAppID, newFakeAlgodRunning(t, app, rejectWithPC(pc)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reverted := fmt.Errorf("logic eval error: assert failed pc=%d", pc)
+	for _, tc := range []struct {
+		name     string
+		program  []byte
+		want     string
+		sentinel error
+	}{
+		{"the embedded program", spec.ApprovalProgram, AssertTicketNotSettleable, ErrTicketNotSettleable},
+		{"the next one", next, AssertInsufficientMbrDeposit, nil},
+		{"one nobody listed", []byte("unknown"), "", nil},
+		{"unreadable", nil, "", nil},
+	} {
+		app.program = tc.program
+		revert, ok := errors.AsType[*ApprovalError](c.submitError(t.Context(), "settle", reverted))
+		if !ok || revert.Message != tc.want || revert.Sentinel() != tc.sentinel || revert.PC != pc {
+			t.Errorf("%s: %+v, want pc %d as %q", tc.name, revert, pc, tc.want)
+		}
+	}
+
+	// Nothing to name, so nothing to read.
+	app.program = spec.ApprovalProgram
+	reads := app.reads
+	if err := c.submitError(t.Context(), "settle", errors.New("overspend")); err == nil || app.reads != reads {
+		t.Errorf("a failure that is no revert: %v after %d reads of the app", err, app.reads-reads)
+	}
+}
+
+type hangingTransport struct{}
+
+func (hangingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	<-r.Context().Done()
+	return nil, r.Context().Err()
+}
+
+// The caller gets no answer until the revert is named, so an algod that never
+// answers the read holds it for 5 s at most, and not past its own cancel.
+func TestSubmitError_AnAppReadThatHangs(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		algod, err := protoalgod.NewClient("http://algod.test", "", protoalgod.WithTransport(hangingTransport{}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		cancelled, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		for _, tc := range []struct {
+			name string
+			ctx  context.Context
+			want time.Duration
+		}{
+			{"the caller waits", t.Context(), 5 * time.Second},
+			{"the caller gives up", cancelled, 0},
+		} {
+			start := time.Now()
+			revert, ok := errors.AsType[*ApprovalError](submitError(tc.ctx, algod, fakeAppID, "settle", errors.New("logic eval error: assert failed pc=7")))
+			if !ok || revert.Message != "" || revert.PC != 7 {
+				t.Errorf("%s: %+v, want an unnamed revert at pc 7", tc.name, revert)
+			}
+			if took := time.Since(start); took != tc.want {
+				t.Errorf("%s: took %v, want %v", tc.name, took, tc.want)
+			}
+		}
+	})
 }
 
 // TestSentinelText_MirrorsApprovalMessage pins the rule that makes promoting
@@ -421,7 +564,7 @@ func TestEnrichSubmitError_LapseSentinels(t *testing.T) {
 		t.Run(tc.msg, func(t *testing.T) {
 			pc := pcsForApprovalMessage(t, spec, tc.msg)[0]
 			algodErr := fmt.Errorf("HTTP 400: TransactionPool.Remember: logic eval error: assert failed pc=%d. Details: pc=%d, opcodes=...", pc, pc)
-			got := enrichSubmitError("settleLapsed", algodErr)
+			got := enrichEmbedded("settleLapsed", algodErr)
 			if !errors.Is(got, tc.sentinel) {
 				t.Fatalf("errors.Is(got, %v) = false; got = %v", tc.sentinel, got)
 			}
@@ -486,7 +629,7 @@ func TestEnrichSubmitError_ProtestSentinels(t *testing.T) {
 		t.Run(tc.msg, func(t *testing.T) {
 			pc := pcsForApprovalMessage(t, spec, tc.msg)[0]
 			algodErr := fmt.Errorf("HTTP 400: TransactionPool.Remember: logic eval error: assert failed pc=%d. Details: pc=%d, opcodes=...", pc, pc)
-			got := enrichSubmitError("protest", algodErr)
+			got := enrichEmbedded("protest", algodErr)
 			if !errors.Is(got, tc.sentinel) {
 				t.Fatalf("errors.Is(got, %v) = false; got = %v", tc.sentinel, got)
 			}
@@ -559,7 +702,7 @@ func TestEnrichSubmitError_ResolvedButUnmapped(t *testing.T) {
 	}
 	pc := pcsForApprovalMessage(t, spec, msg)[0]
 	algodErr := fmt.Errorf("HTTP 400: TransactionPool.Remember: logic eval error: assert failed pc=%d. Details: pc=%d, opcodes=...", pc, pc)
-	got := enrichSubmitError("open", algodErr)
+	got := enrichEmbedded("open", algodErr)
 
 	revert, ok := errors.AsType[*ApprovalError](got)
 	if !ok {
@@ -580,15 +723,14 @@ func TestEnrichSubmitError_ResolvedButUnmapped(t *testing.T) {
 	}
 }
 
-// TestEnrichSubmitError_UnclassifiableRevert: a PC the embedded ARC-56 can't
+// TestEnrichSubmitError_UnclassifiableRevert: a PC the program's table can't
 // resolve is still a contract revert, and must say so — an *ApprovalError
-// with an empty Message. Not exotic: the compiled-in spec is always the
-// newest contract while the deployed app may be older, which is precisely
-// when PCs shift. Collapsing this into "some transient failure" is what makes
+// with an empty Message. Not exotic: a deployed app can run a program these
+// bindings don't know. Collapsing this into "some transient failure" is what makes
 // a permanent revert burn a retry budget and land in a terminal failed row.
 func TestEnrichSubmitError_UnclassifiableRevert(t *testing.T) {
 	algodErr := errors.New("logic eval error: assert failed pc=999999")
-	got := enrichSubmitError("settleLapsed", algodErr)
+	got := enrichEmbedded("settleLapsed", algodErr)
 
 	revert, ok := errors.AsType[*ApprovalError](got)
 	if !ok {
@@ -616,7 +758,7 @@ func TestEnrichSubmitError_UnclassifiableRevert(t *testing.T) {
 // no" would stop retrying a network blip.
 func TestEnrichSubmitError_NoPC_IsNotApprovalError(t *testing.T) {
 	transport := errors.New("read tcp: connection reset by peer")
-	got := enrichSubmitError("open", transport)
+	got := enrichEmbedded("open", transport)
 
 	if revert, ok := errors.AsType[*ApprovalError](got); ok {
 		t.Errorf("transport error typed as a contract revert: %+v", revert)

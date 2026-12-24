@@ -27,9 +27,6 @@ import (
 // are written out for the reason OpenFromGrantSignature is. Each call waits for
 // its transaction to confirm, since an owner makes them in sequence and the
 // next one reads what the last wrote.
-//
-// A revert comes back as algod words it. enrichSubmitError would misname it:
-// the assert messages these bindings embed are those of an app without grants.
 
 var (
 	createGrantMethod    = mustMethod("createGrant(pay,axfer,uint64,uint64,uint64[8])uint64")
@@ -185,12 +182,9 @@ type ownerCall struct {
 
 // refusedCallError is a call algod refused, so nothing of it is on chain or will
 // be.
-type refusedCallError struct {
-	name string
-	err  error
-}
+type refusedCallError struct{ err error }
 
-func (e *refusedCallError) Error() string { return fmt.Sprintf("escrow: %s: %v", e.name, e.err) }
+func (e *refusedCallError) Error() string { return e.err.Error() }
 func (e *refusedCallError) Unwrap() error { return e.err }
 
 // refusedByAlgod is whether a failed submit was refused on every attempt, so the
@@ -262,7 +256,7 @@ func (c *Client) sendOwnerCall(ctx context.Context, call ownerCall, signer trans
 	sendCtx, attempts := protoalgod.WithAttempts(ctx)
 	_, sent := atc.Submit(c.Algod.SDKClient(), sendCtx)
 	if sent != nil && refusedByAlgod(sent, attempts) {
-		return "", &refusedCallError{name, sent}
+		return "", &refusedCallError{c.submitError(ctx, name, sent)}
 	}
 	if _, err := c.confirmOwnerCall(ctx, name, txid); err != nil {
 		if sent != nil {

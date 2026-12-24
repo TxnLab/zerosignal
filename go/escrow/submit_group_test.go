@@ -28,11 +28,15 @@ func (a *recordingAlgod) SendRawTransactionGroup(_ context.Context, raw []byte) 
 	return "", nil
 }
 
+// signedPair's second member calls the fake algod's app. The first names none,
+// as an open group's payment does.
 func signedPair() []types.SignedTxn {
-	return []types.SignedTxn{
-		{Txn: types.Transaction{Type: types.ApplicationCallTx, Header: types.Header{FirstValid: 1}}},
+	pair := []types.SignedTxn{
+		{Txn: types.Transaction{Type: types.PaymentTx, Header: types.Header{FirstValid: 1}}},
 		{Txn: types.Transaction{Type: types.ApplicationCallTx, Header: types.Header{FirstValid: 2}}},
 	}
+	pair[1].Txn.ApplicationID = fakeAppID
+	return pair
 }
 
 // The node submits a payer-completed group with these. Each must send the

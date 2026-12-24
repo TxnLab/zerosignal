@@ -1198,7 +1198,7 @@ func (c *Client) ComposeOpen(
 
 	txids, err := atc.Submit(c.Algod.SDKClient(), ctx)
 	if err != nil {
-		return OpenResult{}, enrichSubmitError("open", err)
+		return OpenResult{}, c.submitError(ctx, "open", err)
 	}
 
 	return OpenResult{
@@ -1311,7 +1311,7 @@ func (c *Client) SubmitPresignedOpenGroup(
 		// "assert failed pc=NNN", so without the ARC-56 source-map lookup the
 		// proxy has no way to tell an MBR-pool revert (retryable, points at
 		// zs.concurrent_slots) from any other open() failure.
-		return OpenResult{}, enrichSubmitError("open", err)
+		return OpenResult{}, c.submitError(ctx, "open", err)
 	}
 	return res, nil
 }
@@ -1334,7 +1334,7 @@ func SubmitOpenGroup(ctx context.Context, algod protoalgod.Client, group []types
 		combined = append(combined, msgpack.Encode(stx)...)
 	}
 	if _, err := algod.SendRawTransactionGroup(ctx, combined); err != nil {
-		return enrichSubmitError("open", err)
+		return submitError(ctx, algod, uint64(group[1].Txn.ApplicationID), "open", err)
 	}
 	return nil
 }
@@ -1350,7 +1350,7 @@ func SubmitSettleGroup(ctx context.Context, algod protoalgod.Client, group []typ
 	}
 	combined := append(msgpack.Encode(group[0]), msgpack.Encode(group[1])...)
 	if _, err := algod.SendRawTransactionGroup(ctx, combined); err != nil {
-		return enrichSubmitError("settle", err)
+		return submitError(ctx, algod, uint64(group[1].Txn.ApplicationID), "settle", err)
 	}
 	return nil
 }
@@ -1661,7 +1661,7 @@ func (c *Client) SubmitPresignedSettleGroup(
 		// reverts the settlement driver already fails fast on — and algod
 		// carries only the PC, so without the source-map lookup none of them
 		// is recognizable here either.
-		return CallResult{}, enrichSubmitError("settle", err)
+		return CallResult{}, c.submitError(ctx, "settle", err)
 	}
 	return res, nil
 }
@@ -2264,7 +2264,7 @@ func (c *Client) ComposeDepositMbr(ctx context.Context, amount uint64, optIn boo
 	}
 	txids, err := atc.Submit(c.Algod.SDKClient(), ctx)
 	if err != nil {
-		return CallResult{}, enrichSubmitError("depositMbr", err)
+		return CallResult{}, c.submitError(ctx, "depositMbr", err)
 	}
 	if len(txids) != 2 {
 		return CallResult{}, fmt.Errorf("escrow: depositMbr submit returned %d txids, want 2", len(txids))
@@ -2422,13 +2422,13 @@ func (c *Client) submitSingleOC(ctx context.Context, methodName string, signer t
 	}
 	txids, err := atc.Submit(c.Algod.SDKClient(), ctx)
 	if err != nil {
-		// enrichSubmitError parses pc=NNN out of algod's eval-error
-		// string and wraps with the matching ARC-56 message + (when
+		// submitError parses pc=NNN out of algod's eval-error
+		// string and wraps with the matching assert message + (when
 		// known) a typed sentinel like ErrTicketNotFound, so callers
 		// can errors.Is rather than substring-matching the algod
 		// surface. Falls back to the plain wrap when there's no PC
 		// (non-TEAL failure) or no sentinel mapped.
-		return CallResult{}, enrichSubmitError(methodName, err)
+		return CallResult{}, c.submitError(ctx, methodName, err)
 	}
 	if len(txids) != size {
 		return CallResult{}, fmt.Errorf("escrow: %s submit returned %d txids, want %d", methodName, len(txids), size)

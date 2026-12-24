@@ -1389,6 +1389,10 @@ func algodAnsweringSubmit(t *testing.T, submit func(http.ResponseWriter)) algod.
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/v2/transactions"):
 			_, _ = io.Copy(io.Discard, r.Body)
 			submit(w)
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/v2/applications/1234"):
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprintf(w, `{"id":1234,"params":{"creator":"","approval-program":%q,"clear-state-program":""}}`,
+				base64.StdEncoding.EncodeToString(escrow.MustSpec().ApprovalProgram))
 		default:
 			http.NotFound(w, r)
 		}
@@ -1419,7 +1423,7 @@ func TestEscrowClientChain_RevertStaysTyped(t *testing.T) {
 	}
 	var pc uint64
 	for probe := uint64(0); probe < 200_000 && pc == 0; probe++ {
-		if msg, ok := spec.ApprovalErrorMessage(probe); ok && msg == escrow.AssertInsufficientMbrDeposit {
+		if msg, ok := spec.ApprovalErrorMessage(spec.ApprovalProgram, probe); ok && msg == escrow.AssertInsufficientMbrDeposit {
 			pc = probe
 		}
 	}

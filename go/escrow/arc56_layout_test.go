@@ -32,10 +32,9 @@ import (
 
 // contractABI is the structs, box maps and method signatures of the contract
 // build these parsers target. That is the next one, which adds spending grants:
-// this code has to be running before the contract is updated, while the ARC-56
-// embedded here has to stay the deployed one, since its PCs name that program's
-// reverts. TestNextContractABI holds the two together and says when this file
-// has served its purpose.
+// this code has to be running before the contract is updated, and the embedded
+// ARC-56 is synced only after. TestNextContractABI holds the two together and
+// says when this file has served its purpose.
 func contractABI(t *testing.T) []byte {
 	t.Helper()
 	b, err := os.ReadFile("testdata/next_arc56.json")

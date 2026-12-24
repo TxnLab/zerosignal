@@ -59,6 +59,10 @@ type ownerAlgod struct {
 	noValues bool
 	// closing is a box deleted between its listing and its own read.
 	closing string
+	// program is the approval bytecode the app runs.
+	program []byte
+	// readingApp, when set, runs before each read of the app is answered.
+	readingApp func(*http.Request)
 }
 
 func (a *ownerAlgod) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -139,11 +143,14 @@ func (a *ownerAlgod) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"boxes": out})
 	case strings.Contains(p, "/v2/applications/"):
+		if a.readingApp != nil {
+			a.readingApp(r)
+		}
 		state := "[]"
 		if a.nextID != 0 {
 			state = fmt.Sprintf(`[{"key":"bmdpZA==","value":{"type":2,"uint":%d,"bytes":""}}]`, a.nextID)
 		}
-		fmt.Fprintf(w, `{"id":1234,"params":{"creator":"","approval-program":"","clear-state-program":"","global-state":%s}}`, state)
+		fmt.Fprintf(w, `{"id":1234,"params":{"creator":"","approval-program":%q,"clear-state-program":"","global-state":%s}}`, b64(a.program), state)
 	default:
 		http.NotFound(w, r)
 	}
@@ -337,6 +344,45 @@ func TestCreateGrant_TakesTheCountersNumber(t *testing.T) {
 		if id, txid, err := create(refused); err == nil || !strings.Contains(err.Error(), why) || id != 0 || txid != "" || tries != 1 {
 			t.Errorf("refused: grant %d (%s) after %d tries, %v; want algod's own answer after 1", id, txid, tries, err)
 		}
+	}
+}
+
+// The owner reads which of the app's asserts refused a call, not the program
+// counter algod reports.
+func TestOwnerCall_NamesTheAssertThatRefusedIt(t *testing.T) {
+	spec := MustSpec()
+	program := []byte("an app with grants")
+	spec.approvalErrors[programHash(program)] = map[uint64]string{77: "grant has open tickets"}
+	t.Cleanup(func() { delete(spec.approvalErrors, programHash(program)) })
+
+	acct := crypto.GenerateAccount()
+	c := ownerClient(t, &ownerAlgod{program: program, refuse: func(int) error { return errors.New("logic eval error: assert failed pc=77") }})
+	_, err := c.CloseGrant(t.Context(), 5, transaction.BasicAccountTransactionSigner{Account: acct}, acct.Address.String())
+	revert, ok := errors.AsType[*ApprovalError](err)
+	if !ok || revert.Method != "closeGrant" || revert.Message != "grant has open tickets" {
+		t.Errorf("close: %v, want closeGrant refused with the app's own words", err)
+	}
+}
+
+func TestOwnerCall_StopsNamingWhenTheCallerGivesUp(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	a := &ownerAlgod{}
+	a.refuse = func(int) error {
+		a.readingApp = func(r *http.Request) {
+			cancel()
+			<-r.Context().Done()
+		}
+		return errors.New("logic eval error: assert failed pc=77")
+	}
+	acct := crypto.GenerateAccount()
+	start := time.Now()
+	_, err := ownerClient(t, a).CloseGrant(ctx, 5, transaction.BasicAccountTransactionSigner{Account: acct}, acct.Address.String())
+	if revert, ok := errors.AsType[*ApprovalError](err); !ok || revert.PC != 77 || revert.Message != "" {
+		t.Errorf("close: %v, want an unnamed revert at pc 77", err)
+	}
+	if took := time.Since(start); took >= programReadTimeout {
+		t.Errorf("held the caller for %v after its cancel", took)
 	}
 }
 

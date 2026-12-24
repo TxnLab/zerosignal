@@ -3,15 +3,18 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-// Escrow reverts by name: algod reports only "assert failed pc=NNN", and the
-// ARC-56 maps that program counter back to the assert the contract was compiled
-// from. Mirrors go/escrow/errors.go.
+// Escrow reverts by name: algod reports only "assert failed pc=NNN", and a
+// table for the program the app runs maps that program counter back to the
+// assert the contract was compiled from. Mirrors go/escrow/errors.go.
+
+import { sha256 } from '@noble/hashes/sha2.js'
+import { bytesToHex } from '@noble/hashes/utils.js'
 
 import { APPROVAL_ERROR_PCS } from './generated/abi.js'
 
 /**
  * The assert strings the approval program raises that an off-chain caller acts
- * on (Go's Assert* constants). Each is pinned to the ARC-56 by a test, so a
+ * on (Go's Assert* constants). Each is pinned to every known program by a test, so a
  * contract reword fails there rather than leaving a classifier that never matches.
  */
 export const APPROVAL_ASSERT = {
@@ -46,29 +49,28 @@ const SENTINEL_ASSERTS: ReadonlySet<string> = new Set([
     APPROVAL_ASSERT.receiptDigestMismatch,
 ])
 
-let byPc: Map<number, string> | undefined
-
-/** approvalErrorMessage is the assert raised at pc, or undefined when the ARC-56 names none. */
-export function approvalErrorMessage(pc: number): string | undefined {
-    if (byPc === undefined) {
-        byPc = new Map()
-        for (const [msg, pcs] of APPROVAL_ERROR_PCS) for (const p of pcs) byPc.set(p, msg)
-    }
-    return byPc.get(pc)
+/**
+ * approvalErrorMessage is the assert raised at pc of program, an app's approval
+ * bytecode, or undefined for a program this SDK doesn't know or a pc with no
+ * message (Go's Spec.ApprovalErrorMessage). The program decides, because the
+ * same pc raises another assert in another version.
+ */
+export function approvalErrorMessage(program: Uint8Array, pc: number): string | undefined {
+    const errors = APPROVAL_ERROR_PCS[bytesToHex(sha256(program))]
+    return errors && Object.keys(errors).find((msg) => errors[msg]!.includes(pc))
 }
 
-/** approvalErrorMessages is every assert message the approval program can raise. */
+/** approvalErrorMessages is every assert message a known approval program can raise. */
 export function approvalErrorMessages(): string[] {
-    return APPROVAL_ERROR_PCS.map(([msg]) => msg)
+    return [...new Set(Object.values(APPROVAL_ERROR_PCS).flatMap((errors) => Object.keys(errors)))].sort()
 }
 
 /**
  * ApprovalError is a contract revert at a known program counter (Go's
- * *escrow.ApprovalError). assert is the assert it resolved to, or '' when the
- * ARC-56 has no entry for the pc: the compiled-in spec is always the newest
- * contract while the deployed app may be older, which is exactly when pcs
- * shift, so '' is "a revert we could not name", not "one we don't handle".
- * cause is algod's error.
+ * *escrow.ApprovalError). assert is the assert it resolved to, or '' when there
+ * is no name for it: the app can run a program this SDK doesn't know, or not
+ * say which it runs, so '' is "a revert we could not name", not "one we don't
+ * handle". cause is algod's error.
  */
 export class ApprovalError extends Error {
     override readonly name = 'ApprovalError'
@@ -104,15 +106,16 @@ export function extractPC(text: string): number | undefined {
 
 /**
  * enrichSubmitError types a failed submit of method (Go's enrichSubmitError).
- * A failure without a pc wasn't a TEAL eval failure (network, signing, a
- * balance check) and comes back as a plain wrapped Error, never an
- * ApprovalError.
+ * program is the approval bytecode the app runs, undefined when it couldn't be
+ * read, which leaves a revert unnamed. A failure without a pc wasn't a TEAL eval
+ * failure (network, signing, a balance check) and comes back as a plain wrapped
+ * Error, never an ApprovalError.
  */
-export function enrichSubmitError(method: string, err: unknown): Error {
+export function enrichSubmitError(method: string, err: unknown, program: Uint8Array | undefined): Error {
     const text = message(err)
     const pc = extractPC(text)
     if (pc === undefined) return new Error(`escrow: submit ${method}: ${text}`, { cause: err })
-    return new ApprovalError(method, pc, approvalErrorMessage(pc) ?? '', err)
+    return new ApprovalError(method, pc, (program && approvalErrorMessage(program, pc)) ?? '', err)
 }
 
 function message(err: unknown): string {

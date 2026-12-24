@@ -22,11 +22,12 @@ import {
     ticketBoxKey,
 } from '@txnlab/zs-proto/escrow'
 import type { GrantKeyLimits, GrantTerms } from '@txnlab/zs-proto/grant'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { OPEN_FROM_GRANT_SIGNATURE } from '../src/escrow/open.js'
 import { GrantOwner, type GrantOwnerChain, type OwnedGrantTicket } from '../src/grant-owner.js'
 import {
+    ApprovalError,
     type FeePayer,
     GrantCallSentError,
     GrantHasTicketsError,
@@ -38,6 +39,7 @@ import {
     SignerAddressError,
     algorandGrantOwner,
 } from '../src/index.js'
+import { knownProgram } from './escrow-program.js'
 
 const U64_MAX = (1n << 64n) - 1n
 
@@ -327,8 +329,11 @@ function overHttp(a: OwnerAlgod, submit = (send: () => Promise<Response>): Promi
         })
         return new Response(Buffer.from(r.body), { status: r.status, headers: r.headers })
     }
-    const fetch = (async (input: string, init: { method: string; body?: Uint8Array }) => {
+    const fetch = (async (input: string, init: { method: string; body?: Uint8Array; signal: AbortSignal }) => {
         const u = new URL(input)
+        if (a.appHangs && u.pathname === `/v2/applications/${APP}`) {
+            await new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason), { once: true }))
+        }
         if (init.method !== 'POST') return answer(a.get(u.pathname, Object.fromEntries(u.searchParams)))
         const send = () => answer(a.post(u.pathname, init.body!))
         return u.pathname === '/v2/transactions' ? submit(send) : send()
@@ -351,6 +356,8 @@ class OwnerAlgod implements algosdk.BaseHTTPClient {
     noValues = false
     /** A box deleted between its listing and its own read. */
     closing: Uint8Array | undefined
+    /** Holds a read of the app until its caller gives up. */
+    appHangs = false
     #round = 100
 
     set(name: Uint8Array, value: Uint8Array) {
@@ -654,6 +661,34 @@ describe('algorandGrantOwner', () => {
             expect(err).not.toBeInstanceOf(GrantCallSentError)
             expect((err as Error).message).toContain(why)
             expect(tries).toBe(1)
+        }
+    })
+
+    // Go's TestOwnerCall_NamesTheAssertThatRefusedIt: the owner reads which of
+    // the app's asserts refused a call, not the program counter algod reports.
+    it('names the assert that refused a call', async () => {
+        knownProgram(algosdk.ABIMethod.fromSignature(OPEN_FROM_GRANT_SIGNATURE).getSelector(), { 'over the grant daily limit': [77] })
+        algod.refuse = () => 'logic eval error: assert failed pc=77'
+        const err = await (await owner()).revoke('42').catch((e: unknown) => e as Error)
+        expect((err as Error).message).toMatch(/^escrow: submit revokeGrant pc=77: over the grant daily limit: /)
+        expect((err as Error).cause).toBeInstanceOf(ApprovalError)
+        expect((err as Error).cause).toMatchObject({ method: 'revokeGrant', pc: 77, assert: 'over the grant daily limit' })
+    })
+
+    it('stops naming a refused call when the caller gives up', async () => {
+        const caller = new AbortController()
+        algod.refuse = () => {
+            algod.appHangs = true
+            setTimeout(() => caller.abort(), 20)
+            return 'logic eval error: assert failed pc=77'
+        }
+        // The read's own timeout never comes, so only the caller's abort ends it.
+        const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => new AbortController().signal)
+        try {
+            const err = await (await owner()).revoke('42', caller.signal).catch((e: unknown) => e as Error)
+            expect((err as Error).cause).toMatchObject({ pc: 77, assert: '' })
+        } finally {
+            timeout.mockRestore()
         }
     })
 

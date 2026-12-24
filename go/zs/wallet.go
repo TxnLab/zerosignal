@@ -377,8 +377,8 @@ func (w *Wallet) open(ctx context.Context, tk *ticket.Ticket, op Operator, presi
 	if err != nil {
 		// An open() that reverts on a prepaid-pool guard ('payer has no MBR
 		// deposit' / 'insufficient MBR deposit') is identifiable — the escrow
-		// client resolves algod's 'assert failed pc=…' through the ARC-56
-		// source map into an *escrow.ApprovalError — but self-healing beats
+		// client resolves algod's 'assert failed pc=…' by the program the app
+		// runs into an *escrow.ApprovalError — but self-healing beats
 		// classifying here, because the guard may already be satisfiable.
 		// So: re-check the pool regardless of which revert it was. Drop the
 		// ready cache

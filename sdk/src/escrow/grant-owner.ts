@@ -53,9 +53,7 @@ import { AlgodEscrowChain, isNotFound, requestOptions, requestTimeoutOrDefault, 
 import { withReadBudget } from './calls.js'
 
 // Written out for the reason OPEN_FROM_GRANT_SIGNATURE is: the ABI this SDK is
-// generated from can be that of an app without grants. A revert comes back as
-// algod words it for the same reason, since the assert messages are that app's
-// too.
+// generated from can be that of an app without grants.
 const SIGNATURES = {
     createGrant: 'createGrant(pay,axfer,uint64,uint64,uint64[8])uint64',
     fundGrant: 'fundGrant(uint64,pay,axfer)void',
@@ -139,7 +137,7 @@ class AlgorandGrants implements GrantOwnerChain {
     readonly #appId: bigint
     readonly #signer: FeePayer | undefined
     readonly #timeoutMs: number
-    /** Sends the endings, which any ticket's payer shares. */
+    /** Sends the endings, which any ticket's payer shares, and names a revert. */
     readonly #escrow: AlgodEscrowChain
     readonly #usdc: bigint
     readonly #ticketMbr: bigint
@@ -417,7 +415,10 @@ class AlgorandGrants implements GrantOwnerChain {
         try {
             await this.#algod.sendRawTransaction(signed).do(undefined, requestOptions(this.#timeoutMs, signal))
         } catch (err) {
-            if (refusedByAlgod(err)) throw new RefusedCallError(`escrow: ${name}: ${message(err)}`, { cause: err })
+            if (refusedByAlgod(err)) {
+                const named = await this.#escrow.submitError(name, err, signal)
+                throw new RefusedCallError(named.message, { cause: named })
+            }
             lost = err
         }
         try {

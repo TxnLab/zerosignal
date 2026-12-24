@@ -19,9 +19,12 @@
 package escrow
 
 import (
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -36,6 +39,20 @@ import (
 //
 //go:embed ZeroSignalEscrow.arc56.json
 var ZeroSignalEscrowARC56 []byte
+
+// approvalErrorsJSON is the assert messages of approval programs other than the
+// embedded ARC-56's, such as the next one an app is about to be updated to. The
+// ARC-56 itself is synced only once that update is live, and a release has to be
+// out before it. Written by `make update-approval-errors`.
+//
+//go:embed approval_errors.json
+var approvalErrorsJSON []byte
+
+type programErrors struct {
+	// Program is the hex sha256 of the approval bytecode.
+	Program string              `json:"program"`
+	Errors  map[string][]uint64 `json:"errors"`
+}
 
 // arc56Method captures the subset of an ARC-56 method entry this
 // package needs (name, args, returns). Any other fields are ignored.
@@ -58,6 +75,9 @@ type arc56Contract struct {
 	Name       string          `json:"name"`
 	Methods    []arc56Method   `json:"methods"`
 	SourceInfo arc56SourceInfo `json:"sourceInfo"`
+	ByteCode   struct {
+		Approval []byte `json:"approval"`
+	} `json:"byteCode"`
 }
 
 // arc56SourceInfo mirrors the subset of the ARC-56 `sourceInfo` block
@@ -86,28 +106,37 @@ type Spec struct {
 	ContractName string
 	Methods      map[string]abi.Method // keyed by method name
 
-	// approvalErrorMessages maps program-counter values inside the
-	// approval program to the assert/err message strings the
-	// contract was compiled from. Populated from the ARC-56
-	// sourceInfo block. Used by submitSingle to convert algod's
-	// stringly-typed "logic eval error pc=NNN" responses into
-	// typed sentinels (errors.Is-able).
-	approvalErrorMessages map[uint64]string
+	// ApprovalProgram is the bytecode the embedded ARC-56 describes, which a
+	// deployed app may not run: it is updated on its own schedule.
+	ApprovalProgram []byte
+
+	// approvalErrors maps, for each known approval program by its hex sha256,
+	// program-counter values to the assert/err message strings the contract
+	// was compiled from. Used by enrichSubmitError to convert algod's
+	// stringly-typed "logic eval error pc=NNN" responses into typed
+	// sentinels (errors.Is-able).
+	approvalErrors map[string]map[uint64]string
 }
 
-// ApprovalErrorMessage returns the source-mapped error message for a
-// given program-counter value in the approval program, or ("", false)
-// if the PC has no matching sourceInfo entry. Read-only.
-func (s *Spec) ApprovalErrorMessage(pc uint64) (string, bool) {
+// ApprovalErrorMessage returns the assert message raised at a program-counter
+// value of program, an app's approval bytecode, or ("", false) for a program
+// these bindings don't know or a PC with no message. The program decides,
+// because the same PC raises another assert in another version. Read-only.
+func (s *Spec) ApprovalErrorMessage(program []byte, pc uint64) (string, bool) {
 	if s == nil {
 		return "", false
 	}
-	msg, ok := s.approvalErrorMessages[pc]
+	msg, ok := s.approvalErrors[programHash(program)][pc]
 	return msg, ok
 }
 
-// ApprovalErrorMessages returns every distinct source-mapped assert message
-// the approval program can emit, sorted. It exists so a caller classifying
+func programHash(program []byte) string {
+	sum := sha256.Sum256(program)
+	return hex.EncodeToString(sum[:])
+}
+
+// ApprovalErrorMessages returns every distinct assert message a known approval
+// program can emit, sorted. It exists so a caller classifying
 // reverts can test its classifier against the WHOLE contract rather than a
 // hand-picked sample — the difference between "these strings don't
 // over-match" and "nothing else over-matches", which is the only version that
@@ -117,17 +146,12 @@ func (s *Spec) ApprovalErrorMessages() []string {
 	if s == nil {
 		return nil
 	}
-	seen := make(map[string]struct{}, len(s.approvalErrorMessages))
-	out := make([]string, 0, len(s.approvalErrorMessages))
-	for _, msg := range s.approvalErrorMessages {
-		if _, dup := seen[msg]; dup {
-			continue
-		}
-		seen[msg] = struct{}{}
-		out = append(out, msg)
+	var out []string
+	for _, byPC := range s.approvalErrors {
+		out = slices.AppendSeq(out, maps.Values(byPC))
 	}
 	slices.Sort(out)
-	return out
+	return slices.Compact(out)
 }
 
 // Cached parse result. sync.Once guards initialization so concurrent
@@ -145,10 +169,15 @@ func loadSpec() (*Spec, error) {
 	if err := json.Unmarshal(ZeroSignalEscrowARC56, &raw); err != nil {
 		return nil, fmt.Errorf("escrow: parse ARC-56 JSON: %w", err)
 	}
+	var others []programErrors
+	if err := json.Unmarshal(approvalErrorsJSON, &others); err != nil {
+		return nil, fmt.Errorf("escrow: parse approval_errors.json: %w", err)
+	}
 	s := &Spec{
-		ContractName:          raw.Name,
-		Methods:               make(map[string]abi.Method, len(raw.Methods)),
-		approvalErrorMessages: make(map[uint64]string),
+		ContractName:    raw.Name,
+		Methods:         make(map[string]abi.Method, len(raw.Methods)),
+		ApprovalProgram: raw.ByteCode.Approval,
+		approvalErrors:  make(map[string]map[uint64]string, len(others)+1),
 	}
 	for _, m := range raw.Methods {
 		sig := methodSignature(m)
@@ -162,14 +191,25 @@ func loadSpec() (*Spec, error) {
 	// message map. ARC-56 emits one entry per source assert with all
 	// the PCs that share the same message; expand so callers can do
 	// O(1) lookups on the PC algod hands them back.
+	embedded := make(map[uint64]string)
 	for _, e := range raw.SourceInfo.Approval.SourceInfo {
 		if e.ErrorMessage == "" {
 			continue
 		}
 		for _, pc := range e.PC {
-			s.approvalErrorMessages[pc] = e.ErrorMessage
+			embedded[pc] = e.ErrorMessage
 		}
 	}
+	for _, p := range others {
+		byPC := make(map[uint64]string)
+		for msg, pcs := range p.Errors {
+			for _, pc := range pcs {
+				byPC[pc] = msg
+			}
+		}
+		s.approvalErrors[p.Program] = byPC
+	}
+	s.approvalErrors[programHash(s.ApprovalProgram)] = embedded
 	return s, nil
 }
 
