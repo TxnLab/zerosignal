@@ -34,6 +34,7 @@ const offerSpecOf = (s: Json): OpenOfferSpec => ({
     operatorId: BigInt(s.operator_id),
     nodeId: BigInt(s.node_id),
     payer: s.payer,
+    ...(s.grant ? { grant: s.grant } : {}),
     payerUsdc: s.payer_usdc,
     decimals: s.decimals,
     ticketId: hex.decode(s.ticket_id),
@@ -53,6 +54,7 @@ const offerSpecOf = (s: Json): OpenOfferSpec => ({
 })
 const ackSpecOf = (s: Json): AckSpec => ({
     payer: s.payer,
+    ...(s.grant ? { grant: s.grant } : {}),
     operatorId: BigInt(s.operator_id),
     nodeId: BigInt(s.node_id),
     ticketId: hex.decode(s.ticket_id),

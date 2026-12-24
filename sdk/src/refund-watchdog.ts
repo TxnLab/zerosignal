@@ -8,6 +8,7 @@
 
 import { type TicketView, type Verdict, classify } from '@txnlab/zs-proto/settle'
 
+import { isAgentUnfunded } from './grant.js'
 import type { OpenHandle } from './parts.js'
 import type { NodeRef } from './types.js'
 import { type Clock, type Logger, discardLogger } from './ports.js'
@@ -309,7 +310,7 @@ export class Watchdog implements RefundWatchdog {
                     this.#refunded?.(ticketId)
                     return
                 }
-                if (r.err === errCancelled) return
+                if (r.err === errCancelled || this.#leftToOthers(ticketId, r.err)) return
                 if (attempt >= this.attempts) {
                     this.#log.warn('refund watchdog: refundInactive failed; giving up', {
                         ticket_id: ticketId,
@@ -401,7 +402,7 @@ export class Watchdog implements RefundWatchdog {
                 this.#log.info('refund watchdog: finalized a stalled operator claim via settleLapsed', { ticket_id: ticketId, txid: r.txid })
                 return
             }
-            if (r.err === errCancelled) return
+            if (r.err === errCancelled || this.#leftToOthers(ticketId, r.err)) return
             if (attempt >= this.attempts) {
                 this.#log.warn('refund watchdog: settleLapsed failed; giving up', {
                     ticket_id: ticketId,
@@ -419,6 +420,17 @@ export class Watchdog implements RefundWatchdog {
             })
             if (!(await idle(this.retryDelayMs, cancel))) return
         }
+    }
+
+    // Whether err is an agent key that can't pay for the call, saying once who
+    // will make it. Another attempt would end the same way.
+    #leftToOthers(ticketId: string, err: unknown): boolean {
+        if (!isAgentUnfunded(err)) return false
+        this.#log.info(
+            "refund watchdog: the agent key can't pay to end this ticket; its money returns to the spending grant once the node or the grant's owner does",
+            { ticket_id: ticketId },
+        )
+        return true
     }
 
     /**

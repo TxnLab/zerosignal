@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-// Fixed-offset decoders for the escrow app's ticket, operator and node boxes.
-// Mirrors proto/go/escrow/{tickets,operators,nodes,record_metrics}.go.
+// Fixed-offset decoders for the escrow app's ticket, operator, node and grant
+// boxes. Mirrors proto/go/escrow/{tickets,operators,nodes,grants,record_metrics}.go.
 //
 // The boxes are ARC-4 tuples of fixed-size fields, byte-packed with no
 // alignment, so they decode by offset with no ARC-4 machinery. A layout change
@@ -16,8 +16,9 @@
 // (statuses, pending side, usage types, fee bps, freeze origin, staging, the
 // resolved-ticket count) are number.
 
+import { type Grant, type GrantKey, MAX_GRANT_OPERATORS } from '../grant/index.js'
 import { encodeAlgorandAddress } from '../ticket/signing.js'
-import { BASE_URL_MAX, OUTPUT_UNITS_LEN, REVENUE_BUCKET_COUNT } from './constants.js'
+import { BASE_URL_MAX, GRANT_STATUS_ACTIVE, OUTPUT_UNITS_LEN, REVENUE_BUCKET_COUNT } from './constants.js'
 
 // RecordMetrics is the block the contract writes identically onto an operator
 // record (the rollup across its nodes) and a node record (that node alone).
@@ -75,6 +76,46 @@ export interface TicketRecord {
     // the box tells a protest from a settle mismatch.
     frozenAt: bigint
     freezeOrigin: number
+    // The spending grant that paid for the ticket, 0 when the payer's own USDC
+    // did. On a grant ticket payerAddr is the agent key, and every ending
+    // returns the payer's share to the grant, so it names the grant's boxes.
+    grantId: bigint
+    reservedSlots: Uint8Array
+}
+
+/** A spending grant: an owner's USDC and ticket deposit for its agent keys to spend. */
+export interface GrantRecord {
+    id: bigint // from the box key
+    ownerAddr: string
+    status: number
+    usdcBalance: bigint // micro-USDC no open ticket holds
+    algoBalance: bigint // µALGO deposited for ticket boxes
+    openTickets: bigint
+    keyCount: bigint
+    expiresAt: bigint
+    dailyLimit: bigint
+    windowStart: bigint
+    windowSpent: bigint
+    // The approved operator ids, 0 for an empty slot; all zeros approves every
+    // operator.
+    operators: bigint[]
+    reservedSlots: Uint8Array
+}
+
+/** One agent key's limits on one grant. */
+export interface GrantKeyRecord {
+    grantId: bigint // from the box key
+    agentAddr: string // from the box key
+    status: number
+    expiresAt: bigint
+    maxPerTicket: bigint
+    dailyLimit: bigint
+    windowStart: bigint
+    windowSpent: bigint
+    totalLimit: bigint
+    totalSpent: bigint
+    maxOpenTickets: bigint
+    openTickets: bigint
     reservedSlots: Uint8Array
 }
 
@@ -117,10 +158,13 @@ export interface NodeRecord extends RecordMetrics, RecordTail {
 const RECORD_METRICS_SIZE = 8 * 12 + 8 + 8 + 8 * REVENUE_BUCKET_COUNT + 8 + 8 * OUTPUT_UNITS_LEN + 8 // 432
 const RECORD_RESERVED_LEN = 14
 const RECORD_TAIL_SIZE = 2 + 8 + RECORD_RESERVED_LEN + 8 // 32
-const TICKET_RESERVED_LEN = 23
+const TICKET_RESERVED_LEN = 15
+const GRANT_RESERVED_LEN = 32
 
 export const TICKET_RECORD_SIZE =
-    32 + 8 + 8 + 32 + 32 + 8 + 8 + 8 + 8 + 1 + 8 + 1 + 32 + 8 + 8 + 8 + 8 + 1 + 1 + 8 + 2 + 2 + 8 + 1 + TICKET_RESERVED_LEN // 264
+    32 + 8 + 8 + 32 + 32 + 8 + 8 + 8 + 8 + 1 + 8 + 1 + 32 + 8 + 8 + 8 + 8 + 1 + 1 + 8 + 2 + 2 + 8 + 1 + 8 + TICKET_RESERVED_LEN // 264
+export const GRANT_RECORD_SIZE = 32 + 1 + 8 * 8 + 8 * MAX_GRANT_OPERATORS + GRANT_RESERVED_LEN // 193
+export const GRANT_KEY_RECORD_SIZE = 1 + 8 * 9 + GRANT_RESERVED_LEN // 105
 export const OPERATOR_RECORD_SIZE = 32 + 1 + 8 + 8 + 8 + RECORD_METRICS_SIZE + 8 + RECORD_TAIL_SIZE // 529
 export const NODE_RECORD_SIZE = 1 + 32 + 1 + BASE_URL_MAX + RECORD_METRICS_SIZE + 8 + 1 + RECORD_TAIL_SIZE // 755
 
@@ -229,7 +273,94 @@ export function decodeTicketRecord(data: Uint8Array): TicketRecord {
         discountBps: r.u16(),
         frozenAt: r.u64(),
         freezeOrigin: r.u8(),
+        grantId: r.u64(),
         reservedSlots: r.bytes(TICKET_RESERVED_LEN),
+    }
+}
+
+// decodeGrantRecord parses a grant box value. id is the one the caller built
+// the box key from; the box itself doesn't carry it.
+export function decodeGrantRecord(id: bigint, data: Uint8Array): GrantRecord {
+    if (data.length < GRANT_RECORD_SIZE) {
+        throw new Error(`grant ${id} box too short: ${data.length} bytes (want ${GRANT_RECORD_SIZE})`)
+    }
+    const r = new Reader(data)
+    return {
+        id,
+        ownerAddr: r.address(),
+        status: r.u8(),
+        usdcBalance: r.u64(),
+        algoBalance: r.u64(),
+        openTickets: r.u64(),
+        keyCount: r.u64(),
+        expiresAt: r.u64(),
+        dailyLimit: r.u64(),
+        windowStart: r.u64(),
+        windowSpent: r.u64(),
+        operators: Array.from({ length: MAX_GRANT_OPERATORS }, () => r.u64()),
+        reservedSlots: r.bytes(GRANT_RESERVED_LEN),
+    }
+}
+
+// decodeGrantKeyRecord parses the box listing agentAddr on a grant. Both ids
+// are the ones the caller built the box key from.
+export function decodeGrantKeyRecord(grantId: bigint, agentAddr: string, data: Uint8Array): GrantKeyRecord {
+    if (data.length < GRANT_KEY_RECORD_SIZE) {
+        throw new Error(`grant ${grantId} key ${agentAddr} box too short: ${data.length} bytes (want ${GRANT_KEY_RECORD_SIZE})`)
+    }
+    const r = new Reader(data)
+    return {
+        grantId,
+        agentAddr,
+        status: r.u8(),
+        expiresAt: r.u64(),
+        maxPerTicket: r.u64(),
+        dailyLimit: r.u64(),
+        windowStart: r.u64(),
+        windowSpent: r.u64(),
+        totalLimit: r.u64(),
+        totalSpent: r.u64(),
+        maxOpenTickets: r.u64(),
+        openTickets: r.u64(),
+        reservedSlots: r.bytes(GRANT_RESERVED_LEN),
+    }
+}
+
+// grantView is the record as checkGrant reads it (GrantRecord.View in Go).
+// ticketMbr is the deposit one ticket box holds; 0, not loaded, backs no slot.
+export function grantView(
+    r: Pick<
+        GrantRecord,
+        'status' | 'expiresAt' | 'dailyLimit' | 'windowStart' | 'windowSpent' | 'operators' | 'usdcBalance' | 'algoBalance' | 'openTickets'
+    >,
+    ticketMbr: bigint,
+): Grant {
+    const slots = ticketMbr > 0n ? r.algoBalance / ticketMbr : 0n
+    return {
+        active: r.status === GRANT_STATUS_ACTIVE,
+        expiresAt: r.expiresAt,
+        dailyLimit: r.dailyLimit,
+        windowStart: r.windowStart,
+        windowSpent: r.windowSpent,
+        operators: r.operators,
+        balance: r.usdcBalance,
+        freeSlots: slots > r.openTickets ? slots - r.openTickets : 0n,
+    }
+}
+
+// grantKeyView is the record as checkGrant reads it (GrantKeyRecord.View in Go).
+export function grantKeyView(r: GrantKeyRecord): GrantKey {
+    return {
+        active: r.status === GRANT_STATUS_ACTIVE,
+        expiresAt: r.expiresAt,
+        maxPerTicket: r.maxPerTicket,
+        dailyLimit: r.dailyLimit,
+        windowStart: r.windowStart,
+        windowSpent: r.windowSpent,
+        totalLimit: r.totalLimit,
+        totalSpent: r.totalSpent,
+        maxOpenTickets: r.maxOpenTickets,
+        openTickets: r.openTickets,
     }
 }
 

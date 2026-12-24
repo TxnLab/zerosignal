@@ -3,7 +3,14 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import type { DoctorGrant } from '../src/grant-doctor.js'
 import type { Operator } from '../src/index.js'
+
+/** The grant of a doctor_vectors.json reading, its quantities read from their decimal strings. */
+export function doctorGrantOf(raw: Record<string, unknown>): DoctorGrant {
+    const n = (k: string) => BigInt(raw[k] as string)
+    return { ...raw, balance: n('balance'), freeSlots: n('freeSlots'), keySlots: n('keySlots') } as DoctorGrant
+}
 
 /** An operator with every field zero but its identity, overridden by over. */
 export function testOperator(over: Partial<Operator> = {}): Operator {

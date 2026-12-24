@@ -16,6 +16,7 @@ import {
     UPSTREAM_FIT_VERDICT_MIN_VERSION,
     bootstrapProtoVersion,
     defersFitToUpstream,
+    opensFromGrants,
     protoVersionAtLeast,
     protoVersionCompatible,
     publishesAppCompose,
@@ -158,6 +159,22 @@ describe('signsErrors', () => {
         expect(signsErrors(v)).toBe(want)
     })
     it('covers this build', () => expect(signsErrors(PROTO_VERSION)).toBe(true))
+})
+
+// Literals again, as in Go's TestOpensFromGrants: an older node ignores
+// grant_id and offers an open the agent can't pay for.
+describe('opensFromGrants', () => {
+    it.each([
+        ['9.15', false],
+        ['9.2', false],
+        ['9.16', true],
+        ['10.0', true],
+        ['', false],
+        [undefined, false],
+    ])('%s: %s', (v, want) => {
+        expect(opensFromGrants(v)).toBe(want)
+    })
+    it('covers this build', () => expect(opensFromGrants(PROTO_VERSION)).toBe(true))
 })
 
 // Regression pin for the seeding trap. Callers seed an UNPROBED peer's

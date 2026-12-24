@@ -42,6 +42,7 @@ import {
     reserve,
     reserveRefusal,
 } from '../src/index.js'
+import { GrantRefusalError } from '../src/reserve.js'
 import type { ErrorSigner } from '../src/node-error.js'
 import type { RelayHop } from '../src/routing/index.js'
 import { DETAILS_PUB, DETAILS_SEED, signedError } from './details-fixtures.js'
@@ -367,6 +368,29 @@ describe('reserve', () => {
             const err = await reserve(call(node, fetch)).catch((e) => e)
             expect(err).toBeInstanceOf(PayerRefusalError)
             expect(err).toMatchObject({ code: 'payer_not_opted_in', nodeMessage: 'opt in to USDC' })
+        })
+
+        // A grant's reason, or a node with no grants, is a refusal of the grant
+        // only to a reserve that named one, and only at the status a node gives
+        // it. Go's TestHTTPReserveClient_GrantRefusal.
+        it.each([
+            ['7', 403, 'grant_key_ticket_limit', GrantRefusalError, 'grant_key_ticket_limit'],
+            ['7', 403, 'grant_revoked', GrantRefusalError, 'grant_revoked'],
+            ['7', 400, 'grants_unsupported', GrantRefusalError, undefined],
+            ['7', 403, 'free_quota_exhausted', PayerRefusalError, 'free_quota_exhausted'],
+            ['7', 503, 'grant_unavailable', ReserveHTTPError, 'grant_unavailable'],
+            ['7', 400, 'grant_revoked', ReserveHTTPError, 'grant_revoked'],
+            ['7', 403, 'grants_unsupported', ReserveHTTPError, 'grants_unsupported'],
+            [undefined, 403, 'grant_revoked', ReserveHTTPError, 'grant_revoked'],
+            [undefined, 403, 'grant_key_ticket_limit', ReserveHTTPError, 'grant_key_ticket_limit'],
+            [undefined, 400, 'grants_unsupported', ReserveHTTPError, 'grants_unsupported'],
+        ] as const)('reads the answer to a reserve naming grant %s: %i %s', async (grant_id, status, code, type, want) => {
+            const { node, seen, fetch } = await fakeNode(() => refuse(status, code, 'no'))
+            const request = { ...call(node, fetch).request, ...(grant_id === undefined ? {} : { grant_id }) }
+            const err = await reserve(call(node, fetch, { request })).catch((e) => e)
+            expect(seen[0]!.request.grant_id).toBe(grant_id)
+            expect(err).toBeInstanceOf(type)
+            expect(err instanceof GrantRefusalError ? err.reason : err.code).toBe(want)
         })
 
         it('reads a 403 payer_usdc_account_unusable as a PayerRefusalError', async () => {

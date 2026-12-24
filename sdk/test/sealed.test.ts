@@ -744,6 +744,8 @@ describe('runSealed', () => {
             protoVersion?: string
             /** Give the wallet openForNode (a NodeOpener). */
             nodeOpener?: boolean
+            /** Pay from grant 7 instead of the wallet's own funds. */
+            granted?: boolean
             reply?: () => Response
         } = {},
     ) {
@@ -774,7 +776,7 @@ describe('runSealed', () => {
         } as unknown as OpenHandle
         const opens: unknown[][] = []
         const handOffs: unknown[][] = []
-        const rechecks = { count: 0 }
+        const rechecks = { count: 0, grants: 0 }
         const wallet: WalletOpener = {
             payerAddr: () => 'PAYERADDR',
             async open(...args) {
@@ -804,6 +806,9 @@ describe('runSealed', () => {
         const em = new Recorder()
         const deps: SealedDeps = {
             wallet,
+            // Dropped exactly when the deposit is rechecked: either may be
+            // what the open the node refused ran out of.
+            ...(o.granted ? { grant: { id: '7', forget: () => void rechecks.grants++ } } : {}),
             spendGuard,
             remedies,
             network: 'testnet',
@@ -997,9 +1002,9 @@ describe('runSealed', () => {
             ['a handed-off open', NODE_SUBMITS_OPEN_MIN_VERSION, 1],
             ['a payer-submitted open', '9.11', 0],
         ] as const)('rechecks the deposit when the node refuses %s', async (_name, version, want) => {
-            const s = await setup({ protoVersion: version, nodeOpener: true, reply: refused })
+            const s = await setup({ protoVersion: version, nodeOpener: true, granted: true, reply: refused })
             await runSealed(s.deps, s.em, s.run)
-            expect(s.rechecks.count).toBe(want)
+            expect(s.rechecks).toEqual({ count: want, grants: want })
             // The refusal still reaches the responder as it came.
             expect(s.responses).toHaveLength(1)
             expect(s.responses[0]![0]).toBe(402)
@@ -1027,9 +1032,9 @@ describe('runSealed', () => {
                 () => new Response('not json', { status: 402 }),
                 () => new Response('{"done":true}'),
             ]) {
-                const s = await setup({ protoVersion: NODE_SUBMITS_OPEN_MIN_VERSION, nodeOpener: true, reply })
+                const s = await setup({ protoVersion: NODE_SUBMITS_OPEN_MIN_VERSION, nodeOpener: true, granted: true, reply })
                 await runSealed(s.deps, s.em, s.run)
-                expect(s.rechecks.count).toBe(0)
+                expect(s.rechecks).toEqual({ count: 0, grants: 0 })
                 expect(s.responses).toHaveLength(1)
             }
         })
@@ -1074,6 +1079,28 @@ describe('runSealed', () => {
             expect(s.em.order.at(-1)).toBe('fail mbr_pool_exhausted')
             expect(s.em.failed?.kind).toBe('busy')
             expect(s.em.failed?.retryAfter).toBeGreaterThan(0)
+        })
+
+        // Go's TestRecheckDepositOnRefusedOpen_GrantRefusal: a payer on a grant
+        // has no pool to raise, so a node's refusal of its open ends the turn
+        // only by the grant's own reasons, and those mean nothing to a payer
+        // with its own funds.
+        it.each([
+            ['grant_key_daily_limit', true, 'grant_key_daily_limit'],
+            ['grant_deposit_too_low', true, 'grant_deposit_too_low'],
+            ['mbr_pool', true, undefined],
+            ['rent_pool', true, undefined],
+            ['contract', true, undefined],
+            ['grant_key_daily_limit', false, undefined],
+        ] as const)('refused for %s, paying from a grant %s', async (reason, granted, want) => {
+            const s = await setup({ protoVersion: NODE_SUBMITS_OPEN_MIN_VERSION, nodeOpener: true, granted, reply: poolRefused('x', reason) })
+            await runSealed(s.deps, s.em, s.run)
+            expect(s.em.failed?.code).toBe(want)
+            expect(s.responses).toHaveLength(want === undefined ? 1 : 0)
+            // Held, as a pool refusal's is: that no open landed is the node's word.
+            expect(s.released).toEqual([])
+            expect(s.rechecks.grants).toBe(granted ? 1 : 0)
+            if (want !== undefined) expect(s.em.failed?.message).toContain(`grant 7 won't pay for ${MODEL}`)
         })
     })
 

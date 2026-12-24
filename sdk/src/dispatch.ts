@@ -24,6 +24,7 @@ import {
     parseToolBudgets,
 } from '@txnlab/zs-proto/selection'
 import { CODE_FREE_CREDIT_INVALID, CODE_FREE_CREDIT_SPENT } from '@txnlab/zs-proto/freecredit'
+import { everyNodeRefuses } from '@txnlab/zs-proto/grant'
 import type { ReserveRequest } from '@txnlab/zs-proto/ticket'
 import { BOUND_VERSION_2, inputTokenBoundVersion } from '@txnlab/zs-proto/tokenize'
 import { SWEEPS, sweepDelayMs, wait } from '@txnlab/zs-proto/transient'
@@ -34,6 +35,7 @@ import { newError } from './codes.js'
 import { DuplicateTicketError, type Remedies, type SpendGuard } from './config.js'
 import { ZsError, findError } from './errors.js'
 import { type Estimate, type EstimatePolicy, MaxOutputRequiredError, estimate } from './estimate.js'
+import { type GrantPayer, GrantTurn, grantError } from './grant.js'
 import { MbrDepositUnaffordableError } from './mbr.js'
 import type { Rail } from './network.js'
 import { type ReserveSizeRejection, noFitMessage, reserveSizeFailureMessage } from './nofit.js'
@@ -67,7 +69,7 @@ import { opensOnChain, signerFloorText } from './rail.js'
 import { parseImageEditMultipart, parseImageRequestN, streamableRequest } from './request-parse.js'
 import { operatorPricingOf, verifyReservePrice } from './reserve-price.js'
 import { reserveWithTransientRetry } from './reserve-retry.js'
-import { type BusyError, type PayerRefusalError, ReserveHTTPError, type SizeError } from './reserve.js'
+import { type BusyError, type GrantRefusalError, type PayerRefusalError, ReserveHTTPError, type SizeError } from './reserve.js'
 import { type RelayHop, relayRef, targetRef } from './routing/relay.js'
 import { type ResweepReason, classifyReserveFailure, nextResweep, reserveRouteFor } from './routing/verdict.js'
 import { isUnderfundedOpenError, openFailure } from './sealed.js'
@@ -133,6 +135,8 @@ export interface DispatchDeps {
     clock: Clock
     /** Holds the credits a free Solana reserve carries; undefined carries none. */
     freeCredits?: CreditWallet | undefined
+    /** The spending grant the wallet pays from; absent for its own funds. */
+    grant?: GrantPayer | undefined
     /** Waits ms, resolving false when signal aborts first. */
     sleep?: (ms: number, signal: AbortSignal | undefined) => Promise<boolean>
 }
@@ -401,6 +405,18 @@ export async function dispatch(deps: DispatchDeps, em: Emitter, t: Turn, signal?
         }
     }
     if (!(await prepareDeposit(deps, em, endpoint, signal))) return
+    // What the candidates came to under the spending grant that pays, if one
+    // does. A grant no node could be paid from ends the request here, before
+    // one holds a slot for it.
+    let grants: GrantTurn | undefined
+    if (deps.grant !== undefined) {
+        const { grant, refusal } = await deps.grant.standing(signal)
+        if (refusal !== undefined) {
+            em.fail(grantError(deps.grant.id, model, refusal))
+            return
+        }
+        grants = new GrantTurn(deps.grant.id, grant)
+    }
 
     // Sticky across sweeps. anyBusy is any 429, with or without a
     // Retry-After; busyHint is only the largest hint, so 0 doesn't mean
@@ -523,6 +539,13 @@ export async function dispatch(deps: DispatchDeps, em: Emitter, t: Turn, signal?
         // already cut a pinned turn down to its one operator.
         for (const candidate of candidates) {
             if (signal?.aborted) break
+            // Before the relay pick, so a node the grant can't pay is never
+            // reported as a gap in the relay fleet, and before the caller's
+            // check, which may cost a round trip.
+            if (grants?.passOver(deps.rail, candidate, modelFor(wireIds, candidate, model))) {
+                log.debug("the spending grant can't pay this operator; skipping", { ...opAttrs(candidate), endpoint })
+                continue
+            }
             const judged = await admitted(candidate)
             if (judged === null) {
                 // Not a refusal by the node, so it votes on no re-sweep.
@@ -559,6 +582,7 @@ export async function dispatch(deps: DispatchDeps, em: Emitter, t: Turn, signal?
                 }
                 const payer = deps.wallet.payerAddr()
                 if (payer !== '') r.payer_addr = payer
+                if (grants !== undefined) r.grant_id = grants.id
                 // Names the bound that sized input_count, so the node
                 // re-measures the same way. A pre-9.2 target is sent v1,
                 // which it reads as its default.
@@ -861,6 +885,25 @@ export async function dispatch(deps: DispatchDeps, em: Emitter, t: Turn, signal?
                         endpoint,
                     })
                     break
+                case 'grant': {
+                    anyRefusal = true // as free_budget
+                    const { reason } = err as GrantRefusalError
+                    log.info('operator refused the spending grant', {
+                        ...opAttrs(op),
+                        ...relayAttrs(hop),
+                        endpoint,
+                        code: reason ?? '',
+                    })
+                    if (deps.grant !== undefined && reason !== undefined && everyNodeRefuses(reason)) {
+                        const own = await deps.grant.recheck(signal)
+                        if (own !== undefined) {
+                            em.fail(grantError(deps.grant.id, model, own))
+                            return
+                        }
+                    } else deps.grant?.forget()
+                    grants?.refuse(reason)
+                    break
+                }
                 case 'payer_refusal': {
                     // Every node would refuse this payer alike, and iterating
                     // would misreport it as congestion. The node's own code
@@ -956,8 +999,10 @@ export async function dispatch(deps: DispatchDeps, em: Emitter, t: Turn, signal?
     }
     // No candidate could price a budgeted image tool. A busy, relay-gapped or
     // capped candidate passed that gate, so it proves the tool serviceable,
-    // and its retryable outcome wins.
-    if (toolFactorMissing && !anyBusy && !relayUnavailable && !capRefused) {
+    // and its retryable outcome wins. A node the grant kept from serving may
+    // have the tool too.
+    const grantErr = grants?.failure(model)
+    if (toolFactorMissing && !anyBusy && !relayUnavailable && !capRefused && grantErr === undefined) {
         em.fail(
             newError(
                 'unsupported_tool',
@@ -1011,6 +1056,15 @@ export async function dispatch(deps: DispatchDeps, em: Emitter, t: Turn, signal?
                 'every eligible operator returned a ticket whose price failed verification (mis-priced or internally inconsistent)',
             ),
         )
+        return
+    }
+    // The spending grant kept an operator from serving this, no operator was
+    // merely busy, and none was left unreachable on the last sweep, so none is
+    // known that the grant would pay. Only its owner can change that, which
+    // operators_busy would not say.
+    if (grantErr !== undefined && !anyBusy && !lastSweepTransient) {
+        deps.grant?.forget()
+        em.fail(grantErr)
         return
     }
     // A free tier refused, no operator was merely busy, and none was left

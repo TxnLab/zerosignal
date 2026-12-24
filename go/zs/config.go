@@ -12,8 +12,11 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/algorand/go-algorand-sdk/v2/types"
+
 	"github.com/TxnLab/zerosignal/go/algo"
 	"github.com/TxnLab/zerosignal/go/algod"
+	"github.com/TxnLab/zerosignal/go/escrow"
 	"github.com/TxnLab/zerosignal/go/httpx"
 	"github.com/TxnLab/zerosignal/go/selection"
 	"github.com/TxnLab/zerosignal/go/solana"
@@ -233,6 +236,27 @@ type Config struct {
 	Signer       Signer
 	SolanaSigner SolanaSigner
 	Network      Network
+
+	// GrantToken, when set, is the one string a grant's owner gives an agent
+	// (SPEC.md § 3a "The grant token"). It stands for GrantID and the payer's
+	// key, which are then left unset, and for Network, which need name only an
+	// endpoint of the agent's own.
+	GrantToken string
+	// GrantID, when set, is the spending grant that pays for every ticket and
+	// takes every refund (SPEC.md § 3a "Spending grants"): its number on
+	// Algorand, its account's address on Solana. The payer's key is then an
+	// agent key the grant's owner listed on it. It needs no funds, no USDC
+	// account and no prepaid pool, and ConcurrentSlots is not used.
+	GrantID string
+	// FeePayer, or SolanaFeePayer on Solana, pays the network fee of the
+	// transactions an agent key sends itself: a standalone ack, a protest, a
+	// refund and a lapse. Without one, an agent that holds nothing sends none
+	// of them (ErrAgentUnfunded): the node or the grant's owner ends the ticket,
+	// and a dispute goes unfiled. It needs GrantID. It signs whatever this
+	// process asks, so give it a small balance, or a Signer that checks what it
+	// is handed.
+	FeePayer       *escrow.FeePayer
+	SolanaFeePayer *SolanaFeePayer
 
 	// Privacy is PrivacyRelayRequired, or PrivacyDirect on a Local
 	// deployment, whose one node has no relay owned by someone else.
@@ -555,6 +579,23 @@ func (c Config) validate() (d Deployment, warnings []string, err error) {
 	if d, warnings, err = ResolveNetwork(c.Network); err != nil {
 		return Deployment{}, nil, err
 	}
+	if c.GrantID != "" {
+		if err := misplacedGrantToken("GrantID", c.GrantID); err != nil {
+			return Deployment{}, nil, err
+		}
+		if _, _, err := parseGrantID(d.Rail, c.GrantID); err != nil {
+			return Deployment{}, nil, configError(fmt.Sprintf("GrantID %q names no grant on this rail: %v", c.GrantID, err))
+		}
+		if c.Wallet != nil {
+			if g, ok := c.Wallet.(GrantSpender); !ok || g.GrantID() != c.GrantID {
+				return Deployment{}, nil, configError(fmt.Sprintf(
+					"Wallet does not pay from GrantID %s: set WalletConfig.GrantID or SolanaWalletConfig.Grant on the wallet you build", c.GrantID))
+			}
+		}
+	}
+	if err := c.validateFeePayer(); err != nil {
+		return Deployment{}, nil, err
+	}
 	if len(c.FreeCredits.Issuers) > 0 && d.Rail != ticket.RailSolana {
 		warnings = append(warnings, "FreeCredits are used on the Solana rail only; this network's free tickets are rationed on chain")
 	}
@@ -610,6 +651,48 @@ func (c Config) validateSigner() error {
 	// escrow open, after a node has already spent a reservation on us.
 	if !c.Signer.HasAccount(addr) {
 		return configError(fmt.Sprintf("Signer cannot sign for its own address %s", addr))
+	}
+	return nil
+}
+
+// validateFeePayer checks the account that pays an agent's fees. One that would
+// go unused is refused rather than ignored: the host would find out only when
+// a dispute could not be filed. It runs after the checks of the signer and the
+// grant id.
+func (c Config) validateFeePayer() error {
+	if c.FeePayer == nil && c.SolanaFeePayer == nil {
+		return nil
+	}
+	var addr string
+	var signs bool
+	if c.Network.Rail == ticket.RailSolana {
+		if c.FeePayer != nil {
+			return configError("FeePayer is the Algorand rail's; a Solana Network takes SolanaFeePayer")
+		}
+		if !c.SolanaFeePayer.Key.IsZero() {
+			addr = c.SolanaFeePayer.Key.String()
+		}
+		signs = c.SolanaFeePayer.Signer != nil
+	} else {
+		if c.SolanaFeePayer != nil {
+			return configError("SolanaFeePayer is the Solana rail's; an Algorand Network takes FeePayer")
+		}
+		if _, err := types.DecodeAddress(c.FeePayer.Addr); err == nil {
+			addr = c.FeePayer.Addr
+		}
+		signs = c.FeePayer.Signer != nil
+	}
+	switch {
+	case c.GrantID == "":
+		return configError("a fee payer is for an agent key: set GrantID")
+	case c.Wallet != nil:
+		return configError("a fee payer goes on the wallet you build: set WalletConfig.FeePayer or SolanaWalletConfig.FeePayer")
+	case addr == "":
+		return configError("the fee payer has no valid address")
+	case !signs:
+		return configError("the fee payer has no signer")
+	case addr == c.payerSigner().Address():
+		return configError("the fee payer is the agent key itself")
 	}
 	return nil
 }

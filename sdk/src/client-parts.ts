@@ -10,6 +10,7 @@ import type { Client } from './client.js'
 import type { ResolvedConfig } from './config.js'
 import type { DispatchDeps, RunSealed } from './dispatch.js'
 import type { EstimatePolicy } from './estimate.js'
+import type { GrantPayer } from './grant.js'
 import type { RegistryProvider, ReserveClient, TicketJournal, WalletOpener } from './parts.js'
 import type { PickDeps } from './pick.js'
 import type { Reconciler } from './reconciler.js'
@@ -55,6 +56,8 @@ export interface Parts {
     stopRegistry: (() => Promise<void>) | undefined
     /** Fetches and holds the credits a free Solana reserve carries; undefined carries none. */
     freeCredits: CreditWallet | undefined
+    /** The spending grant the wallet pays from; undefined for its own funds. */
+    grant: GrantPayer | undefined
 }
 
 /** Each Client's parts, set by its constructor. */
@@ -83,5 +86,6 @@ export function dispatchDepsOf(c: Client, runSealed: RunSealed): DispatchDeps {
         runSealed,
         clock: cfg.clock,
         freeCredits: p.freeCredits,
+        grant: p.grant,
     }
 }

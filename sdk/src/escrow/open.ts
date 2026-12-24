@@ -4,9 +4,10 @@
  */
 
 // The payer's side of an escrow open: the node builds the whole two-txn group
-// at reserve, signing the open() app call and leaving the payer's USDC
-// transfer unsigned. The payer checks every field of that group against the
-// ticket it verified before signing anything, then signs only the transfer.
+// at reserve, signing the open() app call and leaving the payer's member
+// unsigned: its USDC transfer, or its approveGrantSpend() when a spending grant
+// pays. The payer checks every field of that group against the ticket it
+// verified before signing anything, then signs only its own member.
 // Mirrors proto/go/escrow (DecodeOpenGroup, VerifyOpenGroup,
 // CompletePresignedOpenGroup, EncodeOpenGroup); the checks run in Go's order
 // and refuse with Go's field names, and the completed group encodes to Go's
@@ -30,7 +31,17 @@ import {
 /** The open() signature in the deployed ARC-56; the vectors pin its selector. */
 export const OPEN_METHOD_SIGNATURE = 'open(axfer,byte[],uint64,uint64,address,uint64,uint64,uint64)void'
 
+/**
+ * The two calls that open a ticket a spending grant pays for: the agent's
+ * approval and the node's open. The generated ABI is the deployed contract's,
+ * which gains them only once it is updated; the vectors pin both selectors.
+ */
+export const APPROVE_GRANT_SPEND_SIGNATURE = 'approveGrantSpend()void'
+export const OPEN_FROM_GRANT_SIGNATURE = 'openFromGrant(appl,byte[],uint64,uint64,uint64,uint64,uint64,uint64)void'
+
 const openSelector = ABIMethod.fromSignature(OPEN_METHOD_SIGNATURE).getSelector()
+const approveGrantSpendSelector = ABIMethod.fromSignature(APPROVE_GRANT_SPEND_SIGNATURE).getSelector()
+const openFromGrantSelector = ABIMethod.fromSignature(OPEN_FROM_GRANT_SIGNATURE).getSelector()
 
 /**
  * OpenGroupSpec is what the open group must say. Every value comes from the
@@ -45,6 +56,14 @@ export interface OpenGroupSpec {
     ticketIdRaw: Uint8Array
     operatorId: bigint
     nodeId: bigint
+    /**
+     * The spending grant the payer agreed to pay from; absent or 0 for its own
+     * USDC. It comes from the payer's config, never from the node: a node that
+     * named another grant this key is on would spend that one's money. Set, it
+     * expects group[0] to be the payer's approveGrantSpend() and group[1]
+     * openFromGrant().
+     */
+    grantId?: bigint
     maxPrice: bigint
     usdcAssetId: bigint
     /** The serving node's signing address, read from its node box. */
@@ -88,7 +107,11 @@ export function decodeOpenGroup(b64: string): GroupMember[] {
 
 // The keys an asset transfer may carry: the header and the transfer. close is
 // a payment field with its own check ahead of this one.
-const AXFER_KEYS = new Set(['type', 'snd', 'fee', 'fv', 'lv', 'note', 'gen', 'gh', 'grp', 'lx', 'rekey', 'xaid', 'aamt', 'asnd', 'arcv', 'aclose', 'close'])
+const HEADER_KEYS = ['type', 'snd', 'fee', 'fv', 'lv', 'note', 'gen', 'gh', 'grp', 'lx', 'rekey']
+const AXFER_KEYS = new Set([...HEADER_KEYS, 'xaid', 'aamt', 'asnd', 'arcv', 'aclose', 'close'])
+// An approveGrantSpend() call: the header, the app and its one argument. apan,
+// the completion action, has its own check and is omitted for NoOp.
+const APPROVAL_KEYS = new Set([...HEADER_KEYS, 'apid', 'apaa'])
 
 function checkByteSlice(raw: Uint8Array, want: Uint8Array, field: string): void {
     const f = `open.${field}`
@@ -122,19 +145,96 @@ function checkAddress(raw: Uint8Array, want: string, field: string): void {
  */
 export function verifyOpenGroup(group: GroupMember[], spec: OpenGroupSpec): void {
     if (group.length !== 2) reject('group.size', `open group size = ${group.length}, want 2`)
-    const axfer = group[0]!.stxn.txn
     const app = group[1]!.stxn.txn
-    const gid = axfer.group
+    const gid = group[0]!.stxn.txn.group
     if (!gid || isZero(gid)) reject('group.id', 'open group missing group id')
     if (!app.group || !bytesEqual(app.group, gid)) reject('group.id', 'open group: group id mismatch across members')
     if (!groupCommitsToMembers(gid, group)) reject('group.id', 'open group id does not commit to its members')
 
-    // The one txn the payer signs. Each guard stops the signature meaning more
-    // than "move max_price USDC into escrow": a rekey hands the account over, an
-    // asset close-to sweeps the whole USDC holding, an asset sender makes it a
-    // clawback, a fee spends ALGO the node was to pool, and a note or lease
-    // publishes node-chosen bytes under the payer's name. open()'s TEAL rejects
-    // some of these too, but only if gtxn[1] really is open().
+    // The one txn the payer signs.
+    const grantId = spec.grantId ?? 0n
+    if (grantId !== 0n) verifyGrantApproval(group[0]!, spec)
+    else verifyUsdcPayment(group[0]!, spec)
+
+    // The node's app call. Its fee is the node's own, so it is not checked.
+    if (app.type !== algosdk.TransactionType.appl) reject('open.type', `open app call type = "${app.type}", want "appl"`)
+    const call = app.applicationCall!
+    if (call.appIndex !== spec.appId) reject('open.appId', `open app call app_id = ${call.appIndex}, want ${spec.appId}`)
+    if (app.sender.toString() !== spec.nodeSigningAddr) {
+        reject('open.sender', `open app call sender = ${app.sender.toString()}, want node_signing ${spec.nodeSigningAddr}`)
+    }
+    const args = call.appArgs
+    // Each read follows the length check that covers it.
+    const arg = (i: number) => args[i]!
+    if (args.length < 1) reject('open.args', 'open app call missing application args')
+    const selector = grantId !== 0n ? openFromGrantSelector : openSelector
+    if (!bytesEqual(arg(0), selector)) {
+        reject('open.selector', `open app call selector = ${hex(arg(0))}, want ${hex(selector)}`)
+    }
+    // After the selector: ticketId, operatorId, nodeId, payerAddr (openFromGrant
+    // has grantId there), maxPrice, expiresAt, settlementGraceSeconds.
+    if (args.length <= 5) reject('open.args', `open app call has ${args.length} args, want ≥ 6`)
+    checkByteSlice(arg(1), spec.ticketIdRaw, 'ticketId')
+    checkUint64(arg(2), spec.operatorId, 'operatorId')
+    checkUint64(arg(3), spec.nodeId, 'nodeId')
+    if (grantId !== 0n) checkUint64(arg(4), grantId, 'grantId')
+    else checkAddress(arg(4), spec.payerAddr, 'payerAddr')
+    checkUint64(arg(5), spec.maxPrice, 'maxPrice')
+    // ClearState runs the clear program, so open() never executes: the group
+    // commits and the USDC lands in the app with no ticket to refund it from.
+    if (call.onComplete !== OnApplicationComplete.NoOpOC) {
+        reject('open.onComplete', `open[1] on_complete = ${call.onComplete}, want NoOp (${OnApplicationComplete.NoOpOC})`)
+    }
+    // The node authored the window args and the contract stores them as given,
+    // so only this check holds them to the ticket.
+    if (args.length <= 7) reject('open.args', `open app call has ${args.length} args, want ≥ 8`)
+    checkUint64(arg(6), spec.expiresAt, 'expiresAt')
+    checkUint64(arg(7), spec.settlementGraceSeconds, 'settlementGraceSeconds')
+}
+
+// The agent's member of a grant open: a fee-0 NoOp approveGrantSpend() call to
+// our app, and nothing else. openFromGrant()'s TEAL rejects most of what this
+// does, but only if gtxn[1] really is that call. An app call can also carry
+// programs, references and spare arguments, which the honest composer never sets
+// and the agent would be publishing under its signature, so everything past the
+// selector is refused. Go's verifyGrantApproval.
+function verifyGrantApproval(member: GroupMember, spec: OpenGroupSpec): void {
+    const txn = member.stxn.txn
+    if (txn.type !== algosdk.TransactionType.appl) reject('payer.type', `open[0] type = "${txn.type}", want "appl"`)
+    const call = txn.applicationCall!
+    if (call.appIndex !== spec.appId) reject('payer.appId', `open[0] app_id = ${call.appIndex}, want ${spec.appId}`)
+    if (txn.rekeyTo && !txn.rekeyTo.equals(Address.zeroAddress())) {
+        reject('payer.rekeyTo', `open[0] rekey_to = ${txn.rekeyTo.toString()}, want none (account-takeover attempt)`)
+    }
+    // A ClearState never reaches the approval program: it would drop an agent's
+    // own deposit, if it has one, and approve nothing.
+    if (call.onComplete !== OnApplicationComplete.NoOpOC) {
+        reject('payer.onComplete', `open[0] on_complete = ${call.onComplete}, want NoOp (${OnApplicationComplete.NoOpOC})`)
+    }
+    if (txn.fee !== 0n) reject('payer.fee', `open[0] fee = ${txn.fee}, want 0`)
+    if (txn.note.length !== 0) reject('payer.note', `open[0] note = ${txn.note.length} bytes, want none`)
+    if (txn.lease && !isZero(txn.lease)) reject('payer.lease', `open[0] lease = ${hex(txn.lease)}, want none`)
+    if (txn.sender.toString() !== spec.payerAddr) {
+        reject('payer.sender', `open[0] sender = ${txn.sender.toString()}, want payer ${spec.payerAddr}`)
+    }
+    if (call.appArgs.length !== 1) reject('payer.args', `open[0] has ${call.appArgs.length} args, want 1`)
+    if (!bytesEqual(call.appArgs[0]!, approveGrantSpendSelector)) {
+        reject('payer.selector', `open[0] selector = ${hex(call.appArgs[0]!)}, want ${hex(approveGrantSpendSelector)}`)
+    }
+    for (const k of member.txn.keys()) {
+        if (!APPROVAL_KEYS.has(k)) reject('payer.foreignFields', 'open[0] carries fields approveGrantSpend does not use')
+    }
+}
+
+// The payer's member of a wallet open. Each guard stops the signature meaning
+// more than "move max_price USDC into escrow": a rekey hands the account over, an
+// asset close-to sweeps the whole USDC holding, an asset sender makes it a
+// clawback, a fee spends ALGO the node was to pool, and a note or lease
+// publishes node-chosen bytes under the payer's name. open()'s TEAL rejects
+// some of these too, but only if gtxn[1] really is open(). Go's
+// verifyUsdcPayment.
+function verifyUsdcPayment(member: GroupMember, spec: OpenGroupSpec): void {
+    const axfer = member.stxn.txn
     if (axfer.type !== algosdk.TransactionType.axfer) reject('payer.type', `open[0] type = "${axfer.type}", want "axfer"`)
     const zero = Address.zeroAddress()
     const xfer = axfer.assetTransfer!
@@ -149,14 +249,14 @@ export function verifyOpenGroup(group: GroupMember[], spec: OpenGroupSpec): void
     }
     // algosdk's model has no payment close-to on an asset transfer, so read it
     // off the raw map.
-    const close = group[0]!.txn.get('close')
+    const close = member.txn.get('close')
     if (close instanceof Uint8Array && !isZero(close)) {
         reject('payer.closeRemainderTo', `open[0] close_remainder_to = ${algosdk.encodeAddress(close)}, want none`)
     }
     // Anything else outside an asset transfer is refused by algod today; pinning
     // it keeps the signature off whatever a later protocol might make of one.
     // It also keeps the model the payer signs equal to the member checked here.
-    for (const k of group[0]!.txn.keys()) {
+    for (const k of member.txn.keys()) {
         if (!AXFER_KEYS.has(k)) reject('payer.foreignFields', 'open[0] carries fields outside an asset transfer')
     }
     if (axfer.fee !== 0n) reject('payer.fee', `open[0] fee = ${axfer.fee}, want 0`)
@@ -174,39 +274,6 @@ export function verifyOpenGroup(group: GroupMember[], spec: OpenGroupSpec): void
     if (xfer.amount !== spec.maxPrice) {
         reject('payer.amount', `open[0] asset_amount = ${xfer.amount}, want max_price = ${spec.maxPrice}`)
     }
-
-    // The node's app call. Its fee is the node's own, so it is not checked.
-    if (app.type !== algosdk.TransactionType.appl) reject('open.type', `open app call type = "${app.type}", want "appl"`)
-    const call = app.applicationCall!
-    if (call.appIndex !== spec.appId) reject('open.appId', `open app call app_id = ${call.appIndex}, want ${spec.appId}`)
-    if (app.sender.toString() !== spec.nodeSigningAddr) {
-        reject('open.sender', `open app call sender = ${app.sender.toString()}, want node_signing ${spec.nodeSigningAddr}`)
-    }
-    const args = call.appArgs
-    // Each read follows the length check that covers it.
-    const arg = (i: number) => args[i]!
-    if (args.length < 1) reject('open.args', 'open app call missing application args')
-    if (!bytesEqual(arg(0), openSelector)) {
-        reject('open.selector', `open app call selector = ${hex(arg(0))}, want ${hex(openSelector)}`)
-    }
-    // After the selector: ticketId, operatorId, nodeId, payerAddr, maxPrice,
-    // expiresAt, settlementGraceSeconds.
-    if (args.length <= 5) reject('open.args', `open app call has ${args.length} args, want ≥ 6`)
-    checkByteSlice(arg(1), spec.ticketIdRaw, 'ticketId')
-    checkUint64(arg(2), spec.operatorId, 'operatorId')
-    checkUint64(arg(3), spec.nodeId, 'nodeId')
-    checkAddress(arg(4), spec.payerAddr, 'payerAddr')
-    checkUint64(arg(5), spec.maxPrice, 'maxPrice')
-    // ClearState runs the clear program, so open() never executes: the group
-    // commits and the USDC lands in the app with no ticket to refund it from.
-    if (call.onComplete !== OnApplicationComplete.NoOpOC) {
-        reject('open.onComplete', `open[1] on_complete = ${call.onComplete}, want NoOp (${OnApplicationComplete.NoOpOC})`)
-    }
-    // The node authored the window args and the contract stores them as given,
-    // so only this check holds them to the ticket.
-    if (args.length <= 7) reject('open.args', `open app call has ${args.length} args, want ≥ 8`)
-    checkUint64(arg(6), spec.expiresAt, 'expiresAt')
-    checkUint64(arg(7), spec.settlementGraceSeconds, 'settlementGraceSeconds')
 }
 
 /** CompletedOpenGroup is the payer-signed group, ready for algod or for the node. */

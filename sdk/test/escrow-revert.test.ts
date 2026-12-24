@@ -23,12 +23,8 @@ import {
     enrichSubmitError,
     extractPC,
 } from '../src/index.js'
+import { EMBEDDED_PROGRAM, knownProgram, pcsOf } from './escrow-program.js'
 
-const pcsOf = (assert: string): readonly number[] => {
-    const pcs = APPROVAL_ERROR_PCS.find(([m]) => m === assert)?.[1]
-    if (!pcs?.length) throw new Error(`no source-info entry for ${JSON.stringify(assert)} in the ARC-56`)
-    return pcs
-}
 const algodErr = (pc: number) =>
     new Error(`HTTP 400: TransactionPool.Remember: logic eval error: assert failed pc=${pc}. Details: pc=${pc}, opcodes=...`)
 
@@ -45,9 +41,33 @@ describe('the ARC-56 assert table', () => {
     // A reword in the contract fails here, not as a classifier that never matches.
     it('carries every assert a caller acts on, each pc mapping back to it', () => {
         for (const assert of Object.values(APPROVAL_ASSERT)) {
-            for (const pc of pcsOf(assert)) expect(approvalErrorMessage(pc), `pc=${pc}`).toBe(assert)
+            for (const pc of pcsOf(assert)) expect(approvalErrorMessage(EMBEDDED_PROGRAM, pc), `pc=${pc}`).toBe(assert)
         }
-        expect(approvalErrorMessages()).toEqual(expect.arrayContaining(Object.values(APPROVAL_ASSERT)))
+        // A program an app is about to be updated to must keep them too, or the
+        // classifiers stop matching the day it is.
+        for (const [program, errors] of Object.entries(APPROVAL_ERROR_PCS)) {
+            expect(Object.keys(errors), program).toEqual(expect.arrayContaining(Object.values(APPROVAL_ASSERT)))
+        }
+    })
+
+    it('carries the programs Go lists beside the ARC-56, and lists every message of each', () => {
+        const listed = JSON.parse(readFileSync(new URL('../../go/escrow/approval_errors.json', import.meta.url), 'utf8')) as {
+            program: string
+            errors: Record<string, number[]>
+        }[]
+        for (const { program, errors } of listed) expect(APPROVAL_ERROR_PCS[program]).toEqual(errors)
+        expect(Object.keys(APPROVAL_ERROR_PCS)).toHaveLength(listed.length + 1)
+        const all = new Set(Object.values(APPROVAL_ERROR_PCS).flatMap((errors) => Object.keys(errors)))
+        expect(approvalErrorMessages()).toEqual([...all].sort())
+    })
+
+    // The same pc raises another assert in another version.
+    it('names a pc by the program that raised it', () => {
+        const pc = pcsOf(APPROVAL_ASSERT.ticketNotSettleable)[0]!
+        const next = knownProgram('the next version', { [APPROVAL_ASSERT.insufficientMbrDeposit]: [pc] })
+        expect(approvalErrorMessage(EMBEDDED_PROGRAM, pc)).toBe(APPROVAL_ASSERT.ticketNotSettleable)
+        expect(approvalErrorMessage(next, pc)).toBe(APPROVAL_ASSERT.insufficientMbrDeposit)
+        expect(approvalErrorMessage(new Uint8Array([1]), pc)).toBeUndefined()
     })
 
     it('holds the strings Go names', () => {
@@ -90,7 +110,7 @@ describe('enrichSubmitError', () => {
         ]) {
             const pc = pcsOf(assert)[0]!
             const cause = algodErr(pc)
-            const err = enrichSubmitError('settleLapsed', cause)
+            const err = enrichSubmitError('settleLapsed', cause, EMBEDDED_PROGRAM)
             expect(err).toBeInstanceOf(ApprovalError)
             expect(err).toMatchObject({ method: 'settleLapsed', pc, assert, cause })
             expect(err.message).toBe(`escrow: submit settleLapsed pc=${pc}: escrow: ${assert}`)
@@ -101,24 +121,32 @@ describe('enrichSubmitError', () => {
     it('carries both the assert and algod for any other resolved assert', () => {
         const assert = APPROVAL_ASSERT.insufficientMbrDeposit
         const pc = pcsOf(assert)[0]!
-        const err = enrichSubmitError('open', algodErr(pc))
+        const err = enrichSubmitError('open', algodErr(pc), EMBEDDED_PROGRAM)
         expect(err).toMatchObject({ method: 'open', pc, assert })
         expect(err.message).toBe(`escrow: submit open pc=${pc}: ${assert}: ${algodErr(pc).message}`)
     })
 
-    // A deployed app older than the compiled-in spec: a revert, but unnamed.
-    it("types a revert at a pc the ARC-56 doesn't know, with no assert", () => {
-        let pc = 1
-        while (approvalErrorMessage(pc) !== undefined) pc++
-        const err = enrichSubmitError('settle', algodErr(pc))
-        expect(err).toBeInstanceOf(ApprovalError)
-        expect(err).toMatchObject({ pc, assert: '' })
-        expect(err.message).toBe(`escrow: submit settle pc=${pc}: ${algodErr(pc).message}`)
+    // A revert, but unnamed: a pc with no message, a program this SDK doesn't
+    // know, or one that couldn't be read.
+    it('types a revert it has no name for, with no assert', () => {
+        let bare = 1
+        while (approvalErrorMessage(EMBEDDED_PROGRAM, bare) !== undefined) bare++
+        const named = pcsOf(APPROVAL_ASSERT.ticketNotFound)[0]!
+        for (const [pc, program] of [
+            [bare, EMBEDDED_PROGRAM],
+            [named, new Uint8Array([1])],
+            [named, undefined],
+        ] as const) {
+            const err = enrichSubmitError('settle', algodErr(pc), program)
+            expect(err).toBeInstanceOf(ApprovalError)
+            expect(err).toMatchObject({ pc, assert: '' })
+            expect(err.message).toBe(`escrow: submit settle pc=${pc}: ${algodErr(pc).message}`)
+        }
     })
 
     it('leaves a failure without a pc a plain error', () => {
         const cause = new Error('connection reset by peer')
-        const err = enrichSubmitError('settle', cause)
+        const err = enrichSubmitError('settle', cause, EMBEDDED_PROGRAM)
         expect(err).not.toBeInstanceOf(ApprovalError)
         expect(err.message).toBe('escrow: submit settle: connection reset by peer')
         expect(err.cause).toBe(cause)

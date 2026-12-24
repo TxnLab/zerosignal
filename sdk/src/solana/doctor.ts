@@ -9,6 +9,7 @@
 // gatherSolanaDoctorReadings are Go's diagnoseSolana and
 // gatherSolanaDoctorReadings, mirrored but unpinned.
 
+import { type Grant, approvesOperator } from '@txnlab/zs-proto/grant'
 import { type Hash, type PublicKey, TOKEN_PROGRAM_ID, parsePublicKey } from '@txnlab/zs-proto/solana'
 import {
     type Config as SolanaConfig,
@@ -35,10 +36,13 @@ import {
     readOnlySolanaSigner,
 } from '../doctor.js'
 import { configError, findError } from '../errors.js'
+import { type DoctorGrant, agentWithoutCoin, doctorGrant, grantVerdict, readDoctorGrant } from '../grant-doctor.js'
 import { checkLocalChain, solanaGenesis } from '../local.js'
 import type { Operator } from '../operator.js'
+import type { GrantReading } from '../parts.js'
 import { ChainOperatorSource, NoOperatorsError } from '../registry/chain.js'
 import { SOLANA_SIGNER_RESERVE_LAMPORTS, SolanaChainReader } from '../registry/solana.js'
+import { readSolanaGrant } from './grant.js'
 import { type RentPoolReading, planRentDeposit, rentPoolGross } from './rent.js'
 import type { SolanaRpc } from './rpc.js'
 import { readSolanaConfig } from './wallet.js'
@@ -55,6 +59,8 @@ export interface SolanaDoctorReadings {
     slots: bigint
     relayRequired: boolean
     allowStaging: boolean
+    /** The spending grant that pays, absent for the payer's own funds. */
+    grant?: DoctorGrant | undefined
 
     rpcErr?: string | undefined
     blockHeight: bigint
@@ -92,7 +98,8 @@ export interface SolanaDoctorReadings {
 
 /**
  * solanaDoctorChecks judges readings, in order: rpc, program, sol,
- * usdc_account, usdc_balance, rent_pool, operators.
+ * usdc_account, usdc_balance, rent_pool, operators. For a payer on a spending
+ * grant, grant takes the place of the USDC and pool checks.
  */
 export function solanaDoctorChecks(r: SolanaDoctorReadings): DoctorCheck[] {
     const net = r.network || 'this cluster'
@@ -123,6 +130,7 @@ export function solanaDoctorChecks(r: SolanaDoctorReadings): DoctorCheck[] {
     const spendable = r.lamports < SOLANA_SIGNER_RESERVE_LAMPORTS ? 0n : r.lamports - SOLANA_SIGNER_RESERVE_LAMPORTS
     if (!rpcOK) add('sol', 'skip', needsRpc)
     else if (r.accountErr) add('sol', 'fail', `can't read ${r.address}: ${r.accountErr}`)
+    else if (r.lamports === 0n && r.grant) add('sol', ...agentWithoutCoin(r.address, 'SOL', net, r.grant))
     // Unlike an Algorand account, a Solana payer with no SOL still holds its
     // token account and signs, and the node pays the open's fee, so a pool
     // already at its working set serves; rent_pool judges whether it is.
@@ -131,24 +139,29 @@ export function solanaDoctorChecks(r: SolanaDoctorReadings): DoctorCheck[] {
     }
     else add('sol', 'pass', `${r.address} holds ${lamportsSol(r.lamports)} SOL, ${lamportsSol(spendable)} spendable`)
 
-    if (!programOK) add('usdc_account', 'skip', 'needs the program read')
-    else if (r.usdcErr) add('usdc_account', 'fail', `can't read the USDC token account: ${r.usdcErr}`)
-    else if (!r.usdcAccount) add('usdc_account', 'fail', `no USDC token account (mint ${r.mint}); create it before paying for requests`)
-    else if (r.usdcFrozen) add('usdc_account', 'fail', `the USDC token account (mint ${r.mint}) is frozen; requests can't be paid from it`)
-    else add('usdc_account', 'pass', `has a USDC token account (mint ${r.mint})`)
+    if (r.grant) {
+        if (!programOK) add('grant', 'skip', 'needs the program read')
+        else add('grant', ...grantVerdict(r.grant))
+    } else {
+        if (!programOK) add('usdc_account', 'skip', 'needs the program read')
+        else if (r.usdcErr) add('usdc_account', 'fail', `can't read the USDC token account: ${r.usdcErr}`)
+        else if (!r.usdcAccount) add('usdc_account', 'fail', `no USDC token account (mint ${r.mint}); create it before paying for requests`)
+        else if (r.usdcFrozen) add('usdc_account', 'fail', `the USDC token account (mint ${r.mint}) is frozen; requests can't be paid from it`)
+        else add('usdc_account', 'pass', `has a USDC token account (mint ${r.mint})`)
 
-    if (!usdcOK) add('usdc_balance', 'skip', 'needs the USDC token account')
-    else if (r.usdcBalance === 0n) add('usdc_balance', 'warn', 'holds no USDC; requests are paid in USDC')
-    else add('usdc_balance', 'pass', `holds ${micros(r.usdcBalance)} USDC`)
+        if (!usdcOK) add('usdc_balance', 'skip', 'needs the USDC token account')
+        else if (r.usdcBalance === 0n) add('usdc_balance', 'warn', 'holds no USDC; requests are paid in USDC')
+        else add('usdc_balance', 'pass', `holds ${micros(r.usdcBalance)} USDC`)
 
-    if (!accountOK || !programOK) add('rent_pool', 'skip', 'needs the account and program reads')
-    else if (r.poolErr) add('rent_pool', 'fail', `can't read the ticket rent pool: ${r.poolErr}`)
-    else add('rent_pool', ...rentPoolVerdict(r, spendable))
+        if (!accountOK || !programOK) add('rent_pool', 'skip', 'needs the account and program reads')
+        else if (r.poolErr) add('rent_pool', 'fail', `can't read the ticket rent pool: ${r.poolErr}`)
+        else add('rent_pool', ...rentPoolVerdict(r, spendable))
+    }
 
     if (!rpcOK) add('operators', 'skip', needsRpc)
     else if (r.operatorsErr) add('operators', 'fail', `can't read the operators: ${r.operatorsErr}`)
     else if (r.nodes.length === 0) add('operators', 'fail', `no nodes are registered on ${net}`)
-    else add('operators', ...operatorsVerdict(r.nodes, r.relayRequired, r.allowStaging, 'SOL'))
+    else add('operators', ...operatorsVerdict(r.nodes, r.relayRequired, r.allowStaging, r.grant !== undefined, 'SOL'))
     return out
 }
 
@@ -216,7 +229,9 @@ export async function diagnoseSolana(config: Omit<Config, 'signer'>, address: st
 
 /** solanaDoctorBase is the readings a resolved config decides before anything is read. */
 export function solanaDoctorBase(cfg: ResolvedConfig, address: string): SolanaDoctorReadings {
+    const grant = doctorGrant(cfg)
     return {
+        ...(grant ? { grant } : {}),
         network: cfg.network.network,
         address,
         slots: BigInt(cfg.concurrentSlots),
@@ -250,6 +265,8 @@ export interface SolanaDoctorChain {
     /** The payer's token account for mint, null when there is none. Read only after config succeeded. */
     usdcAccount(mint: PublicKey, signal?: AbortSignal): Promise<TokenAccount | null>
     rentPool(signal?: AbortSignal): Promise<RentPoolReading>
+    /** The configured grant and the payer's key on it, its USDC in mint. Read only after config succeeded. */
+    grant(mint: PublicKey, signal?: AbortSignal): Promise<GrantReading>
     nodes(signal?: AbortSignal): Promise<Operator[]>
 }
 
@@ -283,7 +300,13 @@ export async function gatherSolanaDoctorReadings(c: SolanaDoctorChain, base: Sol
     } catch (err) {
         r.configErr = message(err)
     }
-    if (config !== undefined) {
+    let from: Grant | null = null
+    if (config !== undefined && r.grant) {
+        const mint = config.usdcMint
+        const got = await readDoctorGrant(r.grant, () => c.grant(mint, signal))
+        r.grant = got.read
+        from = got.grant
+    } else if (config !== undefined) {
         try {
             const t = await c.usdcAccount(config.usdcMint, signal)
             if (t !== null) {
@@ -300,13 +323,15 @@ export async function gatherSolanaDoctorReadings(c: SolanaDoctorChain, base: Sol
     } catch (err) {
         r.accountErr = message(err)
     }
-    try {
-        const p = await c.rentPool(signal)
-        r.poolExists = p.exists
-        r.poolLamports = p.lamports
-        r.openTickets = p.openTickets
-    } catch (err) {
-        r.poolErr = message(err)
+    if (!r.grant) {
+        try {
+            const p = await c.rentPool(signal)
+            r.poolExists = p.exists
+            r.poolLamports = p.lamports
+            r.openTickets = p.openTickets
+        } catch (err) {
+            r.poolErr = message(err)
+        }
     }
 
     const f = await fleet
@@ -317,6 +342,7 @@ export async function gatherSolanaDoctorReadings(c: SolanaDoctorChain, base: Sol
         reachable: o.reachable,
         protoVersion: o.protoVersion,
         staging: o.staging,
+        ...(from !== null && !approvesOperator(from, BigInt(o.id)) ? { unapproved: true } : {}),
         signerSpendableLamports: o.signerSpendableLamports === undefined ? undefined : BigInt(o.signerSpendableLamports),
     }))
     return r
@@ -366,6 +392,7 @@ export function rpcDoctorChain(cfg: ResolvedConfig, rpc: SolanaRpc, payer: Publi
             if (acct === null || acct.owner !== program) return { exists: false, lamports: 0n, openTickets: 0n }
             return { exists: true, lamports: acct.lamports, openTickets: decodeRentPool(acct.data).openTickets }
         },
+        grant: (mint, signal) => readSolanaGrant(rpc, new Deployment(program, mint), parsePublicKey(cfg.grantId), payer, opts(signal)),
         async nodes(signal) {
             // The source derives the deployment from the chain before it
             // probes, so the doctor drops a node advertising another one, as

@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/TxnLab/zerosignal/go/grant"
 	"github.com/TxnLab/zerosignal/go/solana"
 	"github.com/TxnLab/zerosignal/go/solana/rpc"
 	"github.com/TxnLab/zerosignal/go/solana/zsescrow"
@@ -31,6 +32,8 @@ type SolanaDoctorReadings struct {
 	Slots         uint64 `json:"slots,string"`
 	RelayRequired bool   `json:"relayRequired"`
 	AllowStaging  bool   `json:"allowStaging"`
+	// Grant is the spending grant that pays, nil for the payer's own funds.
+	Grant *DoctorGrant `json:"grant,omitempty"`
 
 	RPCErr      string `json:"rpcErr,omitempty"`
 	BlockHeight uint64 `json:"blockHeight,string"`
@@ -69,7 +72,8 @@ type SolanaDoctorReadings struct {
 }
 
 // SolanaDoctorChecks judges readings, in order: rpc, program, sol,
-// usdc_account, usdc_balance, rent_pool, operators.
+// usdc_account, usdc_balance, rent_pool, operators. For a payer on a spending
+// grant, grant takes the place of the USDC and pool checks.
 func SolanaDoctorChecks(r SolanaDoctorReadings) []DoctorCheck {
 	net := r.Network
 	if net == "" {
@@ -116,6 +120,9 @@ func SolanaDoctorChecks(r SolanaDoctorReadings) []DoctorCheck {
 		add("sol", DoctorSkip, needsRPC)
 	case r.AccountErr != "":
 		add("sol", DoctorFail, "can't read %s: %s", r.Address, r.AccountErr)
+	case r.Lamports == 0 && r.Grant != nil:
+		s, msg := agentWithoutCoin(r.Address, "SOL", net, r.Grant)
+		add("sol", s, "%s", msg)
 	// Unlike an Algorand account, a Solana payer with no SOL still holds its
 	// token account and signs, and the node pays the open's fee, so a pool
 	// already at its working set serves; rent_pool judges whether it is.
@@ -126,6 +133,16 @@ func SolanaDoctorChecks(r SolanaDoctorReadings) []DoctorCheck {
 	}
 
 	switch {
+	case r.Grant == nil: // the payer's own funds, below
+	case !programOK:
+		add("grant", DoctorSkip, "needs the program read")
+	default:
+		s, msg := grantVerdict(r.Grant)
+		add("grant", s, "%s", msg)
+	}
+
+	switch {
+	case r.Grant != nil:
 	case !programOK:
 		add("usdc_account", DoctorSkip, "needs the program read")
 	case r.UsdcErr != "":
@@ -139,6 +156,7 @@ func SolanaDoctorChecks(r SolanaDoctorReadings) []DoctorCheck {
 	}
 
 	switch {
+	case r.Grant != nil:
 	case !usdcOK:
 		add("usdc_balance", DoctorSkip, "needs the USDC token account")
 	case r.UsdcBalance == 0:
@@ -148,6 +166,7 @@ func SolanaDoctorChecks(r SolanaDoctorReadings) []DoctorCheck {
 	}
 
 	switch {
+	case r.Grant != nil:
 	case !accountOK || !programOK:
 		add("rent_pool", DoctorSkip, "needs the account and program reads")
 	case r.PoolErr != "":
@@ -165,7 +184,7 @@ func SolanaDoctorChecks(r SolanaDoctorReadings) []DoctorCheck {
 	case len(r.Nodes) == 0:
 		add("operators", DoctorFail, "no nodes are registered on %s", net)
 	default:
-		s, msg := operatorsVerdict(r.Nodes, r.RelayRequired, r.AllowStaging, "SOL")
+		s, msg := operatorsVerdict(r.Nodes, r.RelayRequired, r.AllowStaging, r.Grant != nil, "SOL")
 		add("operators", s, "%s", msg)
 	}
 	return out
@@ -248,6 +267,7 @@ func solanaDoctorBase(cfg Config, sn SolanaNetwork, address string) SolanaDoctor
 		Slots:         uint64(cfg.ConcurrentSlots),
 		RelayRequired: cfg.Privacy == PrivacyRelayRequired,
 		AllowStaging:  cfg.AllowStaging,
+		Grant:         doctorGrant(cfg),
 		Program:       sn.Program.String(),
 	}
 }
@@ -264,6 +284,9 @@ type solanaDoctorChain interface {
 	// none. It is read only after config succeeded.
 	usdcAccount(ctx context.Context, mint solana.PublicKey) (*zsescrow.TokenAccount, error)
 	rentPool(ctx context.Context) (rentPoolReading, error)
+	// grant is the configured grant and the payer's key on it, its USDC in
+	// mint. It is read only after config succeeded.
+	grant(ctx context.Context, mint solana.PublicKey) (*grant.Grant, *grant.Key, error)
 	nodes(ctx context.Context) ([]Operator, error)
 }
 
@@ -287,11 +310,16 @@ func gatherSolanaDoctorReadings(ctx context.Context, c solanaDoctorChain, r Sola
 		done <- fleet{ops, err}
 	}()
 
-	if cfg, ticketRent, poolRent, err := c.config(ctx); err != nil {
+	var from *grant.Grant
+	cfg, ticketRent, poolRent, err := c.config(ctx)
+	switch {
+	case err != nil:
 		r.ConfigErr = err.Error()
-	} else {
-		r.ConfigGenesis, r.Mint, r.ConfigPaused = cfg.GenesisHash.String(), cfg.USDCMint.String(), cfg.Paused
-		r.TicketRent, r.PoolRent = ticketRent, poolRent
+	case r.Grant != nil:
+		r.Grant, from = readDoctorGrant(ctx, *r.Grant, func(ctx context.Context) (*grant.Grant, *grant.Key, error) {
+			return c.grant(ctx, cfg.USDCMint)
+		})
+	default:
 		switch t, err := c.usdcAccount(ctx, cfg.USDCMint); {
 		case err != nil:
 			r.UsdcErr = err.Error()
@@ -299,13 +327,19 @@ func gatherSolanaDoctorReadings(ctx context.Context, c solanaDoctorChain, r Sola
 			r.UsdcAccount, r.UsdcFrozen, r.UsdcBalance = true, t.State == zsescrow.TokenFrozen, t.Amount
 		}
 	}
+	if r.ConfigErr == "" {
+		r.ConfigGenesis, r.Mint, r.ConfigPaused = cfg.GenesisHash.String(), cfg.USDCMint.String(), cfg.Paused
+		r.TicketRent, r.PoolRent = ticketRent, poolRent
+	}
 	if r.Lamports, err = c.balance(ctx); err != nil {
 		r.AccountErr, r.Lamports = err.Error(), 0
 	}
-	if p, err := c.rentPool(ctx); err != nil {
-		r.PoolErr = err.Error()
-	} else {
-		r.PoolExists, r.PoolLamports, r.OpenTickets = p.exists, p.lamports, p.openTickets
+	if r.Grant == nil {
+		if p, err := c.rentPool(ctx); err != nil {
+			r.PoolErr = err.Error()
+		} else {
+			r.PoolExists, r.PoolLamports, r.OpenTickets = p.exists, p.lamports, p.openTickets
+		}
 	}
 
 	f := <-done
@@ -321,6 +355,7 @@ func gatherSolanaDoctorReadings(ctx context.Context, c solanaDoctorChain, r Sola
 			Reachable:               o.Reachable,
 			ProtoVersion:            o.ProtoVersion,
 			Staging:                 o.Staging,
+			Unapproved:              from != nil && !from.ApprovesOperator(o.ID),
 			SignerSpendableLamports: o.SignerSpendableLamports,
 		})
 	}
@@ -404,6 +439,14 @@ func (c *rpcDoctorChain) rentPool(ctx context.Context) (rentPoolReading, error) 
 		return rentPoolReading{}, err
 	}
 	return rentPoolReading{exists: true, lamports: acct.Lamports, openTickets: rp.OpenTickets}, nil
+}
+
+func (c *rpcDoctorChain) grant(ctx context.Context, mint solana.PublicKey) (*grant.Grant, *grant.Key, error) {
+	_, account, err := parseGrantID(ticket.RailSolana, c.cfg.GrantID)
+	if err != nil {
+		return nil, nil, err
+	}
+	return rpc.ReadGrant(ctx, c.rpc, zsescrow.Deployment{Program: c.program, Mint: mint}, account, c.payer, rentCommitment)
 }
 
 func (c *rpcDoctorChain) nodes(ctx context.Context) ([]Operator, error) {

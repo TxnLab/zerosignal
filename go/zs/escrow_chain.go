@@ -14,6 +14,7 @@ import (
 	"github.com/algorand/go-algorand-sdk/v2/types"
 
 	"github.com/TxnLab/zerosignal/go/escrow"
+	"github.com/TxnLab/zerosignal/go/grant"
 )
 
 // EscrowChain is the escrow app as the Wallet reaches it, the Go counterpart
@@ -97,6 +98,9 @@ type EscrowChain interface {
 	// ReadTicketBox is the ticket's box, or nil once it is gone: finalized
 	// and deleted.
 	ReadTicketBox(ctx context.Context, ticketIDRaw []byte) (*escrow.TicketRecord, error)
+	// ReadGrant is a spending grant and agentAddr's key on it, each nil when it
+	// isn't on chain.
+	ReadGrant(ctx context.Context, grantID uint64, agentAddr string) (*grant.Grant, *grant.Key, error)
 }
 
 // EscrowChainConfig is the slice of the deployment the wallet reads.
@@ -113,6 +117,9 @@ type EscrowChainConfig struct {
 	// half the standalone ack or the reconciler's resettle posts on an open
 	// box is not gated.
 	ResolvesFrozen bool
+	// HasGrants is whether the deployed app opens tickets from spending grants
+	// (escrow.Client.HasGrants).
+	HasGrants bool
 }
 
 // NewEscrowChain is the production EscrowChain over c. Its reads of c's
@@ -134,7 +141,7 @@ type escrowClientChain struct{ *escrow.Client }
 func (a escrowClientChain) TicketMBR() uint64 { return a.TicketMbr }
 
 func (a escrowClientChain) Config() EscrowChainConfig {
-	return EscrowChainConfig{AppID: a.AppID, SettlementGraceDefault: a.SettlementGraceDefault, ResolvesFrozen: a.ResolvesFrozen}
+	return EscrowChainConfig{AppID: a.AppID, SettlementGraceDefault: a.SettlementGraceDefault, ResolvesFrozen: a.ResolvesFrozen, HasGrants: a.HasGrants}
 }
 
 func (a escrowClientChain) ProtocolFeeBps(ctx context.Context) (uint64, error) {

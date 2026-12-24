@@ -106,7 +106,7 @@ type Operator struct {
 	// SignerSpendableLamports is the same reading for a node on Solana: the
 	// signing account's lamports less its own rent-exempt reserve, read by each
 	// app from its RPC. That account pays the open offer's fees (the payer's
-	// rent pool pays the Ticket's rent), so SelectTargets drops a node below
+	// rent pool or its grant pays the Ticket's rent), so SelectTargets drops a node below
 	// MinSignerSpendableLamports, under SignerSpendableMicroAlgos' rules: nil
 	// is ELIGIBLE, a failed re-read keeps the last-known value, 0 disqualifies.
 	// A node carries the reading of its own rail only, and omitempty keeps an
@@ -243,8 +243,9 @@ func SignerUnderfunded(spendable *uint64) bool {
 // MinSignerSpendableLamports is the routing floor for a Solana node signing
 // account's spendable lamports: what one open costs that account under the
 // zs_escrow program, which is its fees alone. The Ticket's rent comes from
-// the payer's rent pool (zsescrow.Deployment.RentPool), as Algorand's open()
-// draws box MBR from the payer's prepaid pool.
+// the payer's rent pool (zsescrow.Deployment.RentPool) or the spending grant
+// that pays for the ticket, as Algorand's open() draws box MBR from the
+// payer's prepaid pool or the grant's deposit.
 //   - 10,000 of signature fees. The fee payer pays 5,000 lamports for each
 //     signature, and an open offer carries exactly two, the node's key as fee
 //     payer and the payer's (zsescrow.VerifyOpenOffer).

@@ -61,6 +61,9 @@ func (s *Stub) handler() http.Handler {
 	mux.Handle("/", s.Node.Handler())
 	mux.HandleFunc("POST /stub/payers", s.addPayer)
 	mux.HandleFunc("GET /stub/payers/{address}", s.payerState)
+	mux.HandleFunc("POST /stub/grants", s.addGrant)
+	mux.HandleFunc("DELETE /stub/grants/{address}", s.closeGrant)
+	mux.HandleFunc("POST /stub/behavior", s.setBehavior)
 	mux.HandleFunc("POST /stub/fund", s.fund)
 	mux.HandleFunc("POST /stub/lapse", s.lapse)
 	mux.HandleFunc("POST /stub/resolve", s.resolve)
@@ -99,12 +102,93 @@ func (s *Stub) addPayer(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
-	b := req.Behavior
-	s.Node.SetBehavior(payer, Behavior{
+	s.Node.SetBehavior(payer, req.Behavior.behavior())
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// setBehavior picks an address's Behavior and gives it nothing, for an agent key
+// on a grant the test made itself.
+func (s *Stub) setBehavior(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Address  string       `json:"address"`
+		Behavior behaviorJSON `json:"behavior"`
+	}
+	if err := decodeStrict(r, &req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	payer, err := solana.ParsePublicKey(req.Address)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	s.Node.SetBehavior(payer, req.Behavior.behavior())
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (b behaviorJSON) behavior() Behavior {
+	return Behavior{
 		NoReceipt: b.NoReceipt, ClaimNoReceipt: b.ClaimNoReceipt, BadBodyHash: b.BadBodyHash,
 		OverClaim: b.OverClaim, TicketLifetime: time.Duration(b.TicketLifetimeMs) * time.Millisecond,
 		IssuerDown: b.IssuerDown, HoldOpen: b.HoldOpen,
-	})
+	}
+}
+
+// addGrant makes a grant with the agent's key on it and answers its account.
+// The agent itself is given nothing. A program without grants answers 501.
+func (s *Stub) addGrant(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Agent    string       `json:"agent"`
+		Behavior behaviorJSON `json:"behavior"`
+		// USDC and MaxPerTicket are GrantOptions'.
+		USDC         uint64 `json:"usdc"`
+		MaxPerTicket uint64 `json:"max_per_ticket"`
+	}
+	if err := decodeStrict(r, &req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	agent, err := solana.ParsePublicKey(req.Agent)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	g, err := s.NewGrant(r.Context(), agent, GrantOptions{USDC: req.USDC, MaxPerTicket: req.MaxPerTicket})
+	switch {
+	case errors.Is(err, ErrNoGrants):
+		http.Error(w, err.Error(), http.StatusNotImplemented)
+		return
+	case err != nil:
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	s.mu.Lock()
+	s.grants[g.Account] = g
+	s.mu.Unlock()
+	s.Node.SetBehavior(agent, req.Behavior.behavior())
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]string{"grant": g.Account.String()})
+}
+
+// closeGrant closes a grant addGrant made and returns its funds to the run's
+// funder.
+func (s *Stub) closeGrant(w http.ResponseWriter, r *http.Request) {
+	account, err := solana.ParsePublicKey(r.PathValue("address"))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	s.mu.Lock()
+	g := s.grants[account]
+	s.mu.Unlock()
+	if g == nil {
+		http.Error(w, "no grant this stub made is at "+account.String(), http.StatusNotFound)
+		return
+	}
+	if err := s.CloseGrant(r.Context(), g); err != nil {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

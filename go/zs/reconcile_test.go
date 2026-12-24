@@ -195,7 +195,7 @@ func (f *fakeChain) record(call string) (string, error) {
 	return "TX", f.callErr
 }
 
-func (f *fakeChain) refund(_ context.Context, rec TicketRecord) (string, error) {
+func (f *fakeChain) refund(_ context.Context, rec TicketRecord, _ *escrow.TicketRecord) (string, error) {
 	return f.record("refund " + rec.TicketID)
 }
 func (f *fakeChain) lapse(_ context.Context, rec TicketRecord, _ *escrow.TicketRecord) (string, error) {
@@ -1128,7 +1128,7 @@ func (c *blockingChain) readBox(context.Context, string) (*escrow.TicketRecord, 
 	return box(escrow.StatusOpen, 0, -time.Hour), nil
 }
 
-func (c *blockingChain) refund(ctx context.Context, _ TicketRecord) (string, error) {
+func (c *blockingChain) refund(ctx context.Context, _ TicketRecord, _ *escrow.TicketRecord) (string, error) {
 	close(c.entered)
 	<-ctx.Done()
 	return "", ctx.Err()

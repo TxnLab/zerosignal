@@ -9,6 +9,7 @@
 import { PENDING_BY_OPERATOR, STATUS_OPEN, STATUS_PENDING_SETTLE, type TicketRecord, type Verdict, ticketView } from '@txnlab/zs-proto/escrow'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { AgentUnfundedError } from '../src/grant.js'
 import type { OpenHandle } from '../src/parts.js'
 import { type TicketProbe, Watchdog, type WatchdogOptions, refundSources } from '../src/refund-watchdog.js'
 import { recLogger } from './turn-fixtures.js'
@@ -54,8 +55,11 @@ function boxAt(deadlineMs: number, then: Verdict): Probe {
     return async () => ({ exists: true, verdict: Date.now() > deadlineMs ? then : 'wait', deadlineMs })
 }
 
+/** A live box already past its deadline, whose verdict is then. */
+const liveBoxAt = (then: Verdict): Probe => boxAt(Date.now() - 60_000, then)
+
 /** A live, unfrozen box already past its deadline: the "refund now" state. */
-const liveBox = (): Probe => boxAt(Date.now() - 60_000, 'refundInactive')
+const liveBox = (): Probe => liveBoxAt('refundInactive')
 
 /** The settleLapsed closure for a ticket that never reaches an operator claim: calling it is the failure. */
 const noLapse: Call = async () => {
@@ -365,6 +369,22 @@ describe('RefundWatchdog', () => {
         await waitFor('the give-up line', () => log2.logged.some((l) => l.msg.includes('giving up')))
         expect(log2.logged.find((l) => l.msg.includes('giving up'))!.attrs!.probe).toEqual({ err: 'algod flake' })
     })
+
+    // An unfunded agent's refund or lapse is tried once: no later attempt ends
+    // differently, and the ticket isn't lost, so it isn't reported as given up.
+    // Go's TestRefundWatchdog_UnfundedAgentIsLeftToOthers.
+    for (const verdict of ['refundInactive', 'settleLapsed'] as const) {
+        it(`leaves an unfunded agent's ticket to others: ${verdict}`, async () => {
+            const { rw, log } = testWatchdog()
+            const unfunded = counter()
+            const call = unfunded.call(new Error('wallet: refund-inactive', { cause: new AgentUnfundedError() }))
+            rw.arm('tik-agent', Date.now(), liveBoxAt(verdict), call, call)
+            await waitFor('the watchdog to let go', () => !rw.watching('tik-agent'))
+            expect(unfunded.n).toBe(1)
+            expect(log.logged.filter((l) => l.msg.includes("grant's owner"))).toHaveLength(1)
+            expect(log.logged.filter((l) => l.msg.includes('giving up') || l.level === 'warn')).toEqual([])
+        })
+    }
 
     // Bindings that disagree with the deployed app: neither call is known to
     // be legal, so posting one spends fees on a probable revert.

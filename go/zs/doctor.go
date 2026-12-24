@@ -19,6 +19,7 @@ import (
 
 	"github.com/TxnLab/zerosignal/go/algod"
 	"github.com/TxnLab/zerosignal/go/escrow"
+	"github.com/TxnLab/zerosignal/go/grant"
 	"github.com/TxnLab/zerosignal/go/selection"
 	"github.com/TxnLab/zerosignal/go/ticket"
 	"github.com/TxnLab/zerosignal/go/wire"
@@ -70,6 +71,8 @@ type DoctorReadings struct {
 	// nodes a request could reach.
 	RelayRequired bool `json:"relayRequired"`
 	AllowStaging  bool `json:"allowStaging"`
+	// Grant is the spending grant that pays, nil for the payer's own funds.
+	Grant *DoctorGrant `json:"grant,omitempty"`
 
 	AlgodErr  string `json:"algodErr,omitempty"`
 	LastRound uint64 `json:"lastRound,string"`
@@ -106,6 +109,8 @@ type DoctorNode struct {
 	Reachable    bool   `json:"reachable"`
 	ProtoVersion string `json:"protoVersion"`
 	Staging      bool   `json:"staging"`
+	// Unapproved is an operator the spending grant that pays doesn't approve.
+	Unapproved bool `json:"unapproved,omitempty"`
 	// SignerSpendable is nil when the signing account was never read, which
 	// routes, as in selection.
 	SignerSpendable *uint64 `json:"signerSpendable,omitempty,string"`
@@ -115,7 +120,8 @@ type DoctorNode struct {
 }
 
 // DoctorChecks judges readings, in order: algod, escrow, algo, usdc_opt_in,
-// usdc_balance, prepaid_pool, operators.
+// usdc_balance, prepaid_pool, operators. For a payer on a spending grant, grant
+// takes the place of the USDC and pool checks.
 func DoctorChecks(r DoctorReadings) []DoctorCheck {
 	net := r.Network
 	if net == "" {
@@ -160,14 +166,27 @@ func DoctorChecks(r DoctorReadings) []DoctorCheck {
 		add("algo", DoctorSkip, needsAlgod)
 	case r.AccountErr != "":
 		add("algo", DoctorFail, "can't read %s: %s", r.Address, r.AccountErr)
+	case r.Amount == 0 && r.Grant != nil:
+		s, msg := agentWithoutCoin(r.Address, "ALGO", net, r.Grant)
+		add("algo", s, "%s", msg)
 	case r.Amount == 0:
 		add("algo", DoctorFail, "%s holds no ALGO on %s; fund it with ALGO for fees and the ticket pool", r.Address, net)
 	default:
 		add("algo", DoctorPass, "%s holds %s ALGO, %s spendable", r.Address, micros(r.Amount), micros(spendable))
 	}
 
+	switch {
+	case r.Grant == nil: // the payer's own funds, below
+	case !escrowOK:
+		add("grant", DoctorSkip, "needs the escrow read")
+	default:
+		s, msg := grantVerdict(r.Grant)
+		add("grant", s, "%s", msg)
+	}
+
 	const needsAccount = "needs the account and escrow reads"
 	switch {
+	case r.Grant != nil:
 	case !accountOK || !escrowOK:
 		add("usdc_opt_in", DoctorSkip, needsAccount)
 	case r.UsdcOptedIn:
@@ -177,6 +196,7 @@ func DoctorChecks(r DoctorReadings) []DoctorCheck {
 	}
 
 	switch {
+	case r.Grant != nil:
 	case !accountOK || !escrowOK || !r.UsdcOptedIn:
 		add("usdc_balance", DoctorSkip, "needs the USDC opt-in")
 	case r.UsdcBalance == 0:
@@ -186,6 +206,7 @@ func DoctorChecks(r DoctorReadings) []DoctorCheck {
 	}
 
 	switch {
+	case r.Grant != nil:
 	case !accountOK || !escrowOK:
 		add("prepaid_pool", DoctorSkip, needsAccount)
 	case r.PoolErr != "":
@@ -227,22 +248,22 @@ func DoctorChecks(r DoctorReadings) []DoctorCheck {
 	case len(r.Nodes) == 0:
 		add("operators", DoctorFail, "no nodes are registered on %s", net)
 	default:
-		s, msg := operatorsVerdict(r.Nodes, r.RelayRequired, r.AllowStaging, "ALGO")
+		s, msg := operatorsVerdict(r.Nodes, r.RelayRequired, r.AllowStaging, r.Grant != nil, "ALGO")
 		add("operators", s, "%s", msg)
 	}
 	return out
 }
 
 // operatorsVerdict judges the fleet for either rail; coin names the fee coin
-// a signing account runs short of.
-func operatorsVerdict(nodes []DoctorNode, relayRequired, allowStaging bool, coin string) (DoctorStatus, string) {
+// a signing account runs short of, and granted is whether a spending grant pays.
+func operatorsVerdict(nodes []DoctorNode, relayRequired, allowStaging, granted bool, coin string) (DoctorStatus, string) {
 	// A relay must belong to another owner, so a fleet of one owner has none
 	// to probe through, and its nodes read as unreachable for that alone.
 	owners := map[string]bool{}
 	for _, n := range nodes {
 		owners[n.Owner] = true
 	}
-	var usable, noRelay, unreachable, incompatible, staging, unfunded int
+	var usable, noRelay, unreachable, incompatible, grantless, unapproved, staging, unfunded int
 	for _, n := range nodes {
 		switch {
 		case !n.Reachable && relayRequired && len(owners) == 1:
@@ -251,6 +272,10 @@ func operatorsVerdict(nodes []DoctorNode, relayRequired, allowStaging bool, coin
 			unreachable++
 		case !wire.ProtoVersionCompatible(n.ProtoVersion):
 			incompatible++
+		case granted && !wire.OpensFromGrants(n.ProtoVersion):
+			grantless++
+		case n.Unapproved:
+			unapproved++
 		case n.Staging && !allowStaging:
 			staging++
 		case selection.SignerReadingsUnderfunded(n.SignerSpendable, n.SignerSpendableLamports):
@@ -267,6 +292,8 @@ func operatorsVerdict(nodes []DoctorNode, relayRequired, allowStaging bool, coin
 		{noRelay, "with no relay of another operator"},
 		{unreachable, "unreachable"},
 		{incompatible, "on an incompatible protocol version"},
+		{grantless, "too old to take a spending grant"},
+		{unapproved, "of an operator the grant doesn't approve"},
 		{staging, "staging"},
 		{unfunded, "with a signing account short of fee " + coin},
 	} {
@@ -302,12 +329,30 @@ const doctorReadTimeout = 30 * time.Second
 
 // Diagnose reads, without signing anything, what a Client paying from address
 // would need: algod, the escrow app, the account's ALGO and USDC, the prepaid
-// ticket pool, and one discovery cycle over the fleet. On a Solana network it
+// ticket pool, and one discovery cycle over the fleet. With Config.GrantID set,
+// address is the agent key, and the grant and its key on it are read in place
+// of the USDC and the pool. On a Solana network it
 // reads that rail's counterparts instead (see SolanaDoctorChecks), for a
-// base58 address. cfg is read as New reads it, its signers ignored. An error
+// base58 address. cfg is read as New reads it, its signers ignored. With
+// Config.GrantToken set, address is the token's, and may be left empty. An error
 // is a config Diagnose can't run on; every failed read is a check in the
 // report instead.
 func Diagnose(ctx context.Context, cfg Config, address string) (DoctorReport, error) {
+	if err := misplacedGrantToken("address", address); err != nil {
+		return DoctorReport{}, err
+	}
+	if cfg.GrantToken != "" {
+		cfg.Signer, cfg.SolanaSigner = nil, nil
+		var err error
+		if cfg, err = cfg.withGrantToken(ctx); err != nil {
+			return DoctorReport{}, err
+		}
+		agent := cfg.payerSigner().Address()
+		if address != "" && address != agent {
+			return DoctorReport{}, configError(fmt.Sprintf("address %s is not the grant token's, %s", address, agent))
+		}
+		address = agent
+	}
 	if cfg.Network.Rail == ticket.RailSolana {
 		return diagnoseSolana(ctx, cfg, address)
 	}
@@ -353,6 +398,7 @@ func doctorBase(cfg Config, ac algod.Config, appID uint64, address string) Docto
 		Slots:         uint64(cfg.ConcurrentSlots),
 		RelayRequired: cfg.Privacy == PrivacyRelayRequired,
 		AllowStaging:  cfg.AllowStaging,
+		Grant:         doctorGrant(cfg),
 		EscrowAppID:   appID,
 	}
 }
@@ -365,6 +411,9 @@ type doctorChain interface {
 	account(ctx context.Context) (models.Account, error)
 	// payerDeposit is read only after escrowConfig succeeded.
 	payerDeposit(ctx context.Context) (escrow.PayerDeposit, error)
+	// grant is the configured grant and the address's key on it, read only
+	// after escrowConfig succeeded.
+	grant(ctx context.Context) (*grant.Grant, *grant.Key, error)
 	nodes(ctx context.Context) ([]Operator, error)
 }
 
@@ -407,8 +456,12 @@ func gatherDoctorReadings(ctx context.Context, c doctorChain, r DoctorReadings) 
 			}
 		}
 	}
-	// Only an opted-in payer has a pool to read.
-	if r.PoolOptedIn && r.EscrowErr == "" {
+	var from *grant.Grant
+	if r.Grant != nil && r.EscrowErr == "" {
+		r.Grant, from = readDoctorGrant(ctx, *r.Grant, c.grant)
+	}
+	// Only an opted-in payer has a pool to read, and a grant's needs none.
+	if r.Grant == nil && r.PoolOptedIn && r.EscrowErr == "" {
 		if dep, err := c.payerDeposit(ctx); err != nil {
 			r.PoolErr = err.Error()
 		} else {
@@ -429,6 +482,7 @@ func gatherDoctorReadings(ctx context.Context, c doctorChain, r DoctorReadings) 
 			Reachable:       o.Reachable,
 			ProtoVersion:    o.ProtoVersion,
 			Staging:         o.Staging,
+			Unapproved:      from != nil && !from.ApprovesOperator(o.ID),
 			SignerSpendable: o.SignerSpendableMicroAlgos,
 		})
 	}
@@ -485,6 +539,17 @@ func (a *algodDoctorChain) payerDeposit(ctx context.Context) (escrow.PayerDeposi
 	ctx, cancel := context.WithTimeout(ctx, doctorReadTimeout)
 	defer cancel()
 	return a.ec.ReadPayerDeposit(ctx, a.address)
+}
+
+func (a *algodDoctorChain) grant(ctx context.Context) (*grant.Grant, *grant.Key, error) {
+	if !a.ec.HasGrants {
+		return nil, nil, fmt.Errorf("escrow app %d has no spending grants", a.appID)
+	}
+	id, _, err := parseGrantID(ticket.RailAlgorand, a.cfg.GrantID)
+	if err != nil {
+		return nil, nil, err
+	}
+	return a.ec.ReadGrant(ctx, id, a.address)
 }
 
 func (a *algodDoctorChain) nodes(ctx context.Context) ([]Operator, error) {

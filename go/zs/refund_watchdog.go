@@ -214,6 +214,17 @@ func (rw *RefundWatchdog) callOnce(cancel <-chan struct{}, call func(context.Con
 // off; the loops return on it rather than retry.
 var errCancelled = errors.New("refund watchdog: cancelled")
 
+// leftToOthers reports whether err is an agent key that can't pay for the call,
+// and says once who will make it. Another attempt would end the same way.
+func (rw *RefundWatchdog) leftToOthers(ticketID string, err error) bool {
+	if !errors.Is(err, ErrAgentUnfunded) {
+		return false
+	}
+	rw.log.Info("refund watchdog: the agent key can't pay to end this ticket; its money returns to the spending grant once the node or the grant's owner does",
+		slog.String("ticket_id", ticketID))
+	return true
+}
+
 // probeState renders what the last box read actually told us, for a give-up log.
 // On a probe error there is NO on-chain state to report — the attempt went ahead
 // under the "a revert is cheap and the error may be transient" rule — so say so
@@ -422,7 +433,7 @@ func (rw *RefundWatchdog) driveLapse(ticketID string, cancel <-chan struct{}, pr
 			// anyway; a revert is cheap and the error may be transient).
 			var txid string
 			txid, lerr = rw.callOnce(cancel, lapse)
-			if errors.Is(lerr, errCancelled) {
+			if errors.Is(lerr, errCancelled) || rw.leftToOthers(ticketID, lerr) {
 				return
 			}
 			if lerr == nil {
@@ -600,7 +611,7 @@ func (rw *RefundWatchdog) track(ticketID string, deadline time.Time, probe func(
 			// the refund anyway; a revert is cheap and the error may be
 			// transient).
 			txid, rerr := rw.callOnce(cancel, refund)
-			if errors.Is(rerr, errCancelled) {
+			if errors.Is(rerr, errCancelled) || rw.leftToOthers(ticketID, rerr) {
 				return
 			}
 			if rerr == nil {

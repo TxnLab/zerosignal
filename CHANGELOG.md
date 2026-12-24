@@ -1975,6 +1975,73 @@ caller. Consumers gain a new refusal code and lose one.
 
 ---
 
+## 9.16 — tickets a spending grant pays for (minor)
+
+Every payer needed an account of its own holding USDC and a prepaid pool, so giving a CI job or an
+agent the ability to buy inference meant giving it a funded key. An owner can now fund a **grant**
+on the escrow and list agent keys on it, each with limits. An agent key needs no money and no
+opt-in: it signs, and the grant pays (SPEC §3a "Spending grants").
+
+- **On the reserve.** `grant_id` names the grant, the app-assigned id in decimal on Algorand and the
+  grant account's address on Solana, and `payer_addr` is the agent key, which signs the reserve as
+  any payer does. A payer sends it only to a node ≥ 9.16 (`wire.OpensFromGrants` ↔
+  `opensFromGrants`). An older node ignores the field and offers an open that takes the agent's own
+  USDC, which the agent refuses to sign.
+- **The open.** On Algorand gtxn[0] is the agent's `approveGrantSpend()`, fee 0, in the
+  `usdcPayment`'s place, and gtxn[1] the node's `openFromGrant`. On Solana the offer holds one
+  `open_from_grant` and no transfer. The hand-off, the settle ack and the receipt are unchanged.
+- **The endings.** A grant ticket's settle, lapse, refund and arbitration return the payer's share to
+  the grant, never to the agent, and name the grant and the key. The Algorand ticket box carries
+  `grantId`, carved from `reservedSlots`; a Solana ticket names the grant as its `rent_payer`.
+- **Refusals.** A node answers `403` with the limit the grant met as the code (`grant.Reason` ↔
+  `GrantReason`), `503 grant_unavailable` when it can't read the grant, `400 invalid_grant_id` for a
+  misspelled id, and `400 grants_unsupported` when its escrow has no grants. `Reason.EveryNode` ↔
+  `everyNodeRefuses` tells the reasons every node would give from those that turn on this node's
+  price, operator or ticket length, where another may serve. A refusal of the open itself for one of
+  the grant's limits names it the same way, in the error's `reason`.
+- **The contracts gain grants after this.** A 9.16 node may run against an escrow without them, and
+  its payers without a grant see no change. The ABI these bindings embed stays the deployed
+  contract's, so the two grant calls are written out by signature until the contract is updated.
+- **API.** Go: package `grant` (`Check`, `CheckStanding`, `CheckAnyTicket`, `ParseReason`);
+  `escrow.ParseGrantID`, `ReadGrantBox`, `ReadGrantKeyBox`, `Client.CheckGrant` and
+  `Client.HasGrants`; a `GrantID` on the open, settle, lapse and refund arguments; and in `zsescrow`
+  `Grant`, `GrantKey`, their decoders and builders, and a `Grant` on `OpenOfferSpec`, `AckSpec` and
+  `Ending`. TS mirrors each, with the chain reads in `sdk/`. `grant_vectors.json`,
+  `escrow_vectors.json`, `escrow_group_vectors.json` and the `solana_*` fixtures pin them.
+- **The payer SDKs.** `Config.GrantID` ↔ `Config.grantId` pays for every turn from a grant, and the
+  payer's key is then the agent's. Before any reserve the SDK reads the grant and the key (at most
+  every 30 s) and ends the turn with the reason if neither could pay any node. It passes over nodes
+  below 9.16, operators the grant doesn't approve and, on Algorand, free offers. The limits are the
+  node's to check, at its price. A node's refusal sends the turn to the next node, unless every node
+  would give the reason and the SDK, reading the grant again, finds it would pay for no ticket at
+  all; then the turn ends there. If none serves, the turn ends with a reason a node gave, or
+  `no_grant_capacity` when no node opens tickets from grants, being too old or started before the
+  escrow had them. All are refusals of kind `funds`, but `grant_key_too_many_tickets` and
+  `grant_deposit_too_low` are `busy`, since they clear as turns in flight settle. A node that refuses
+  the open for one of the grant's limits ends the turn with it too, still paid.
+- **The doctor.** With `Config.GrantID` ↔ `grantId` set, or `--grant <id>` on the `zerosignal doctor`
+  command, the doctor judges an agent key: a `grant` check takes the place of the USDC and pool
+  checks, an account holding none of the fee coin is no failure, and the `operators` check counts out
+  nodes below 9.16 and operators the grant doesn't approve. `DoctorReadings` and
+  `SolanaDoctorReadings` gain `Grant` (`DoctorGrant`), and `DoctorNode` `Unapproved`. Without a grant
+  nothing changes.
+- **Tickets an agent can't end.** A standalone ack, a protest, a refund or a lapse needs a fee. An
+  agent key with a balance of zero sends none of them (`ErrAgentUnfunded` ↔ `AgentUnfundedError`);
+  the refund watchdog and the reconciler leave its ticket to the node or the grant's owner.
+- **A fee payer sends them after all.** `Config.FeePayer` ↔ `Config.feePayer`, or `SolanaFeePayer` ↔
+  `solanaFeePayer`, names an account that pays the fee of those four calls and nothing else, so an
+  agent that holds nothing can still file a dispute. On Algorand its payment of 0 to itself joins
+  the call in one group; on Solana it is the transaction's fee payer. Its signer is handed the whole
+  group or message. The payer's fee is then reported as 0. It needs a grant id, and one that would
+  go unused is refused as `invalid_config`. `EnsureUSDCAccount` ↔ `ensureUsdcAccount` now does
+  nothing for an agent key.
+- **Host interfaces.** Go's `EscrowChain` gains `ReadGrant`, and its settle, protest, lapse and
+  refund arguments a `FeePayer`. In TS `WalletOpener.grantId` / `readGrant`, `EscrowChain.readGrant`
+  and each call's `feePayer` are optional, so a host's own keep compiling; a `Wallet` on a grant
+  needs `readGrant`, and one with a fee payer needs a chain that honors it.
+
+---
+
 ## 9.15 — signed details and errors, and the upstream block in the quote (minor)
 
 A payer in relay mode read `/v1/zs/details` through a relay, and only the ephemeral recipient in it

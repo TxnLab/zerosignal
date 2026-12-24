@@ -51,23 +51,24 @@ func (p *DynamicRegistryProvider) running() bool {
 }
 
 // The escrow config read must succeed before the payer holds any ALGO, so it
-// is simulated from the network's fee sink; localnet has none and falls back
-// to the payer.
+// is simulated from the network's fee sink, or where none is known from the
+// app's account.
 func TestSimulateSender(t *testing.T) {
+	const app = "WCS6TVPJRBSARHLN2326LRU5BYVJZUKI2VJ53CAWKYYHDE455ZGKANWMGM" // app 1's account
 	for _, tc := range []struct {
 		network string
 		want    string
 	}{
 		{"testnet", algod.FeeSink("testnet")},
 		{"mainnet", algod.FeeSink("mainnet")},
-		{"localnet", "PAYER"},
-		{"", "PAYER"},
+		{"localnet", app},
+		{"", app},
 	} {
 		ac := algod.Config{Network: tc.network, Endpoint: "http://algod.invalid"}
 		if err := ac.Resolve(); err != nil {
 			t.Fatal(err)
 		}
-		if got := simulateSender(ac, "PAYER"); got != tc.want || got == "" {
+		if got := simulateSender(ac, 1); got != tc.want || got == "" {
 			t.Errorf("network %q: sender %q, want %q", tc.network, got, tc.want)
 		}
 	}

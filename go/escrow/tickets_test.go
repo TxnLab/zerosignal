@@ -66,8 +66,9 @@ func TestParseTicketRecord_AllFields(t *testing.T) {
 	data = put64(data, 1_700_004_000)         // frozenAt                232..240
 	data = append(data, byte(2))              // freezeOrigin (arc4.Uint8 = Protest) 240..241
 	// reserved padding — recognizable pattern that round-trips through the parser
-	reservedPattern := bytes.Repeat([]byte{0xC3}, 23)
-	data = append(data, reservedPattern...) // 241..264
+	reservedPattern := bytes.Repeat([]byte{0xC3}, 15)
+	data = put64(data, 77)                  // grantId                 241..249
+	data = append(data, reservedPattern...) // 249..264
 
 	if len(data) != ticketRecordSize {
 		t.Fatalf("built box image = %d bytes, want ticketRecordSize %d", len(data), ticketRecordSize)
@@ -116,6 +117,7 @@ func TestParseTicketRecord_AllFields(t *testing.T) {
 		{"DiscountBps", rec.DiscountBps, 2000},
 		{"FrozenAt", rec.FrozenAt, 1_700_004_000},
 		{"FreezeOrigin", rec.FreezeOrigin, FreezeOriginProtest},
+		{"GrantID", rec.GrantID, 77},
 	}
 	for _, c := range checks {
 		if c.got != c.want {

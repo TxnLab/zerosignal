@@ -15,7 +15,7 @@
 //
 // What each generation changed — and why it was a major or a minor — is in
 // proto/CHANGELOG.md. Add an entry there when you bump this.
-export const PROTO_VERSION = '9.15' as const
+export const PROTO_VERSION = '9.16' as const
 
 // LEGACY_PROTO_VERSION is the value substituted for a missing
 // proto_version field on the wire (nodes that predate the field). With
@@ -241,6 +241,24 @@ export const SIGNED_ERRORS_MIN_VERSION = '9.15' as const
  */
 export function signsErrors(protoVersion: string | undefined | null): boolean {
     return protoVersionAtLeast(protoVersion, SIGNED_ERRORS_MIN_VERSION)
+}
+
+/**
+ * The first PROTO_VERSION at which a node reads `grant_id` on a reserve and
+ * opens the ticket from that spending grant.
+ */
+export const GRANTS_MIN_VERSION = '9.16' as const
+
+/**
+ * Whether a target advertising `protoVersion` can open a ticket a spending
+ * grant pays for. An older node ignores `grant_id` and offers an open that
+ * takes the agent's own USDC, which the agent refuses to sign, so a false
+ * negative costs a candidate and a false positive a reserve. Whether the
+ * node's escrow has grants is not the node's to say: the payer reads its own
+ * grant there. Mirrors Go's `wire.OpensFromGrants`.
+ */
+export function opensFromGrants(protoVersion: string | undefined | null): boolean {
+    return protoVersionAtLeast(protoVersion, GRANTS_MIN_VERSION)
 }
 
 /**

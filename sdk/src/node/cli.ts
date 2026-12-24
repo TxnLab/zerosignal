@@ -11,18 +11,27 @@ import { isValidAddress } from 'algosdk'
 
 import { diagnose, type DoctorReport, type DoctorStatus } from '../doctor.js'
 import { ZsError } from '../errors.js'
+import { looksLikeGrantToken } from '../grant-token.js'
 import type { Network, NetworkName, Rail, SolanaClusterName } from '../network.js'
 
 export const USAGE = `usage: zerosignal doctor --address <address> [options]
+       ZS_GRANT_TOKEN=<token> zerosignal doctor [options]
 
 Checks, without signing anything, what a payer address needs before a request
 can succeed: the chain, the escrow, the account's fee coin and USDC, the
 prepaid ticket pool, and the nodes that would serve it.
 
+With no --address it checks the grant token in ZS_GRANT_TOKEN, which names the
+network, the grant and the agent's key.
+
 options:
   --rail <rail>          algorand (default) or solana
   --network <name>       on Algorand mainnet (default), testnet or localnet;
                          on Solana devnet or localnet, with no default
+  --grant <id>           the spending grant that pays, when the address is an
+                         agent key's: its number on Algorand, its account's
+                         address on Solana. It is checked in place of the
+                         account's USDC and ticket pool
   --direct               probe nodes directly instead of through relays
                          (the default on a localnet at a loopback endpoint)
   --allow-staging        count staging nodes as able to serve
@@ -52,17 +61,25 @@ interface Out {
     write(s: string): unknown
 }
 
-const STRING_FLAGS = ['address', 'rail', 'network', 'algod-url', 'algod-token', 'escrow-app-id', 'rpc-url', 'program'] as const
+const STRING_FLAGS = ['address', 'rail', 'network', 'algod-url', 'algod-token', 'escrow-app-id', 'rpc-url', 'program', 'grant'] as const
 
-/** main runs the command line and returns the exit code; see USAGE. run is diagnose, apart for a test. */
+/**
+ * main runs the command line and returns the exit code; see USAGE. run is
+ * diagnose, apart for a test. env is the process's environment, which bin.ts
+ * passes, since nothing that can be imported from the SDK reads it.
+ */
 export async function main(
     argv: readonly string[],
     out: Out = process.stdout,
     err: Out = process.stderr,
     run: typeof diagnose = diagnose,
+    env: Record<string, string | undefined> = {},
 ): Promise<number> {
     let values
     let address: string
+    // From the environment alone: a flag would leave the secret in the shell's
+    // history and in the process list.
+    let grantToken: string | undefined
     try {
         const parsed = parseArgs({
             args: [...argv],
@@ -76,6 +93,7 @@ export async function main(
                 'escrow-app-id': { type: 'string' },
                 'rpc-url': { type: 'string' },
                 program: { type: 'string' },
+                grant: { type: 'string' },
                 direct: { type: 'boolean' },
                 'allow-staging': { type: 'boolean' },
                 'allow-private-hosts': { type: 'boolean' },
@@ -91,15 +109,23 @@ export async function main(
         // An empty value is most often an unset shell variable, and an empty
         // --network would otherwise read as mainnet.
         for (const f of STRING_FLAGS) {
-            if (parsed.values[f] === '') throw new Error(`--${f} is empty`)
+            const value = parsed.values[f]
+            if (value === '') throw new Error(`--${f} is empty`)
+            // Before anything quotes it.
+            if (value !== undefined && looksLikeGrantToken(value)) {
+                throw new Error(`--${f} holds a whole grant token, which is a secret: set it as ZS_GRANT_TOKEN instead, without --address`)
+            }
         }
-        if (parsed.values.address === undefined) throw new Error('--address is required')
+        if (parsed.values.address === undefined) {
+            grantToken = env.ZS_GRANT_TOKEN?.trim() || undefined
+            if (grantToken === undefined) throw new Error('--address is required, or a grant token in ZS_GRANT_TOKEN')
+        }
         const rail = parsed.values.rail
         if (rail !== undefined && rail !== 'algorand' && rail !== 'solana') throw new Error('--rail must be algorand or solana')
         const id = parsed.values['escrow-app-id']
         if (id !== undefined && !/^[1-9]\d*$/.test(id)) throw new Error('--escrow-app-id must be a positive number')
         values = parsed.values
-        address = parsed.values.address
+        address = parsed.values.address ?? ''
     } catch (e) {
         err.write(`zerosignal: ${message(e)}\n\n${USAGE}`)
         return 2
@@ -122,6 +148,8 @@ export async function main(
         report = await run(
             {
                 network,
+                ...(values.grant !== undefined && { grantId: values.grant }),
+                ...(grantToken !== undefined && { grantToken }),
                 // Absent flags leave the settings to the network's defaults,
                 // as a Client's config does.
                 ...(values.direct && { privacy: 'direct' as const }),
@@ -135,7 +163,7 @@ export async function main(
             // Leaving --rail off is the likeliest mistake with a Solana address
             // or cluster, and the Algorand refusal it gets doesn't say so.
             const solanaHint =
-                values.rail === undefined && (values.network?.toLowerCase() === 'devnet' || !isValidAddress(address))
+                grantToken === undefined && values.rail === undefined && (values.network?.toLowerCase() === 'devnet' || !isValidAddress(address))
                     ? ' (pass --rail solana for the Solana rail)'
                     : ''
             err.write(`zerosignal: ${e.message}${solanaHint}\n`)

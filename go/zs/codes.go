@@ -36,6 +36,7 @@ var errorKinds = map[string]Kind{
 	"no_tee_capacity":        KindNoRoute,
 	"no_tool_capacity":       KindNoRoute,
 	"no_ephemeral_capacity":  KindNoRoute,
+	"no_grant_capacity":      KindNoRoute,
 	"no_relay_available":     KindNoRoute,
 	"operators_busy":         KindBusy,
 	"operators_unreachable":  KindUnreachable,
@@ -54,6 +55,24 @@ var errorKinds = map[string]Kind{
 	"payer_usdc_account_unusable": KindFunds,
 	"wallet_unfunded":             KindFunds,
 	"mbr_pool_underfunded":        KindFunds,
+	// A spending grant that won't pay, by grant.Reason. The two about open
+	// tickets clear as turns in flight settle, like mbr_pool_exhausted.
+	"grant_ticket_too_long":       KindFunds,
+	"grant_free_ticket":           KindFunds,
+	"grant_not_found":             KindFunds,
+	"grant_revoked":               KindFunds,
+	"grant_expired":               KindFunds,
+	"grant_key_not_found":         KindFunds,
+	"grant_key_revoked":           KindFunds,
+	"grant_key_expired":           KindFunds,
+	"grant_key_ticket_limit":      KindFunds,
+	"grant_operator_not_approved": KindFunds,
+	"grant_daily_limit":           KindFunds,
+	"grant_key_daily_limit":       KindFunds,
+	"grant_key_total_limit":       KindFunds,
+	"grant_key_too_many_tickets":  KindBusy,
+	"grant_balance_too_low":       KindFunds,
+	"grant_deposit_too_low":       KindBusy,
 	"spend_cap_exceeded":          KindSpendCap,
 	"ticket_price_rejected":       KindOperatorFault,
 	"operator_ticket_reuse":       KindOperatorFault,
@@ -166,7 +185,7 @@ const escrowOpenMethod = "open"
 //
 // Matches the typed revert, never the error text. algod reports only
 // "assert failed pc=NNN" — the assert message exists solely because the escrow
-// client resolves that PC through the embedded ARC-56 source map — so a
+// client resolves that PC through the deployed program's source map — so a
 // text-matching version of this check is testable but inert against a real
 // node, which is exactly what it was.
 func isPoolExhaustedOpenError(err error) bool {

@@ -7,6 +7,7 @@ package escrow
 
 import (
 	"encoding/json"
+	"maps"
 	"slices"
 	"testing"
 )
@@ -19,7 +20,7 @@ import (
 // proxy's dispatch path, with all three suites green. Nothing else executes it.
 func TestApprovalErrorMessage_NilSpecIsSafe(t *testing.T) {
 	var s *Spec
-	if msg, ok := s.ApprovalErrorMessage(1); ok || msg != "" {
+	if msg, ok := s.ApprovalErrorMessage(nil, 1); ok || msg != "" {
 		t.Errorf("nil spec returned (%q, %v), want (\"\", false)", msg, ok)
 	}
 	if got := s.ApprovalErrorMessages(); got != nil {
@@ -57,10 +58,22 @@ func TestApprovalErrorMessages_ContractHolds(t *testing.T) {
 	// plausibly remove are the near-misses a caller's classifier is being
 	// swept for (the deposit*/mbrPayment* family, next door to the MBR-pool
 	// guards). Re-derive the distinct count straight from the embedded JSON so
-	// the two can only agree by actually agreeing.
+	// the two can only agree by actually agreeing. The other known programs'
+	// messages count too: a classifier meets them once an app runs one.
 	want := distinctApprovalMessagesFromRawARC56(t)
+	var others []struct {
+		Errors map[string]json.RawMessage `json:"errors"`
+	}
+	if err := json.Unmarshal(approvalErrorsJSON, &others); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range others {
+		want = slices.AppendSeq(want, maps.Keys(p.Errors))
+	}
+	slices.Sort(want)
+	want = slices.Compact(want)
 	if len(msgs) != len(want) {
-		t.Errorf("accessor returned %d distinct messages, the embedded ARC-56 has %d — the accessor is filtering",
+		t.Errorf("accessor returned %d distinct messages, the known programs have %d — the accessor is filtering",
 			len(msgs), len(want))
 	}
 	for _, w := range want {

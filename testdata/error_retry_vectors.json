@@ -35,6 +35,86 @@
     "retryable": false
   },
   {
+    "kind": "funds",
+    "code": "grant_balance_too_low",
+    "retryable": false
+  },
+  {
+    "kind": "funds",
+    "code": "grant_daily_limit",
+    "retryable": false
+  },
+  {
+    "kind": "busy",
+    "code": "grant_deposit_too_low",
+    "retryable": true
+  },
+  {
+    "kind": "funds",
+    "code": "grant_expired",
+    "retryable": false
+  },
+  {
+    "kind": "funds",
+    "code": "grant_free_ticket",
+    "retryable": false
+  },
+  {
+    "kind": "funds",
+    "code": "grant_key_daily_limit",
+    "retryable": false
+  },
+  {
+    "kind": "funds",
+    "code": "grant_key_expired",
+    "retryable": false
+  },
+  {
+    "kind": "funds",
+    "code": "grant_key_not_found",
+    "retryable": false
+  },
+  {
+    "kind": "funds",
+    "code": "grant_key_revoked",
+    "retryable": false
+  },
+  {
+    "kind": "funds",
+    "code": "grant_key_ticket_limit",
+    "retryable": false
+  },
+  {
+    "kind": "busy",
+    "code": "grant_key_too_many_tickets",
+    "retryable": true
+  },
+  {
+    "kind": "funds",
+    "code": "grant_key_total_limit",
+    "retryable": false
+  },
+  {
+    "kind": "funds",
+    "code": "grant_not_found",
+    "retryable": false
+  },
+  {
+    "kind": "funds",
+    "code": "grant_operator_not_approved",
+    "retryable": false
+  },
+  {
+    "kind": "funds",
+    "code": "grant_revoked",
+    "retryable": false
+  },
+  {
+    "kind": "funds",
+    "code": "grant_ticket_too_long",
+    "retryable": false
+  },
+  {
     "kind": "invalid_request",
     "code": "max_output_required",
     "retryable": false
@@ -67,6 +147,11 @@
   {
     "kind": "no_route",
     "code": "no_funded_operator",
+    "retryable": false
+  },
+  {
+    "kind": "no_route",
+    "code": "no_grant_capacity",
     "retryable": false
   },
   {

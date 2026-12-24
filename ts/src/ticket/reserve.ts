@@ -118,6 +118,14 @@ export interface ReserveRequest {
     // bound to the node and the day, and a node that trusts no issuer ignores
     // it. Mirrors Go's ReserveRequest.FreeCredit.
     free_credit?: Credit
+    // The spending grant the payer asks the node to open the ticket from
+    // (SPEC.md § 3a "Spending grants"), payer_addr then being an agent key on
+    // it: the grant's app-assigned id in decimal on Algorand (parseGrantId in
+    // ../escrow), its account's address on Solana. Only set after
+    // opensFromGrants confirms the target. Unsigned: the payer signs an open
+    // from no other grant than its own config names. Mirrors Go's
+    // ReserveRequest.GrantID.
+    grant_id?: string
 }
 
 export interface ReserveResponse {

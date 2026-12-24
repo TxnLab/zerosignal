@@ -17,12 +17,25 @@ import { hex } from '@scure/base'
 
 import {
     classify,
+    decodeGrantKeyRecord,
+    decodeGrantRecord,
     decodeNodeRecord,
     decodeOperatorRecord,
     decodeTicketRecord,
-    boundedRingGapIters,
+    boundedRingOpcodes,
+    endingAccounts,
+    endingBoxReferences,
     freeQuotaBoxKey,
-    gapOpUpsForIters,
+    grantBoxKey,
+    grantBoxPrefix,
+    grantIdFromBoxName,
+    grantKeyBoxKey,
+    grantKeyBoxPrefixForGrant,
+    grantKeyView,
+    grantSettleOpUps,
+    grantView,
+    GRANT_KEY_RECORD_SIZE,
+    GRANT_RECORD_SIZE,
     nodeBoxKey,
     nodeBoxPrefix,
     nodeBoxPrefixForOperator,
@@ -31,14 +44,18 @@ import {
     NODE_RECORD_SIZE,
     NodeBaseUrlEncodingError,
     openBoxReferences,
+    opUpsForRingOpcodes,
     OPERATOR_RECORD_SIZE,
     operatorBoxKey,
     operatorBoxPrefix,
     operatorIdFromBoxName,
-    ringGapIters,
+    parseGrantId,
+    ringOpcodes,
     settleInnerCount,
     TICKET_RECORD_SIZE,
     ticketBoxKey,
+    ticketBoxPrefix,
+    ticketIdFromBoxName,
     windowedRingRevenue,
     type RecordMetrics,
 } from '../src/escrow/index.js'
@@ -98,15 +115,23 @@ describe('escrow_vectors.json', () => {
             v.box_keys.node,
             v.box_keys.free_quota,
             v.box_keys.tombstone,
+            v.box_keys.grant,
+            v.box_keys.grant_ids,
+            v.box_keys.grant_key,
+            v.box_keys.ending_references,
             v.box_keys.open_box_references,
             v.records.tickets,
             v.records.operators,
             v.records.nodes,
+            v.records.grants,
+            v.records.grant_keys,
+            v.records.grant_views,
             v.revenue_windows,
             v.classify,
             v.fees.settle_inner_count,
-            v.fees.ring_gap,
-            v.fees.gap_op_ups_for_iters,
+            v.fees.grant_settle_op_ups,
+            v.fees.ring,
+            v.fees.op_ups_for_ring_opcodes,
         ]) {
             expect(Array.isArray(section) && section.length > 0).toBe(true)
         }
@@ -127,6 +152,7 @@ describe('escrow_vectors.json', () => {
         for (const c of v.box_keys.ticket) {
             it(`ticket ${c.ticket_id_hex}`, () => {
                 expect(hex.encode(ticketBoxKey(hex.decode(c.ticket_id_hex)))).toBe(c.key_hex)
+                expect(hex.encode(ticketIdFromBoxName(hex.decode(c.key_hex))!)).toBe(c.ticket_id_hex)
             })
         }
         for (const c of v.box_keys.operator) {
@@ -155,6 +181,36 @@ describe('escrow_vectors.json', () => {
                 expect(hex.encode(tombstoneBoxKey(c.account))).toBe(c.key_hex)
             })
         }
+        for (const c of v.box_keys.grant) {
+            it(`grant ${c.grant_id}`, () => {
+                expect(hex.encode(grantBoxKey(BigInt(c.grant_id)))).toBe(c.key_hex)
+            })
+        }
+        for (const c of v.box_keys.grant_ids) {
+            it(`grant_id ${JSON.stringify(c.text)}`, () => {
+                if (c.grant_id === '') expect(() => parseGrantId(c.text)).toThrow(RangeError)
+                else expect(str(parseGrantId(c.text))).toBe(c.grant_id)
+            })
+        }
+        for (const c of v.box_keys.grant_key) {
+            it(`grant ${c.grant_id} key ${c.agent}`, () => {
+                expect(hex.encode(grantKeyBoxKey(BigInt(c.grant_id), c.agent))).toBe(c.key_hex)
+                expect(hex.encode(grantKeyBoxPrefixForGrant(BigInt(c.grant_id)))).toBe(c.grant_prefix_hex)
+            })
+        }
+        for (const c of v.box_keys.ending_references) {
+            it(`an ending's references: ${c.name}`, () => {
+                const t = {
+                    ticketIdRaw: hex.decode(c.ticket_id_hex),
+                    operatorId: BigInt(c.operator_id),
+                    nodeId: BigInt(c.node_id),
+                    grantId: BigInt(c.grant_id),
+                    payer: c.payer,
+                }
+                expect(endingBoxReferences(t).map((r) => hex.encode(r))).toEqual(c.keys_hex)
+                expect(endingAccounts(t, c.operator_owner, c.treasury)).toEqual(c.accounts)
+            })
+        }
         for (const c of v.box_keys.open_box_references) {
             it(`open() references: ${c.name}`, () => {
                 const refs = openBoxReferences(
@@ -174,7 +230,99 @@ describe('escrow_vectors.json', () => {
             expect(TICKET_RECORD_SIZE).toBe(v.records.ticket_record_size)
             expect(OPERATOR_RECORD_SIZE).toBe(v.records.operator_record_size)
             expect(NODE_RECORD_SIZE).toBe(v.records.node_record_size)
+            expect(GRANT_RECORD_SIZE).toBe(v.records.grant_record_size)
+            expect(GRANT_KEY_RECORD_SIZE).toBe(v.records.grant_key_record_size)
         })
+
+        for (const c of v.records.grants) {
+            it(`grant: ${c.name}`, () => {
+                const data = hex.decode(c.data_hex)
+                if (c.error) {
+                    expect(() => decodeGrantRecord(BigInt(c.grant_id), data)).toThrow(new Error(c.error_message))
+                    return
+                }
+                const r = decodeGrantRecord(BigInt(c.grant_id), data)
+                expect({
+                    id: str(r.id),
+                    owner_addr: r.ownerAddr,
+                    status: str(r.status),
+                    usdc_balance: str(r.usdcBalance),
+                    algo_balance: str(r.algoBalance),
+                    open_tickets: str(r.openTickets),
+                    key_count: str(r.keyCount),
+                    expires_at: str(r.expiresAt),
+                    daily_limit: str(r.dailyLimit),
+                    window_start: str(r.windowStart),
+                    window_spent: str(r.windowSpent),
+                    operators: str(r.operators),
+                    reserved_slots_hex: str(r.reservedSlots),
+                }).toEqual(c.grant)
+            })
+        }
+
+        for (const c of v.records.grant_keys) {
+            it(`grant key: ${c.name}`, () => {
+                const data = hex.decode(c.data_hex)
+                if (c.error) {
+                    expect(() => decodeGrantKeyRecord(BigInt(c.grant_id), c.agent, data)).toThrow(new Error(c.error_message))
+                    return
+                }
+                const r = decodeGrantKeyRecord(BigInt(c.grant_id), c.agent, data)
+                expect({
+                    grant_id: str(r.grantId),
+                    agent_addr: r.agentAddr,
+                    status: str(r.status),
+                    expires_at: str(r.expiresAt),
+                    max_per_ticket: str(r.maxPerTicket),
+                    daily_limit: str(r.dailyLimit),
+                    window_start: str(r.windowStart),
+                    window_spent: str(r.windowSpent),
+                    total_limit: str(r.totalLimit),
+                    total_spent: str(r.totalSpent),
+                    max_open_tickets: str(r.maxOpenTickets),
+                    open_tickets: str(r.openTickets),
+                    reserved_slots_hex: str(r.reservedSlots),
+                }).toEqual(c.grant_key)
+            })
+        }
+
+        // The rest of a view is the record's own fields; every one of them gets
+        // its own value here, so a view reading a neighbour's shows.
+        it("a grant's views carry the record's fields", () => {
+            const boxOf = (cases: Json[]) => cases.find((c) => !c.error)!
+            const gc = boxOf(v.records.grants)
+            const g = decodeGrantRecord(9n, hex.decode(gc.data_hex))
+            expect(grantView(g, 1n)).toMatchObject({
+                expiresAt: g.expiresAt,
+                dailyLimit: g.dailyLimit,
+                windowStart: g.windowStart,
+                windowSpent: g.windowSpent,
+                operators: g.operators,
+                balance: g.usdcBalance,
+            })
+            const kc = boxOf(v.records.grant_keys)
+            const k = decodeGrantKeyRecord(9n, kc.agent, hex.decode(kc.data_hex))
+            const { grantId: _g, agentAddr: _a, status: _s, reservedSlots: _r, ...limits } = k
+            expect(grantKeyView(k)).toEqual({ active: false, ...limits })
+        })
+
+        for (const c of v.records.grant_views) {
+            it(`grant view: ${c.name}`, () => {
+                const box = v.records.grants.find((g: Json) => !g.error)!
+                const kbox = v.records.grant_keys.find((k: Json) => !k.error)!
+                const g = { ...decodeGrantRecord(9n, hex.decode(box.data_hex)), status: Number(c.status) }
+                const view = grantView(
+                    { ...g, algoBalance: BigInt(c.algo_balance), openTickets: BigInt(c.open_tickets) },
+                    BigInt(c.ticket_mbr),
+                )
+                expect({ active: view.active, free_slots: str(view.freeSlots) }).toEqual({
+                    active: c.active,
+                    free_slots: c.free_slots,
+                })
+                const k = { ...decodeGrantKeyRecord(9n, kbox.agent, hex.decode(kbox.data_hex)), status: Number(c.status) }
+                expect(grantKeyView(k).active).toBe(c.key_active)
+            })
+        }
 
         for (const c of v.records.tickets) {
             it(`ticket: ${c.name}`, () => {
@@ -209,6 +357,7 @@ describe('escrow_vectors.json', () => {
                     discount_bps: str(r.discountBps),
                     frozen_at: str(r.frozenAt),
                     freeze_origin: str(r.freezeOrigin),
+                    grant_id: str(r.grantId),
                     reserved_slots_hex: str(r.reservedSlots),
                 }).toEqual(c.ticket)
             })
@@ -301,20 +450,27 @@ describe('escrow_vectors.json', () => {
 
     describe('fees', () => {
         for (const c of v.fees.settle_inner_count) {
-            it(`settleInnerCount(${c.amount_charged}, ${c.max_price})`, () => {
-                expect(String(settleInnerCount(BigInt(c.amount_charged), BigInt(c.max_price)))).toBe(c.want)
+            it(`settleInnerCount(${c.amount_charged}, ${c.max_price}, ${c.grant_id})`, () => {
+                const [charged, max, grantId] = [BigInt(c.amount_charged), BigInt(c.max_price), BigInt(c.grant_id)]
+                expect(String(settleInnerCount(charged, max, grantId))).toBe(c.want)
+                if (grantId === 0n) expect(String(settleInnerCount(charged, max))).toBe(c.want)
             })
         }
-        for (const c of v.fees.ring_gap) {
-            it(`ring gap ${c.last_day} → ${c.current_day}`, () => {
+        for (const c of v.fees.grant_settle_op_ups) {
+            it(`grantSettleOpUps(${c.grant_id})`, () => {
+                expect(String(grantSettleOpUps(BigInt(c.grant_id)))).toBe(c.want)
+            })
+        }
+        for (const c of v.fees.ring) {
+            it(`ring opcodes ${c.last_day} → ${c.current_day}`, () => {
                 const [last, cur] = [BigInt(c.last_day), BigInt(c.current_day)]
-                expect(String(ringGapIters(last, cur))).toBe(c.ring_gap_iters)
-                expect(String(boundedRingGapIters(last, cur))).toBe(c.bounded_ring_gap_iters)
+                expect(String(ringOpcodes(last, cur))).toBe(c.ring_opcodes)
+                expect(String(boundedRingOpcodes(last, cur))).toBe(c.bounded_ring_opcodes)
             })
         }
-        for (const c of v.fees.gap_op_ups_for_iters) {
-            it(`gapOpUpsForIters(${c.iters})`, () => {
-                expect(String(gapOpUpsForIters(BigInt(c.iters)))).toBe(c.want)
+        for (const c of v.fees.op_ups_for_ring_opcodes) {
+            it(`opUpsForRingOpcodes(${c.opcodes})`, () => {
+                expect(String(opUpsForRingOpcodes(BigInt(c.opcodes)))).toBe(c.want)
             })
         }
     })
@@ -344,6 +500,14 @@ describe('escrow input guards (TS only)', () => {
         expect(nodeIdsFromBoxName(op)).toBeUndefined()
         expect(nodeIdsFromBoxName(node.subarray(0, node.length - 1))).toBeUndefined()
         expect(nodeIdsFromBoxName(new Uint8Array([0x6f, ...node.subarray(1)]))).toBeUndefined()
+        const ticket = ticketBoxKey(new Uint8Array(16).fill(7))
+        const grant = grantBoxKey(42n)
+        expect(grantIdFromBoxName(grant)).toBe(42n)
+        for (const name of [ticket.subarray(1), new Uint8Array([...ticket, 0]), new Uint8Array([0x6f, ...ticket.subarray(1)]), grant]) {
+            expect(ticketIdFromBoxName(name)).toBeUndefined()
+        }
+        for (const name of [grant.subarray(1), new Uint8Array([...grant, 0]), op, ticket]) expect(grantIdFromBoxName(name)).toBeUndefined()
+        expect([ticketBoxPrefix(), grantBoxPrefix()].map((b) => new TextDecoder().decode(b))).toEqual(['t:', 'g:'])
         // The ids are read where they sit, not from the start of a larger buffer.
         expect(nodeIdsFromBoxName(new Uint8Array([0xff, ...node]).subarray(1))).toEqual({ operatorId: 7n, nodeId: 3n })
     })

@@ -10,6 +10,7 @@
 import type algosdk from 'algosdk'
 
 import { IDAffinity } from './affinity.js'
+import { parseGrantId } from '@txnlab/zs-proto/escrow'
 import { Deployment } from '@txnlab/zs-proto/solana/zsescrow'
 
 import { type BuiltDiscovery, buildDiscovery, chainAlgod, solanaRpc } from './assemble.js'
@@ -20,6 +21,7 @@ import { AlgodEscrowChain } from './escrow/algod.js'
 import { configError } from './errors.js'
 import type { EstimatePolicy } from './estimate.js'
 import { FeeRateCache } from './fee-rate.js'
+import { GrantPayer, noGrantsError } from './grant.js'
 import type { NodeRef } from './types.js'
 import { FETCH_BASE_URL, type FetchTarget, openAIFetch } from './fetch/serve.js'
 import {
@@ -317,6 +319,7 @@ export class Client {
             deployment,
             stopRegistry: built === undefined ? undefined : () => built.registry.stop(),
             freeCredits,
+            grant: GrantPayer.of(wallet, cfg.clock, cfg.logger),
         })
         reconciler?.start()
         c.#warmFeeRate()
@@ -491,6 +494,7 @@ function sealedDeps(p: Parts, feeRate: () => number | null, slot: SettleSlot): S
     }
     const deps: SealedDeps = {
         wallet: p.wallet,
+        grant: p.grant,
         spendGuard: cfg.spendGuard,
         remedies: cfg.remedies,
         network: cfg.network.network,
@@ -577,7 +581,11 @@ async function buildWallet(cfg: ResolvedConfig, algod: algosdk.Algodv2, signal?:
     } catch (err) {
         throw new Error(`read escrow config: ${err instanceof Error ? err.message : String(err)}`, { cause: err })
     }
-    return new Wallet({ chain, signer, depositSlots: cfg.concurrentSlots, logger: cfg.logger })
+    const grantId = cfg.grantId === '' ? 0n : parseGrantId(cfg.grantId)
+    if (grantId !== 0n && (await chain.config(signal)).hasGrants !== true) {
+        throw noGrantsError(cfg.network.escrowAppId, grantId)
+    }
+    return new Wallet({ chain, signer, depositSlots: cfg.concurrentSlots, grantId, feePayer: cfg.feePayer, logger: cfg.logger })
 }
 
 /**
@@ -602,6 +610,8 @@ async function buildSolanaWallet(
             deployment: new Deployment(cfg.network.program, config.usdcMint),
             // resolveConfig requires it on Solana.
             signer: cfg.solanaSigner!,
+            grant: cfg.grantId || undefined,
+            feePayer: cfg.solanaFeePayer,
             depositSlots: cfg.concurrentSlots,
             clock: cfg.clock,
             log: cfg.logger,

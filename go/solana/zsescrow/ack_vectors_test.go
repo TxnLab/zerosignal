@@ -39,6 +39,7 @@ const ackVectorsPath = "../../../testdata/solana_ack_vectors.json"
 
 type ackSpecJSON struct {
 	Payer      string          `json:"payer"`
+	Grant      string          `json:"grant,omitempty"`
 	OperatorID string          `json:"operator_id"`
 	NodeID     string          `json:"node_id"`
 	TicketID   string          `json:"ticket_id"`
@@ -104,6 +105,8 @@ type ackWorld struct {
 	payer     solana.PublicKey
 	attacker  solana.PublicKey
 	treasury  solana.PublicKey
+	agent     solana.PublicKey
+	grant     solana.PublicKey
 	decimals  uint8
 	byName    map[string]ackTx
 	order     []string
@@ -129,6 +132,8 @@ func loadAckWorld(t *testing.T) ackWorld {
 			w.order = append(w.order, x.Name)
 		}
 	}
+	granted := w.byName["settle_cooperative_grant"]
+	w.agent, w.grant = granted.payerOf(t), granted.Grant
 	bh, err := solana.ParseHash(w.byName["ack_relayed"].Blockhash)
 	if err != nil {
 		t.Fatal(err)
@@ -179,7 +184,7 @@ func ackSpecToJSON(t *testing.T, s zsescrow.AckSpec) ackSpecJSON {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return ackSpecJSON{Payer: s.Payer.String(), OperatorID: strconv.FormatUint(s.OperatorID, 10), NodeID: strconv.FormatUint(s.NodeID, 10),
+	return ackSpecJSON{Payer: s.Payer.String(), Grant: grantJSON(s.Grant), OperatorID: strconv.FormatUint(s.OperatorID, 10), NodeID: strconv.FormatUint(s.NodeID, 10),
 		TicketID: hex.EncodeToString(s.TicketID[:]), Receipt: r, Treasury: s.Treasury.String()}
 }
 
@@ -338,6 +343,43 @@ func buildAckVectors(t *testing.T) ackVectors {
 		withSpec(func(s *zsescrow.AckSpec) { s.Receipt = &unpadded }))
 	built("no_receipt", "the payer holds no receipt for the ticket", "ack.receipt", compile(relayer, ack),
 		withSpec(func(s *zsescrow.AckSpec) { s.Receipt = nil }))
+
+	// Acks of a ticket a grant paid for: the refund and the rent go to the
+	// grant, and the agent's key on it follows the accounts the IDL names. No
+	// fixture has one, but its accounts are those of settle_cooperative_grant.
+	grantSpec := withSpec(func(s *zsescrow.AckSpec) { s.Payer, s.Grant = w.agent, w.grant })
+	grantAck := func(f func(e *zsescrow.Ending)) solana.Instruction {
+		return ackWith(func(e *zsescrow.Ending, _ *zsescrow.ClaimFields) {
+			e.Submitter, e.Payer, e.Grant, e.RentPayer = w.agent, w.agent, w.grant, solana.PublicKey{}
+			f(e)
+		})
+	}
+	ofGrant := grantAck(func(*zsescrow.Ending) {})
+	built("grant", "a relayed ack of a ticket a grant paid for", "ok", compile(relayer, ofGrant), grantSpec)
+	// The fixture's grant and agent have token accounts of one bump, which would
+	// hide an ack that carries the agent's.
+	otherBump := w.grant
+	for id := uint64(1); d.RefundBumps(otherBump) == d.RefundBumps(w.agent); id++ {
+		otherBump = d.Grant(w.payer, id)
+	}
+	built("grant_bump_not_the_agents", "a relayed ack of a ticket paid for by a grant whose USDC account has another bump than the agent's", "ok",
+		compile(relayer, grantAck(func(e *zsescrow.Ending) { e.Grant = otherBump })), withSpec(func(s *zsescrow.AckSpec) { s.Payer, s.Grant = w.agent, otherBump }))
+	built("grant_readonly_fallback", "the same passing the treasury's USDC account read-only", "ok",
+		compile(relayer, grantAck(func(e *zsescrow.Ending) { e.Fallback = zsescrow.FallbackReadonly })), grantSpec)
+	built("grant_another_grant", "the ack sends the refund to another grant the agent's key is on", "ack.accounts",
+		compile(relayer, grantAck(func(e *zsescrow.Ending) { e.Grant = d.Grant(w.attacker, 7) })), grantSpec)
+	built("grant_refund_to_the_agent", "the ack sends the refund to the agent's own USDC account, as a wallet ticket's would", "ack.accounts",
+		compile(relayer, grantAck(func(e *zsescrow.Ending) { e.Grant, e.RentPayer = solana.PublicKey{}, d.RentPool(w.agent) })), grantSpec)
+	built("grant_ack_to_a_wallet", "the ack of a grant ticket, judged by a payer that paid from its own USDC", "ack.accounts", compile(relayer, ofGrant),
+		withSpec(func(s *zsescrow.AckSpec) { s.Payer = w.agent }))
+	noKey := ofGrant
+	noKey.Accounts = ofGrant.Accounts[:len(ofGrant.Accounts)-1]
+	built("grant_without_the_key", "the ack of a grant ticket without the agent's key account", "ack.accounts", compile(relayer, noKey), grantSpec)
+	rentElsewhere := ofGrant
+	rentElsewhere.Accounts = slices.Clone(ofGrant.Accounts)
+	rentElsewhere.Accounts[5].PublicKey = w.attacker
+	built("grant_rent_to_another", "the ack of a grant ticket returning its rent to another account, which a grant's payer knows is wrong", "ack.accounts",
+		compile(relayer, rentElsewhere), grantSpec)
 
 	digestAt := func(name, about string, operatorID, nodeID uint64, ticketID [16]byte, openSeq uint64, r *ticket.UsageReceipt) {
 		rj, err := json.Marshal(r)

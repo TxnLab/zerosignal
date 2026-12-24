@@ -262,7 +262,8 @@ export function creditIssuersFor(
     return op.freeCreditIssuers
 }
 
-function pricesNothing(c: ModelCapacity): boolean {
+/** @internal Whether every turn at c's rates is free, which a tool or an image rate makes false. Go's pricesNothing. */
+export function pricesNothing(c: ModelCapacity): boolean {
     const zero = (v: number | undefined) => v === undefined || v === 0
     const tools = Object.values(c.toolCallRatesMicroUsdc ?? {}).every((r) => r === 0)
     return (

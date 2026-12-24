@@ -43,6 +43,9 @@ type AckSpec struct {
 	// which the node writes.
 	TicketID [16]byte
 	Receipt  *ticket.UsageReceipt
+	// Grant is the spending grant the payer opened the ticket from, zero for
+	// its own USDC: where the ack must send the refund.
+	Grant solana.PublicKey
 	// Treasury is the Config's treasury, whose USDC account the ack may pass
 	// for a refund the payer's account can't take. Zero accepts only an ack
 	// that passes none.
@@ -92,7 +95,7 @@ func verifyRelayedAck(d Deployment, message []byte, spec AckSpec) *refusal {
 	if r != nil {
 		return r
 	}
-	e := Ending{Submitter: spec.Payer, OperatorID: spec.OperatorID, NodeID: spec.NodeID, TicketID: spec.TicketID, Payer: spec.Payer, Treasury: spec.Treasury}
+	e := Ending{Submitter: spec.Payer, OperatorID: spec.OperatorID, NodeID: spec.NodeID, TicketID: spec.TicketID, Payer: spec.Payer, Grant: spec.Grant, Treasury: spec.Treasury}
 	return matchEnding("ack", ixs[len(ixs)-1], d.Ack, e, claim)
 }
 

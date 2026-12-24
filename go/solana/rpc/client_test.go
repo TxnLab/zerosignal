@@ -331,6 +331,52 @@ func TestSubmitFailureIsAnAnswer(t *testing.T) {
 	}
 }
 
+// A send is refused only if every attempt was: an answer lost on the way hides
+// what became of the transaction, whatever a later attempt is told.
+func TestSendRefused_ReadsEveryAttempt(t *testing.T) {
+	behind, forbidden := rpcError(CodeNodeUnhealthy, ""), status(403)
+	program := rpcError(CodePreflightFailure, `{"err":{"InstructionError":[0,{"Custom":1}]}}`)
+	for name, tc := range map[string]struct {
+		replies []reply
+		want    bool
+	}{
+		"refused at once":                {[]reply{program}, true},
+		"a node behind, every time":      {[]reply{behind}, true},
+		"rate limited, then refused":     {[]reply{status(429), forbidden}, true},
+		"a node behind, then refused":    {[]reply{behind, program}, true},
+		"a gateway's 502, then a 403":    {[]reply{status(502), forbidden}, false},
+		"no answer, then the program's":  {[]reply{hangUp, program}, false},
+		"lost first, then a node behind": {[]reply{truncated, behind}, false},
+		"a gateway's 503, every time":    {[]reply{status(503)}, false},
+	} {
+		_, err := newTestClient(t, newFakeRPC(t, tc.replies...)).SendTransaction(t.Context(), []byte{1}, SendOptions{})
+		if err == nil || SendRefused(fmt.Errorf("send: %w", err)) != tc.want {
+			t.Errorf("%s: SendRefused(%v) = %v, want %v", name, err, !tc.want, tc.want)
+		}
+	}
+
+	// The caller's time runs out as the refusal arrives.
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var attempts int
+	rt := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		status := 502
+		if attempts++; attempts == 2 {
+			status = 403
+			cancel()
+		}
+		return &http.Response{StatusCode: status, Header: http.Header{}, Body: http.NoBody, Request: r}, nil
+	})
+	c, err := NewClient("https://rpc.example/rpc", WithTransport(rt), WithRetry(RetryPolicy{MaxRetries: 5}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.SendTransaction(ctx, []byte{1}, SendOptions{})
+	if e, ok := errors.AsType[*HTTPError](err); !ok || e.Status != 403 || SendRefused(err) {
+		t.Errorf("SendRefused(%v) = true after a lost answer", err)
+	}
+}
+
 func TestGivesUpWithTheLastFailure(t *testing.T) {
 	f := newFakeRPC(t, status(503))
 	_, err := newTestClient(t, f).GetBlockHeight(t.Context(), "")

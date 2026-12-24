@@ -102,6 +102,85 @@ describe('resolveConfig', () => {
         }
     })
 
+    // Go's TestNew_RefusesAGrantItCannotPayFrom: refused here, rather than
+    // paying from the signer's own funds or failing at the first request.
+    it('refuses a grant id it cannot pay from', () => {
+        const account = '7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN'
+        const readGrant = async () => ({ grant: null, key: null })
+        const paying = (id?: string) =>
+            ({ payerAddr: () => 'PAYER', ...(id === undefined ? {} : { grantId: () => id, readGrant }) }) as unknown as WalletOpener
+        const solana = {
+            solanaSigner: { address: account, signBytes: async () => new Uint8Array(), signTransactionMessage: async () => new Uint8Array() },
+            network: solanaDevnet(),
+        }
+        const refusals: [string, Config, string][] = [
+            ['not a number', { ...base, grantId: 'grant-7' }, 'names no grant'],
+            ['zero, which a ticket reads as no grant', { ...base, grantId: '0' }, 'names no grant'],
+            ['a Solana account on Algorand', { ...base, grantId: account }, 'names no grant'],
+            ['a number on Solana', { ...solana, grantId: '7' }, 'names no grant'],
+            ['the zero address', { ...solana, grantId: '1'.repeat(32) }, 'names no grant'],
+            ['a wallet that pays for itself', { ...base, grantId: '7', wallet: paying() }, 'does not pay from grantId'],
+            ['a wallet with no grant set', { ...base, grantId: '7', wallet: paying('') }, 'does not pay from grantId'],
+            ['a wallet on another grant', { ...base, grantId: '7', wallet: paying('8') }, 'does not pay from grantId'],
+            ['a wallet that cannot read the grant', { ...base, grantId: '7', wallet: { ...paying('7'), readGrant: undefined } as never }, 'does not pay from grantId'],
+        ]
+        for (const [name, cfg, want] of refusals) {
+            let err: unknown
+            try {
+                resolveConfig(cfg)
+            } catch (e) {
+                err = e
+            }
+            expect(err, name).toMatchObject({ code: 'invalid_config', message: expect.stringContaining(want) })
+        }
+        expect(resolveConfig({ ...base, grantId: '7', wallet: paying('7') }).grantId).toBe('7')
+        expect(resolveConfig({ ...solana, grantId: account }).grantId).toBe(account)
+        for (const unset of ['', undefined]) expect(resolveConfig({ ...base, grantId: unset }).grantId).toBe('')
+    })
+
+    // Go's TestNew_RefusesAFeePayerThatCannotPay: one that would go unused or
+    // could never sign is refused here, rather than found out when a dispute
+    // can't be filed.
+    it('refuses a fee payer that cannot pay', () => {
+        const account = '7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN'
+        const agent = 'Vote111111111111111111111111111111111111111'
+        const feePayer = { address: 'A'.repeat(52) + 'Y5HFKQ', signTransactions: async () => [] }
+        const solanaFeePayer = { address: account, signTransactionMessage: async () => new Uint8Array() }
+        const algorand: Config = { ...base, grantId: '7', feePayer }
+        const solana: Config = {
+            solanaSigner: { address: agent, signBytes: async () => new Uint8Array(), signTransactionMessage: async () => new Uint8Array() },
+            network: solanaDevnet(),
+            grantId: account,
+            solanaFeePayer,
+        }
+        const wallet = { payerAddr: () => 'PAYER', grantId: () => '7', readGrant: async () => ({ grant: null, key: null }) } as unknown as WalletOpener
+        const refusals: [string, Config, string][] = [
+            ['for a payer with its own funds', { ...algorand, grantId: undefined }, 'set grantId'],
+            ['beside a supplied wallet', { ...algorand, wallet }, 'goes on the wallet you build'],
+            ['with no address', { ...algorand, feePayer: { ...feePayer, address: '' } }, 'no valid address'],
+            ['with a Solana address', { ...algorand, feePayer: { ...feePayer, address: account } }, 'no valid address'],
+            ['with no signer', { ...algorand, feePayer: { address: feePayer.address } as never }, 'no signer'],
+            ['that is the agent', { ...algorand, signer: { ...signer, address: feePayer.address } }, 'agent key itself'],
+            ['of the other rail, on Algorand', { ...algorand, feePayer: undefined, solanaFeePayer }, 'takes feePayer'],
+            ['of the other rail, on Solana', { ...solana, solanaFeePayer: undefined, feePayer }, 'takes solanaFeePayer'],
+            ['on Solana with no key', { ...solana, solanaFeePayer: { ...solanaFeePayer, address: '1'.repeat(32) } }, 'no valid address'],
+            ['on Solana with no address', { ...solana, solanaFeePayer: { ...solanaFeePayer, address: '' } }, 'no valid address'],
+            ['on Solana with no signer', { ...solana, solanaFeePayer: { address: account } as never }, 'no signer'],
+            ['that is the agent, on Solana', { ...solana, solanaFeePayer: { ...solanaFeePayer, address: agent } }, 'agent key itself'],
+        ]
+        for (const [name, cfg, want] of refusals) {
+            let err: unknown
+            try {
+                resolveConfig(cfg)
+            } catch (e) {
+                err = e
+            }
+            expect(err, name).toMatchObject({ code: 'invalid_config', message: expect.stringContaining(want) })
+        }
+        expect(resolveConfig(algorand).feePayer).toBe(feePayer)
+        expect(resolveConfig(solana).solanaFeePayer).toBe(solanaFeePayer)
+    })
+
     it('fills every default', () => {
         const c = resolveConfig(base)
         expect(c.privacy).toBe('relay_required')

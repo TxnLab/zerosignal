@@ -43,8 +43,8 @@ func TestIsUnderfundedOpenError(t *testing.T) {
 }
 
 // openRevert builds the error shape Wallet.Open actually returns for a
-// contract revert: the escrow client resolves algod's PC through the ARC-56
-// source map into an *escrow.ApprovalError, and the wallet %w-wraps it.
+// contract revert: the escrow client resolves algod's PC by the program the app
+// runs into an *escrow.ApprovalError, and the wallet %w-wraps it.
 // Building the string by hand instead is how this classifier came to be tested
 // against a shape production has never produced.
 func openRevert(msg string) error { return revertFrom("open", msg) }
@@ -122,7 +122,7 @@ func TestIsPoolExhaustedOpenError(t *testing.T) {
 		// silently over-match the day it grows another assert in that family.
 		// This synthetic message is that assert, arriving early.
 		openRevert(escrow.AssertInsufficientMbrDeposit + " for the operator stake box"),
-		// A revert the embedded ARC-56 couldn't resolve to a message at all:
+		// A revert that couldn't be resolved to a message at all:
 		// unclassifiable is not the same fact as pool-exhausted.
 		fmt.Errorf("wallet: submit presigned open group: %w", &escrow.ApprovalError{
 			Method: "open", PC: 999999, Err: errors.New("assert failed pc=999999"),
@@ -141,7 +141,7 @@ func TestIsPoolExhaustedOpenError(t *testing.T) {
 // thought to list — the contract carries ~9 deposit/MBR-flavoured asserts, and
 // admitting any one of them answers an unrelated revert with
 // "429, raise zs.concurrent_slots", which is the exact misclassification the
-// substring version was replaced to stop. Walking the ARC-56 also picks up
+// substring version was replaced to stop. Walking every known program also picks up
 // asserts added to the contract later, for free.
 func TestIsPoolExhaustedOpenError_ComplementOverWholeContract(t *testing.T) {
 	spec, err := escrow.GetSpec()

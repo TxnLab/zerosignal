@@ -80,6 +80,10 @@
             "types": "./dist/settle/index.d.ts",
             "import": "./dist/settle/index.js"
         },
+        "./grant": {
+            "types": "./dist/grant/index.d.ts",
+            "import": "./dist/grant/index.js"
+        },
         "./freecredit": {
             "types": "./dist/freecredit/index.d.ts",
             "import": "./dist/freecredit/index.js"

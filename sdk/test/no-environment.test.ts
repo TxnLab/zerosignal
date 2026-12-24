@@ -27,10 +27,12 @@ describe('the SDK reads no environment', () => {
         expect(sources(src).length).toBeGreaterThan(0)
     })
 
-    it.each(sources(src).map((p) => [p.slice(src.length + 1), p]))('%s', (_, path) => {
+    it.each(sources(src).map((p) => [p.slice(src.length + 1), p]))('%s', (name, path) => {
         const text = readFileSync(path, 'utf8')
         // import.meta.env, (import.meta as any).env, and the like.
         expect(text).not.toMatch(/\bimport\.meta\b[^\n;]*\.env\b/)
-        expect(text).not.toMatch(/\bprocess\.env\b/)
+        // The zerosignal command is a program, not something a host imports: it
+        // hands main() its environment for the grant token.
+        if (name !== join('node', 'bin.ts')) expect(text).not.toMatch(/\bprocess\.env\b/)
     })
 })

@@ -21,6 +21,7 @@ import (
 
 	"filippo.io/age"
 
+	"github.com/TxnLab/zerosignal/go/grant"
 	protorelay "github.com/TxnLab/zerosignal/go/relay"
 	"github.com/TxnLab/zerosignal/go/ticket"
 	"github.com/TxnLab/zerosignal/go/transient"
@@ -281,6 +282,47 @@ func parsePayerRefusal(body []byte, retryAfter time.Duration) *PayerRefusalError
 		return nil
 	}
 	return &PayerRefusalError{Code: env.Error.Code, Message: env.Error.Message, RetryAfter: retryAfter}
+}
+
+// GrantRefusalError is a node's answer that the spending grant won't pay for
+// its ticket. Reason is grant.Allowed from a node that opens no ticket from any
+// grant: its protocol has them, but the escrow had none when it started. No
+// reason ends the search by itself. Another node may not give it, and where
+// every node would (grant.Reason.EveryNode) it is still one node's word, which
+// dispatch holds against its own read of the grant.
+type GrantRefusalError struct{ Reason grant.Reason }
+
+func (e *GrantRefusalError) Error() string {
+	if e.Reason == grant.Allowed {
+		return "operator opens no ticket from a spending grant"
+	}
+	return fmt.Sprintf("operator refused the spending grant: %s", e.Reason)
+}
+
+// AsGrantRefusal extracts a *GrantRefusalError from err (directly or wrapped).
+func AsGrantRefusal(err error) (*GrantRefusalError, bool) {
+	var ge *GrantRefusalError
+	if errors.As(err, &ge) && ge != nil {
+		return ge, true
+	}
+	return nil, false
+}
+
+// grantsUnsupportedCode is a node's 400 when the escrow it runs against had no
+// spending grants at startup.
+const grantsUnsupportedCode = "grants_unsupported"
+
+// grantRefusal reads a node's answer as its refusal of the grant the reserve
+// named, nil for any other answer. It is asked only when the reserve named one,
+// since to any other payer the code means nothing.
+func grantRefusal(status int, code string) error {
+	if status == http.StatusBadRequest && code == grantsUnsupportedCode {
+		return &GrantRefusalError{}
+	}
+	if r, ok := grant.ParseReason(code); ok && status == http.StatusForbidden {
+		return &GrantRefusalError{Reason: r}
+	}
+	return nil
 }
 
 // payerSigSkewError is returned by reserveAttempt when the node rejected the
@@ -733,6 +775,11 @@ func (c *HTTPReserveClient) reserveAttempt(
 		// into operators_busy. Retry-After carries the node's reset estimate.
 		if pe := parsePayerRefusal(respBody, parseRetryAfter(resp.Header.Get("Retry-After"))); pe != nil {
 			return nil, pe
+		}
+	}
+	if req.GrantID != "" {
+		if err := grantRefusal(resp.StatusCode, code); err != nil {
+			return nil, err
 		}
 	}
 	if resp.StatusCode == http.StatusUnauthorized {

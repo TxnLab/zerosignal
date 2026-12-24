@@ -119,12 +119,18 @@ type TicketRecord struct {
 	FrozenAt     uint64
 	FreezeOrigin uint64
 
-	// ReservedSlots mirrors `reservedSlots: arc4.StaticBytes<23>`, the
-	// residual left after FrozenAt and FreezeOrigin were carved from the head
-	// of the original 32 bytes. Carve further fields from its head in lockstep
+	// GrantID is the spending grant that paid for the ticket, 0 when the
+	// payer's own USDC did. A contract without grants writes 0 here. On a grant
+	// ticket the payer is the agent key, and every ending returns the payer's
+	// share to the grant, so it names the grant's boxes.
+	GrantID uint64
+
+	// ReservedSlots mirrors `reservedSlots: arc4.StaticBytes<15>`, what is left
+	// of the original 32 bytes after FrozenAt, FreezeOrigin and GrantID were
+	// carved from its head. Carve further fields from its head in lockstep
 	// with the contract, keeping the box length constant so existing ticket
 	// boxes keep parsing. See proto/SPEC.md "Reserved slots".
-	ReservedSlots [23]byte
+	ReservedSlots [15]byte
 }
 
 // ticketRecordSize is the byte length of a serialized TicketRecord in a
@@ -159,8 +165,9 @@ type TicketRecord struct {
 //	discountBps              2
 //	frozenAt                 8
 //	freezeOrigin             1
-//	reservedSlots           23
-const ticketRecordSize = 32 + 8 + 8 + 32 + 32 + 8 + 8 + 8 + 8 + 1 + 8 + 1 + 32 + 8 + 8 + 8 + 8 + 1 + 1 + 8 + 2 + 2 + 8 + 1 + 23 // 264
+//	grantId                  8
+//	reservedSlots           15
+const ticketRecordSize = 32 + 8 + 8 + 32 + 32 + 8 + 8 + 8 + 8 + 1 + 8 + 1 + 32 + 8 + 8 + 8 + 8 + 1 + 1 + 8 + 2 + 2 + 8 + 1 + 8 + 15 // 264
 
 func parseTicketRecord(data []byte) (*TicketRecord, error) {
 	if len(data) < ticketRecordSize {
@@ -203,8 +210,10 @@ func parseTicketRecord(data []byte) (*TicketRecord, error) {
 	frozenAt := binary.BigEndian.Uint64(data[232:240])
 	freezeOrigin := uint64(data[240]) // arc4.Uint8 — 1 byte
 
-	var reservedSlots [23]byte
-	copy(reservedSlots[:], data[241:264])
+	grantID := binary.BigEndian.Uint64(data[241:249])
+
+	var reservedSlots [15]byte
+	copy(reservedSlots[:], data[249:264])
 
 	return &TicketRecord{
 		PayerAddr:                 payer.String(),
@@ -231,6 +240,7 @@ func parseTicketRecord(data []byte) (*TicketRecord, error) {
 		DiscountBps:               discountBps,
 		FrozenAt:                  frozenAt,
 		FreezeOrigin:              freezeOrigin,
+		GrantID:                   grantID,
 		ReservedSlots:             reservedSlots,
 	}, nil
 }

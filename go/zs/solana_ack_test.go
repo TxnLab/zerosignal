@@ -14,6 +14,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/TxnLab/zerosignal/go/solana"
 	"github.com/TxnLab/zerosignal/go/solana/rpc"
@@ -324,6 +326,53 @@ func TestSolanaWallet_AckForfeitNeedsTheConfig(t *testing.T) {
 			}
 		})
 	}
+}
+
+// An ack whose answer was lost is looked for by its signature: it landed, and
+// the payer paid for it.
+func TestSolanaWallet_AckLooksForALostAnswer(t *testing.T) {
+	f := newSolanaAckFixture(t)
+	f.wallet.rpc = &walletClusterLosesAnswers{f.cluster}
+	res, err := f.ack(t, f.ticket(t))
+	if err != nil || res.Sig != f.sig || res.FeeLamports != solanaSignatureFee || len(f.cluster.acks) != 1 {
+		t.Fatalf("result %+v after %d sends, %v; want the ack that landed", res, len(f.cluster.acks), err)
+	}
+}
+
+// A node whose height stands still never says that the transaction expired, so
+// the wait has an end of its own.
+func TestSolanaWallet_StopsWaitingOnAStuckNode(t *testing.T) {
+	f := newSolanaAckFixture(t)
+	f.wallet.rpc, f.wallet.confirm.Poll = &walletClusterStuck{walletClusterNoStatus{f.cluster}}, time.Second
+	tk := f.ticket(t)
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		res, err := f.ack(t, tk)
+		if !errors.Is(err, context.DeadlineExceeded) || res.Sig != f.sig {
+			t.Errorf("result %+v, %v; want the transaction named", res, err)
+		}
+		if waited := time.Since(start); waited != solanaEndingTimeout {
+			t.Errorf("waited %v, want %v", waited, solanaEndingTimeout)
+		}
+	})
+}
+
+// walletClusterLosesAnswers lands each settle transaction and answers with a
+// gateway's 502.
+type walletClusterLosesAnswers struct{ *walletCluster }
+
+func (c *walletClusterLosesAnswers) SendTransaction(ctx context.Context, raw []byte, o rpc.SendOptions) (solana.Signature, error) {
+	if _, err := c.walletCluster.SendTransaction(ctx, raw, o); err != nil {
+		return solana.Signature{}, err
+	}
+	return solana.Signature{}, &rpc.HTTPError{Method: "sendTransaction", Status: 502}
+}
+
+// walletClusterStuck is walletClusterNoStatus at one height for ever.
+type walletClusterStuck struct{ walletClusterNoStatus }
+
+func (*walletClusterStuck) GetBlockHeight(context.Context, rpc.Commitment) (uint64, error) {
+	return 1, nil
 }
 
 // walletClusterNoStatus never reports a status, so a sent transaction expires

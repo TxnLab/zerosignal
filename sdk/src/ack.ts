@@ -91,10 +91,10 @@ export interface SettleSubmission {
 }
 
 /**
- * SentSettleError: a submit that sent its transaction, which didn't settle. It
- * names the transaction, and the fee when it landed and failed, which a Solana
- * transaction pays: the ack reports both beside the error, as Go's submits
- * return their ackSubmission beside one.
+ * SentSettleError: a submit that sent its transaction, or may have, and didn't
+ * settle. It names the transaction, and the fee when it landed and failed,
+ * which a Solana transaction pays: the ack reports both beside the error, as
+ * Go's submits return their ackSubmission beside one.
  */
 export class SentSettleError extends Error {
     override readonly name: string = 'SentSettleError'
@@ -211,8 +211,8 @@ export interface AckSettleCall<S = SettleGroupSpec> extends AckSettlePorts<S> {
 export interface AckSettleResult {
     /**
      * The payer's settle, or the node's group on Algorand. A payer's settle
-     * that failed has one when it was sent: on Solana it may have landed, or
-     * may still.
+     * that failed has one when it was sent, and on Solana when it may have
+     * been: there it may have landed, or may still.
      */
     txid: string
     /**

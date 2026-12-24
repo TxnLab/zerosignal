@@ -8,7 +8,8 @@
 import { type SettleArgs, type TicketRecord, solanaClaimArgs, zeroClaimArgs } from '../reconcile.js'
 import type { SweepChain, SweptTicket } from '../reconciler.js'
 import { decodeTicketId } from '../wallet.js'
-import { SOLANA_ENDING_TIMEOUT_MS, type SolanaWallet } from './wallet.js'
+import { SOLANA_ENDING_TIMEOUT_MS } from './send.js'
+import type { SolanaWallet } from './wallet.js'
 
 /**
  * solanaSweep is the reconciler's SweepChain over w: each call is the payer's
@@ -31,7 +32,7 @@ export function solanaSweep(w: SolanaWallet): SweepChain {
             const t = await w.readTicket(opId, nodeId, ticketId, signal)
             return t === null ? null : { solana: t }
         },
-        refund: (rec, signal) => {
+        refund: (rec, _t, signal) => {
             const { opId, nodeId, ticketId } = ids('refund-inactive', rec)
             return w.refundTicket(opId, nodeId, ticketId, signal)
         },

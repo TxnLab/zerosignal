@@ -13,22 +13,31 @@ import algosdk, { ABIMethod, Address, AtomicTransactionComposer, OnApplicationCo
 import {
     SECONDS_PER_DAY,
     type TicketRecord,
+    decodeGrantKeyRecord,
+    decodeGrantRecord,
     decodeNodeRecord,
     decodeOperatorRecord,
     decodeTicketRecord,
+    endingAccounts,
+    endingBoxReferences,
     freeQuotaBoxKey,
-    gapOpUpsForIters,
+    grantBoxKey,
+    grantKeyBoxKey,
+    grantKeyView,
+    grantSettleOpUps,
+    grantView,
     nodeBoxKey,
+    opUpsForRingOpcodes,
     operatorBoxKey,
-    ringGapIters,
+    ringOpcodes,
     settleInnerCount,
     ticketBoxKey,
 } from '@txnlab/zs-proto/escrow'
 
 import type { SettleSubmission } from '../ack.js'
 import type { PayerDeposit } from '../mbr.js'
-import type { EscrowCall, SettleOutcome } from '../parts.js'
-import { type Clock, type Logger, type Signer, SignerAddressError, discardLogger } from '../ports.js'
+import type { EscrowCall, GrantReading, SettleOutcome } from '../parts.js'
+import { type Clock, type FeePayer, type Logger, type Signer, SignerAddressError, discardLogger } from '../ports.js'
 import { untilAborted } from '../sleep.js'
 import type {
     EscrowChain,
@@ -39,13 +48,14 @@ import type {
     SettleLapsedCall,
 } from '../wallet.js'
 import { addDepositMbr, escrowMethod, withReadBudget } from './calls.js'
-import { enrichSubmitError } from './revert.js'
+import { OPEN_FROM_GRANT_SIGNATURE } from './open.js'
+import { enrichSubmitError, extractPC } from './revert.js'
 
 export interface AlgodEscrowChainOptions {
     algod: algosdk.Algodv2
     appId: bigint
-    /** The payer's signer; every call that acts as the payer signs with it. */
-    signer: Signer
+    /** The payer's signer; every call that acts as the payer signs with it. Only its transaction half is used. */
+    signer: Pick<Signer, 'address' | 'signTransactions'>
     /**
      * The most one algod request may take; absent, zero or negative is 30 s.
      * The pool calls take no signal and run under the wallet's deposit lock,
@@ -60,6 +70,9 @@ export interface AlgodEscrowChainOptions {
 }
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000
+// submitError's bound on its read of the app, since only a revert's name rests
+// on it (Go's programReadTimeout).
+const PROGRAM_READ_TIMEOUT_MS = 5_000
 
 /** The contract globals the chain composes with, read once (Go's RefreshConfig). */
 interface Globals extends EscrowChainConfig {
@@ -118,6 +131,7 @@ interface SingleCall {
     /** Inner txns the outer call's fee pools for. */
     inners: bigint
     onComplete?: OnApplicationComplete
+    feePayer?: FeePayer | undefined
 }
 
 /** What algosdk passes on to fetch for one request. */
@@ -140,7 +154,7 @@ export class AlgodEscrowChain implements EscrowChain {
     readonly #algod: algosdk.Algodv2
     readonly #appId: bigint
     readonly #appAddress: string
-    readonly #signer: Signer
+    readonly #signer: AlgodEscrowChainOptions['signer']
     readonly #timeoutMs: number
     readonly #log: Logger
     readonly #clock: Clock
@@ -170,6 +184,7 @@ export class AlgodEscrowChain implements EscrowChain {
             usdcAssetId: g.usdcAssetId,
             settlementGraceDefault: g.settlementGraceDefault,
             resolvesFrozen: g.resolvesFrozen === true,
+            hasGrants: g.hasGrants === true,
         }
     }
 
@@ -236,9 +251,28 @@ export class AlgodEscrowChain implements EscrowChain {
         }
     }
 
+    /**
+     * Types a failed submit of method (Go's submitError): a revert is named from
+     * the program the app runs now. That is read at each revert, not kept with
+     * the globals, because an app's update moves every assert under a tab that
+     * stays open. If it can't be read, the revert stays unnamed: another
+     * version's table can hold a different assert at the same pc.
+     */
+    async submitError(method: string, err: unknown, signal?: AbortSignal): Promise<Error> {
+        let program: Uint8Array | undefined
+        if (extractPC(message(err)) !== undefined) {
+            const read = AbortSignal.timeout(PROGRAM_READ_TIMEOUT_MS)
+            program = await this.#application(signal ? AbortSignal.any([signal, read]) : read).then(
+                (app) => app.params?.approvalProgram,
+                () => undefined,
+            )
+        }
+        return enrichSubmitError(method, err, program)
+    }
+
     // Go's readGlobals: usdc and treasury are required, a contract missing
     // either is misconfigured. The same fetch answers whether the program
-    // routes resolveFrozen.
+    // routes resolveFrozen and openFromGrant.
     async #readGlobals(signal?: AbortSignal): Promise<Globals> {
         const app = await this.#application(signal)
         const kv = globalStateOf(app)
@@ -264,6 +298,7 @@ export class AlgodEscrowChain implements EscrowChain {
             usdcAssetId: BigInt(usdc.uint),
             settlementGraceDefault: grace === undefined ? 0n : BigInt(grace.uint),
             resolvesFrozen: programHasMethod(app.params?.approvalProgram, RESOLVE_FROZEN_SIGNATURE),
+            hasGrants: programHasMethod(app.params?.approvalProgram, OPEN_FROM_GRANT_SIGNATURE),
             treasury: new Address(trea.bytes).toString(),
             paused: paus !== undefined && paus.uint !== 0n,
         }
@@ -384,7 +419,7 @@ export class AlgodEscrowChain implements EscrowChain {
         try {
             await this.#algod.sendRawTransaction(signed).do(undefined, this.#opts(signal))
         } catch (err) {
-            throw enrichSubmitError(method, err)
+            throw await this.submitError(method, err, signal)
         }
     }
 
@@ -412,7 +447,10 @@ export class AlgodEscrowChain implements EscrowChain {
         const inners =
             c.outerFeeOnly === true
                 ? 0n
-                : settleInnerCount(a.amountCharged, c.maxPrice) + 1n + (await this.#gapSettleOpUps(c.operatorId, c.nodeId, signal))
+                : settleInnerCount(a.amountCharged, c.maxPrice, c.grantId) +
+                  1n +
+                  (await this.#gapSettleOpUps(c.operatorId, c.nodeId, signal)) +
+                  grantSettleOpUps(c.grantId ?? 0n)
         const r = await this.#single(
             c.payer,
             {
@@ -430,10 +468,11 @@ export class AlgodEscrowChain implements EscrowChain {
                     a.auxOutputCount,
                     false,
                 ],
-                boxes: [ticketBoxKey(c.ticketIdRaw), operatorBoxKey(c.operatorId), nodeBoxKey(c.operatorId, c.nodeId)],
-                accounts: [c.payer, c.operatorOwnerAddr, g.treasury],
+                boxes: endingBoxReferences(c),
+                accounts: endingAccounts(c, c.operatorOwnerAddr, g.treasury),
                 assets: [g.usdcAssetId],
                 inners,
+                feePayer: c.feePayer,
             },
             signal,
         )
@@ -453,6 +492,7 @@ export class AlgodEscrowChain implements EscrowChain {
                 args: [c.ticketIdRaw, c.amountCharged, c.receiptDigest, c.receiptSig, new Uint8Array(), BigInt(c.reason)],
                 boxes: [ticketBoxKey(c.ticketIdRaw), operatorBoxKey(c.operatorId), nodeBoxKey(c.operatorId, c.nodeId)],
                 inners: 3n,
+                feePayer: c.feePayer,
             },
             signal,
         )
@@ -462,21 +502,21 @@ export class AlgodEscrowChain implements EscrowChain {
     /**
      * refundInactive() fires at most the USDC refund (Go's ComposeRefundInactive).
      * The treasury is referenced because the contract redirects the refund
-     * there when the payer's USDC holding can't receive it.
+     * there when the payer's USDC holding can't receive it. A grant ticket's
+     * refund raises the grant's balance, so it sends nothing and names no one.
      */
     async refundInactive(c: RefundInactiveCall, signal?: AbortSignal): Promise<string> {
         checkLen('refundInactive ticket id', c.ticketIdRaw, TICKET_ID_LEN)
         checkAddr('refundInactive payer addr', c.payer)
         const g = await this.#readGlobalsOnce(signal)
         const r = await this.#single(
-            c.payer,
+            c.sender ?? c.payer,
             {
                 method: 'refundInactive',
                 args: [c.ticketIdRaw],
-                boxes: [ticketBoxKey(c.ticketIdRaw), operatorBoxKey(c.operatorId), nodeBoxKey(c.operatorId, c.nodeId)],
-                accounts: [c.payer, g.treasury],
-                assets: [g.usdcAssetId],
-                inners: 1n,
+                boxes: endingBoxReferences(c),
+                ...(c.grantId ? { inners: 0n } : { accounts: [c.payer, g.treasury], assets: [g.usdcAssetId], inners: 1n }),
+                feePayer: c.feePayer,
             },
             signal,
         )
@@ -484,12 +524,12 @@ export class AlgodEscrowChain implements EscrowChain {
     }
 
     /**
-     * settleLapsed() (Go's ComposeSettleLapsed). The fee and the payout
-     * account come from the ticket box, which is what the contract reads:
-     * the operator's owner can rotate after open() while the box keeps the
-     * one in force then, and a payout to an unreferenced account reverts.
-     * An unreadable box takes the caller's owner and the most inners a
-     * settle fires, since a short fee reverts every retry.
+     * settleLapsed() (Go's ComposeSettleLapsed). The fee, the payout account
+     * and the grant come from the ticket box, which is what the contract
+     * reads: the operator's owner can rotate after open() while the box keeps
+     * the one in force then, and a payout to an unreferenced account reverts.
+     * An unreadable box takes the caller's owner and grant and the most inners
+     * a settle fires, since a short fee reverts every retry.
      */
     async settleLapsed(c: SettleLapsedCall, signal?: AbortSignal): Promise<string> {
         checkLen('settleLapsed ticket id', c.ticketIdRaw, TICKET_ID_LEN)
@@ -497,27 +537,30 @@ export class AlgodEscrowChain implements EscrowChain {
         checkAddr('settleLapsed payer addr', c.payer)
         const g = await this.#readGlobalsOnce(signal)
         let owner = c.operatorOwnerAddr
+        let grantId = c.grantId ?? 0n
         let inners = SETTLE_MAX_INNERS
         try {
             const box = await this.#algod
                 .getApplicationBoxByName(this.#appId, ticketBoxKey(c.ticketIdRaw))
                 .do(undefined, this.#opts(signal))
             const rec = decodeTicketRecord(box.value)
-            inners = settleInnerCount(rec.pendingAmount, rec.maxPrice)
+            inners = settleInnerCount(rec.pendingAmount, rec.maxPrice, rec.grantId)
             owner = rec.operatorOwnerAddr
+            grantId = rec.grantId
         } catch {
             // Worst case, as above.
         }
         const gap = await this.#gapSettleOpUps(c.operatorId, c.nodeId, signal)
         const r = await this.#single(
-            c.payer,
+            c.sender ?? c.payer,
             {
                 method: 'settleLapsed',
                 args: [c.ticketIdRaw],
-                boxes: [ticketBoxKey(c.ticketIdRaw), operatorBoxKey(c.operatorId), nodeBoxKey(c.operatorId, c.nodeId)],
-                accounts: [owner, c.payer, g.treasury],
+                boxes: endingBoxReferences({ ...c, grantId }),
+                accounts: endingAccounts({ payer: c.payer, grantId }, owner, g.treasury),
                 assets: [g.usdcAssetId],
-                inners: inners + 1n + gap,
+                inners: inners + 1n + gap + grantSettleOpUps(grantId),
+                feePayer: c.feePayer,
             },
             signal,
         )
@@ -527,50 +570,79 @@ export class AlgodEscrowChain implements EscrowChain {
     /** The ticket's box, or null once it is gone (Go's ReadTicketBox). */
     async readTicketBox(ticketIdRaw: Uint8Array, signal?: AbortSignal): Promise<TicketRecord | null> {
         checkLen('ticket id', ticketIdRaw, TICKET_ID_LEN)
-        let value: Uint8Array
+        const value = await this.#box('ticket', ticketBoxKey(ticketIdRaw), signal)
+        return value === null ? null : decodeTicketRecord(value)
+    }
+
+    /**
+     * A grant and an agent's key on it as checkGrant takes them (Go's
+     * Client.ReadGrant). The two boxes are separate reads, so a ticket opened
+     * between them can still make an open revert that they say is allowed.
+     */
+    async readGrant(grantId: bigint, agent: string, signal?: AbortSignal): Promise<GrantReading> {
+        const [mbr, grant, key] = await Promise.all([
+            untilAborted(this.#ticketMbrOnce(), signal),
+            this.#box('grant', grantBoxKey(grantId), signal),
+            this.#box('grant key', grantKeyBoxKey(grantId, agent), signal),
+        ])
+        return {
+            grant: grant === null ? null : grantView(decodeGrantRecord(grantId, grant), mbr),
+            key: key === null ? null : grantKeyView(decodeGrantKeyRecord(grantId, agent, key)),
+        }
+    }
+
+    async #box(what: string, key: Uint8Array, signal?: AbortSignal): Promise<Uint8Array | null> {
         try {
-            const box = await this.#algod
-                .getApplicationBoxByName(this.#appId, ticketBoxKey(ticketIdRaw))
-                .do(undefined, this.#opts(signal))
-            value = box.value
+            return (await this.#algod.getApplicationBoxByName(this.#appId, key).do(undefined, this.#opts(signal))).value
         } catch (err) {
             if (isNotFound(err)) return null
-            throw new Error(`escrow: fetch ticket box: ${message(err)}`, { cause: err })
+            throw new Error(`escrow: fetch ${what} box: ${message(err)}`, { cause: err })
         }
-        return decodeTicketRecord(value)
     }
 
     // ---- plumbing ----
 
     /**
-     * The extra finalize op-ups a single-call settle funds for the revenue
-     * ring's catch-up on the node and operator boxes (Go's gapSettleOpUps).
-     * Best effort: an unreadable or absent box adds none.
+     * The extra finalize op-ups a single-call settle funds, beyond its base
+     * one, for the revenue rings of a node or operator box last written on an
+     * earlier day (Go's gapSettleOpUps). Best effort: an unreadable or absent
+     * box adds none.
      */
     async #gapSettleOpUps(operatorId: bigint, nodeId: bigint, signal?: AbortSignal): Promise<bigint> {
         const today = BigInt(Math.floor(this.#clock() / 1000)) / SECONDS_PER_DAY
-        let iters = 0n
+        let opcodes = 0n
         try {
             const box = await this.#algod.getApplicationBoxByName(this.#appId, nodeBoxKey(operatorId, nodeId)).do(undefined, this.#opts(signal))
-            iters += ringGapIters(decodeNodeRecord(operatorId, nodeId, box.value).bucketsLastDay, today)
+            opcodes += ringOpcodes(decodeNodeRecord(operatorId, nodeId, box.value).bucketsLastDay, today)
         } catch {
             // None.
         }
         try {
             const box = await this.#algod.getApplicationBoxByName(this.#appId, operatorBoxKey(operatorId)).do(undefined, this.#opts(signal))
-            iters += ringGapIters(decodeOperatorRecord(operatorId, box.value).bucketsLastDay, today)
+            opcodes += ringOpcodes(decodeOperatorRecord(operatorId, box.value).bucketsLastDay, today)
         } catch {
             // None.
         }
-        return gapOpUpsForIters(iters)
+        return opUpsForRingOpcodes(opcodes)
     }
 
-    /** One app call signed by the payer, its fee pooling c.inners (Go's submitSingleOC). */
+    /**
+     * One app call signed by payer, its sender, its fee pooling c.inners (Go's
+     * submitSingleOC). A fee payer makes it a group of two, its payment after
+     * the call and carrying the fee of both. fee is what the payer pays.
+     */
     async #single(payer: string, c: SingleCall, signal?: AbortSignal): Promise<{ txid: string; fee: bigint }> {
         this.#asPayer(payer)
+        const sponsor = c.feePayer
+        if (sponsor !== undefined) checkAddr('fee payer', sponsor.address)
         signal?.throwIfAborted()
         const sp = await this.#params(signal)
-        const fee = BigInt(sp.minFee) * (1n + c.inners)
+        const size = sponsor === undefined ? 1 : 2
+        const total = BigInt(sp.minFee) * (BigInt(size) + c.inners)
+        const fee = sponsor === undefined ? total : 0n
+        const accounts = c.accounts ?? []
+        // Asset 0 is no asset, and the AVM refuses it as a reference.
+        const assets = (c.assets ?? []).filter((a) => a !== 0n)
         const atc = new AtomicTransactionComposer()
         atc.addMethodCall({
             appID: this.#appId,
@@ -579,13 +651,23 @@ export class AlgodEscrowChain implements EscrowChain {
             sender: payer,
             suggestedParams: { ...sp, flatFee: true, fee },
             onComplete: c.onComplete ?? OnApplicationComplete.NoOpOC,
-            appAccounts: c.accounts ?? [],
-            // Asset 0 is no asset, and the AVM refuses it as a reference.
-            appForeignAssets: (c.assets ?? []).filter((a) => a !== 0n),
-            boxes: withReadBudget(c.boxes ?? []),
+            appAccounts: accounts,
+            appForeignAssets: assets,
+            boxes: withReadBudget(c.boxes ?? [], accounts.length + assets.length),
             signer: this.#txnSigner(),
         })
-        const [txid] = await this.#submit(c.method, atc, 1, signal)
+        if (sponsor !== undefined) {
+            atc.addTransaction({
+                txn: algosdk.makePaymentTxnWithSuggestedParamsFromObject({
+                    sender: sponsor.address,
+                    receiver: sponsor.address,
+                    amount: 0,
+                    suggestedParams: { ...sp, flatFee: true, fee: total },
+                }),
+                signer: (txns, idx) => sponsor.signTransactions(txns, idx),
+            })
+        }
+        const [txid] = await this.#submit(c.method, atc, size, signal)
         return { txid: txid!, fee }
     }
 
@@ -604,7 +686,7 @@ export class AlgodEscrowChain implements EscrowChain {
         try {
             await this.#algod.sendRawTransaction(signed).do(undefined, this.#opts(signal))
         } catch (err) {
-            throw enrichSubmitError(name, err)
+            throw await this.submitError(name, err, signal)
         }
         return txids
     }
@@ -730,7 +812,7 @@ export async function simulateReadonly(
 export interface EscrowReadCall {
     method: string
     args?: algosdk.ABIArgument[]
-    /** The boxes it reads; none gets the read budget's empty reference. */
+    /** The boxes it reads. `withReadBudget` adds the empty references every call needs. */
     boxes?: Uint8Array[]
     accounts?: string[]
 }
@@ -805,7 +887,7 @@ async function simulateCalls(
             sender,
             suggestedParams: sp,
             appAccounts: c.accounts ?? [],
-            boxes: withReadBudget(c.boxes ?? []),
+            boxes: withReadBudget(c.boxes ?? [], c.accounts?.length),
             signer,
         })
         return m
@@ -865,12 +947,12 @@ function checkAddr(what: string, addr: string): void {
     if (!algosdk.isValidAddress(addr)) throw new Error(`escrow: ${what}: ${addr} is not an address`)
 }
 
-// Go's isNotFound: algod reports a missing box as a 404.
+// Whether algod says the app has no such box. A bare 404 doesn't: a gateway
+// answers one for a wrong path or a backend it lost, and reading that as a box
+// that is gone would close a ticket or a grant that is still there. Go's
+// isNotFound.
 export function isNotFound(err: unknown): boolean {
-    const status = (err as { response?: { status?: unknown } } | null)?.response?.status
-    if (status === 404) return true
-    const text = message(err)
-    return text.includes('404') || text.toLowerCase().includes('box not found')
+    return message(err).toLowerCase().includes('box not found')
 }
 
 function message(err: unknown): string {

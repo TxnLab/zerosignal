@@ -11,6 +11,9 @@ import { readFileSync } from 'node:fs'
 
 import algosdk, { ABIMethod, OnApplicationComplete, type ABIValue } from 'algosdk'
 import {
+    GRANT_KEY_RECORD_SIZE,
+    GRANT_RECORD_SIZE,
+    GRANT_STATUS_ACTIVE,
     NODE_RECORD_SIZE,
     OPERATOR_RECORD_SIZE,
     SECONDS_PER_DAY,
@@ -19,24 +22,28 @@ import {
     decodeOperatorRecord,
     decodeTicketRecord,
     freeQuotaBoxKey,
+    grantBoxKey,
+    grantKeyBoxKey,
     nodeBoxKey,
     operatorBoxKey,
     ticketBoxKey,
 } from '@txnlab/zs-proto/escrow'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { RESOLVE_FROZEN_SIGNATURE, programHasMethod, settleOutcomeOf } from '../src/escrow/algod.js'
+import { OPEN_FROM_GRANT_SIGNATURE } from '../src/escrow/open.js'
 import { ESCROW_METHOD_SIGNATURES } from '../src/escrow/generated/abi.js'
 import { APP_SPEC } from '../src/escrow/generated/ZeroSignalEscrowClient.js'
 import {
     APPROVAL_ASSERT,
     AlgodEscrowChain,
     ApprovalError,
+    type FeePayer,
     ProtestReason,
     SignerAddressError,
     type Signer,
-    approvalErrorMessage,
 } from '../src/index.js'
+import { EMBEDDED_PROGRAM, knownProgram, pcsOf } from './escrow-program.js'
 
 const APP = 1234n
 const USDC = 31566704n
@@ -64,7 +71,8 @@ type SimAnswer = { value?: ABIValue; failure?: string }
 /** algod as the chain reaches it, with every request it saw. */
 class FakeAlgod implements algosdk.BaseHTTPClient {
     globals = new Map<string, Global>()
-    approvalProgram = new Uint8Array()
+    /** undefined fails a read of the app. */
+    approvalProgram: Uint8Array | undefined = new Uint8Array()
     /** Box values by base64 name; a number is the status a read fails with. */
     boxes = new Map<string, Uint8Array | number>()
     accounts = new Map<string, { amount: bigint; minBalance: bigint; apps: bigint[] }>()
@@ -81,12 +89,14 @@ class FakeAlgod implements algosdk.BaseHTTPClient {
     signals: (AbortSignal | undefined)[] = []
     /** While set, every request waits for it, or for its signal, as fetch does. */
     gate: Promise<void> | undefined
+    /** While set, the one path the gate holds. */
+    gated: string | undefined
 
     async #enter(path: string, opts?: Record<string, unknown>) {
         this.paths.push(path)
         const signal = opts?.signal as AbortSignal | undefined
         this.signals.push(signal)
-        if (this.gate === undefined) return
+        if (this.gate === undefined || (this.gated !== undefined && path !== this.gated)) return
         const gate = this.gate
         await new Promise<void>((resolve, reject) => {
             signal?.addEventListener('abort', () => reject(signal.reason), { once: true })
@@ -122,6 +132,7 @@ class FakeAlgod implements algosdk.BaseHTTPClient {
             return { status: 200, body: algosdk.encodeMsgpack(resp), headers: { 'content-type': 'application/msgpack' } }
         }
         if (path === `/v2/applications/${APP}`) {
+            if (this.approvalProgram === undefined) throw httpError(503, 'algod unavailable')
             const state = [...this.globals].map(([k, v]) => ({
                 key: b64(utf8(k)),
                 value: v.type === 1 ? { type: 1, bytes: b64(v.bytes), uint: 0 } : { type: 2, bytes: '', uint: Number(v.uint) },
@@ -298,14 +309,15 @@ function u64At(size: number, off: number, v: bigint): Uint8Array {
     return b
 }
 
-function ticketBox(pendingAmount: bigint, maxPrice: bigint, owner: string): Uint8Array {
+function ticketBox(pendingAmount: bigint, maxPrice: bigint, owner: string, grantId = 0n): Uint8Array {
     const b = new Uint8Array(TICKET_RECORD_SIZE)
     const v = new DataView(b.buffer)
     b.set(algosdk.decodeAddress(owner).publicKey, 48)
     v.setBigUint64(112, maxPrice)
     v.setBigUint64(145, pendingAmount)
+    v.setBigUint64(241, grantId)
     const rec = decodeTicketRecord(b)
-    expect([rec.pendingAmount, rec.maxPrice, rec.operatorOwnerAddr]).toEqual([pendingAmount, maxPrice, owner])
+    expect([rec.pendingAmount, rec.maxPrice, rec.operatorOwnerAddr, rec.grantId]).toEqual([pendingAmount, maxPrice, owner, grantId])
     return b
 }
 
@@ -385,6 +397,7 @@ describe('AlgodEscrowChain config', () => {
             usdcAssetId: USDC,
             settlementGraceDefault: 600n,
             resolvesFrozen: false,
+            hasGrants: false,
         })
         await chain.config()
         expect(fake.paths.filter((p) => p === `/v2/applications/${APP}`)).toHaveLength(1)
@@ -396,16 +409,17 @@ describe('AlgodEscrowChain config', () => {
         expect(Buffer.from(ABIMethod.fromSignature(RESOLVE_FROZEN_SIGNATURE).getSelector()).toString('hex')).toBe('5825a047')
     })
 
-    // Go's TestReadGlobals_ProbesResolveFrozen: the same application read
-    // answers whether the program routes resolveFrozen.
+    // Go's TestReadGlobals_ProbesMethods: the same application read answers
+    // whether the program routes resolveFrozen, and whether openFromGrant.
     it.each([
-        ['routes resolveFrozen', true, true],
-        ['routes other methods only', false, false],
-    ] as const)('probes the approval program for resolveFrozen: %s', async (_name, withIt, want) => {
+        ['routes both', [RESOLVE_FROZEN_SIGNATURE, OPEN_FROM_GRANT_SIGNATURE], true, true],
+        ['routes resolveFrozen', [RESOLVE_FROZEN_SIGNATURE], true, false],
+        ['routes openFromGrant', [OPEN_FROM_GRANT_SIGNATURE], false, true],
+        ['routes other methods only', [], false, false],
+    ] as const)('probes the approval program: %s', async (_name, methods, resolvesFrozen, hasGrants) => {
         const sel = (sig: string) => [0x80, 0x04, ...ABIMethod.fromSignature(sig).getSelector()]
-        const settle = sel(ESCROW_METHOD_SIGNATURES.settle!)
-        fake.approvalProgram = Uint8Array.from([0x0a, 0x31, 0x1b, 0x41, ...settle, ...(withIt ? sel(RESOLVE_FROZEN_SIGNATURE) : [])])
-        expect((await newChain().config()).resolvesFrozen).toBe(want)
+        fake.approvalProgram = Uint8Array.from([0x0a, 0x31, 0x1b, 0x41, ...sel(ESCROW_METHOD_SIGNATURES.settle!), ...methods.flatMap(sel)])
+        expect(await newChain().config()).toMatchObject({ resolvesFrozen, hasGrants })
     })
 
     // Go's TestProgramHasMethod_EmbeddedApprovalRoutesResolveFrozen: the
@@ -646,21 +660,22 @@ describe('AlgodEscrowChain pool writes', () => {
         expect(t!.txn.applicationCall!.onComplete).toBe(OnApplicationComplete.CloseOutOC)
     })
 
-    // Go's TestCallsWithoutBoxesCarryAReadBudget: the escrow's programs exceed
-    // 8,192 bytes, and algod refuses a group reaching it with no box reference.
+    // Go's TestEscrowCallsCarryAReadBudget: algod refuses a group whose box
+    // references don't cover the escrow's program past 8,192 bytes.
     it('gives every call naming no box a read budget', async () => {
         fake.simAnswers.payerDeposit = { value: [0n, 0n] }
         fake.simAnswers.mbrForTicket = { value: 115_300n }
         await chain.readPayerDeposit(PAYER)
         await chain.ticketMbr()
-        expect(fake.simulatedBoxes).toEqual({ payerDeposit: 1, mbrForTicket: 1 })
+        expect(fake.simulatedBoxes).toEqual({ payerDeposit: 5, mbrForTicket: 5 })
 
+        const empty = Array.from({ length: 5 }, () => ({ appIndex: 0n, name: new Uint8Array() }))
         await chain.depositMbr(PAYER, 115_300n, false)
-        expect(lastSent(fake)[1]!.txn.applicationCall!.boxes).toEqual([{ appIndex: 0n, name: new Uint8Array() }])
+        expect(lastSent(fake)[1]!.txn.applicationCall!.boxes).toEqual(empty)
         await chain.withdrawMbr(PAYER, 1n)
-        expect(lastSent(fake)[0]!.txn.applicationCall!.boxes).toEqual([{ appIndex: 0n, name: new Uint8Array() }])
+        expect(lastSent(fake)[0]!.txn.applicationCall!.boxes).toEqual(empty)
         await chain.closeDeposit(PAYER)
-        expect(lastSent(fake)[0]!.txn.applicationCall!.boxes).toEqual([{ appIndex: 0n, name: new Uint8Array() }])
+        expect(lastSent(fake)[0]!.txn.applicationCall!.boxes).toEqual(empty)
     })
 
     it('signs only as its own payer', async () => {
@@ -679,8 +694,10 @@ describe('AlgodEscrowChain settle calls', () => {
         expect(t!.txn.sender.toString()).toBe(PAYER)
         expect(call.accounts.map(String)).toEqual([PAYER, OWNER, TREASURY])
         expect(call.foreignAssets).toEqual([USDC])
+        // Three accounts and the asset leave room for four of the eight
+        // references, so the read-budget padding stops there.
         expect(call.boxes.map((b) => b64(b.name))).toEqual(
-            [ticketBoxKey(TICKET), operatorBoxKey(7n), nodeBoxKey(7n, 1n)].map(b64),
+            [ticketBoxKey(TICKET), operatorBoxKey(7n), nodeBoxKey(7n, 1n), new Uint8Array()].map(b64),
         )
         // Payout, fee and refund, finalize's op-up, the outer call.
         expect(t!.txn.fee).toBe(5n * MIN_FEE)
@@ -693,7 +710,7 @@ describe('AlgodEscrowChain settle calls', () => {
     it('sizes the settle fee to what it disburses and to the revenue-ring catch-up', async () => {
         await chain.settleStandalone(settleCall({ amountCharged: 0n, maxPrice: 0n }))
         expect(lastSent(fake)[0]!.txn.fee).toBe(2n * MIN_FEE)
-        // 4 + 14 catch-up iterations at 40 opcodes each: two 700-opcode op-ups.
+        // 4 + 14 catch-up iterations at 40 opcodes each: two op-ups of 679.
         fake.boxes.set(b64(nodeBoxKey(7n, 1n)), nodeBox(TODAY - 5n))
         fake.boxes.set(b64(operatorBoxKey(7n)), operatorBox(TODAY - 15n))
         await chain.settleStandalone(settleCall({ amountCharged: 0n, maxPrice: 0n }))
@@ -758,6 +775,59 @@ describe('AlgodEscrowChain settle calls', () => {
         })
     })
 
+    // Go's TestCheckGrant reads through ReadGrant: the tickets the deposit
+    // still backs come from the ticket MBR, and a box that isn't there is a
+    // null record.
+    describe('readGrant', () => {
+        const until = TODAY * SECONDS_PER_DAY + 3600n
+        const grantBox = () => {
+            const b = new Uint8Array(GRANT_RECORD_SIZE)
+            const v = new DataView(b.buffer)
+            b[32] = Number(GRANT_STATUS_ACTIVE)
+            v.setBigUint64(33, 500_000n) // usdcBalance
+            v.setBigUint64(41, 3n * 115_300n) // algoBalance: three ticket boxes
+            v.setBigUint64(49, 1n) // openTickets
+            v.setBigUint64(65, until) // expiresAt
+            return b
+        }
+        const keyBox = () => {
+            const b = new Uint8Array(GRANT_KEY_RECORD_SIZE)
+            const v = new DataView(b.buffer)
+            b[0] = Number(GRANT_STATUS_ACTIVE)
+            v.setBigUint64(1, until) // expiresAt
+            v.setBigUint64(9, 200_000n) // maxPerTicket
+            return b
+        }
+        const grantName = b64(grantBoxKey(9n))
+        const keyName = b64(grantKeyBoxKey(9n, PAYER))
+
+        it("reads the grant and this agent's key on it", async () => {
+            fake.simAnswers.mbrForTicket = { value: 115_300n }
+            fake.boxes.set(grantName, grantBox())
+            fake.boxes.set(keyName, keyBox())
+            const got = await chain.readGrant(9n, PAYER)
+            expect(got.grant).toMatchObject({ active: true, expiresAt: until, balance: 500_000n, freeSlots: 2n })
+            expect(got.key).toMatchObject({ active: true, expiresAt: until, maxPerTicket: 200_000n })
+
+            fake.boxes.delete(keyName)
+            expect(await chain.readGrant(9n, PAYER)).toMatchObject({ grant: { active: true }, key: null })
+            fake.boxes.delete(grantName)
+            expect(await chain.readGrant(9n, PAYER)).toEqual({ grant: null, key: null })
+        })
+
+        it.each([
+            ['grant', grantName, 503, /^escrow: fetch grant box: .*503/],
+            ['key', keyName, 503, /^escrow: fetch grant key box: .*503/],
+            ['truncated grant', grantName, grantBox().slice(0, 100), /grant/i],
+        ] as [string, string, number | Uint8Array, RegExp][])('passes on an unreadable %s', async (_name, box, value, want) => {
+            fake.simAnswers.mbrForTicket = { value: 115_300n }
+            fake.boxes.set(grantName, grantBox())
+            fake.boxes.set(keyName, keyBox())
+            fake.boxes.set(box, value)
+            await expect(chain.readGrant(9n, PAYER)).rejects.toThrow(want)
+        })
+    })
+
     describe('settleLapsed', () => {
         const lapse = { ticketIdRaw: TICKET, operatorId: 7n, nodeId: 1n, operatorOwnerAddr: OWNER, payer: PAYER }
 
@@ -768,7 +838,7 @@ describe('AlgodEscrowChain settle calls', () => {
             fake.boxes.set(b64(ticketBoxKey(TICKET)), ticketBox(100_000n, 100_000n, boxOwner))
             await chain.settleLapsed(lapse)
             const [t] = lastSent(fake)
-            expect(t!.txn.applicationCall!.accounts.map(String)).toEqual([boxOwner, PAYER, TREASURY])
+            expect(t!.txn.applicationCall!.accounts.map(String)).toEqual([PAYER, boxOwner, TREASURY])
             expect(t!.txn.applicationCall!.foreignAssets).toEqual([USDC])
             // Payout and fee, no refund, the base op-up, the outer call.
             expect(t!.txn.fee).toBe(4n * MIN_FEE)
@@ -778,7 +848,7 @@ describe('AlgodEscrowChain settle calls', () => {
         it("takes the caller's owner and the most inners when the box can't be read", async () => {
             await chain.settleLapsed(lapse)
             const [t] = lastSent(fake)
-            expect(t!.txn.applicationCall!.accounts.map(String)).toEqual([OWNER, PAYER, TREASURY])
+            expect(t!.txn.applicationCall!.accounts.map(String)).toEqual([PAYER, OWNER, TREASURY])
             expect(t!.txn.fee).toBe(5n * MIN_FEE)
         })
 
@@ -825,6 +895,96 @@ describe('AlgodEscrowChain settle calls', () => {
         expect(t!.txn.fee).toBe(2n * MIN_FEE)
         expect(t!.txn.applicationCall!.accounts.map(String)).toEqual([PAYER, TREASURY])
         expect(t!.txn.applicationCall!.foreignAssets).toEqual([USDC])
+    })
+
+    // Go's TestGrantTicketEndings: every call that ends a grant ticket names
+    // the grant and the agent's key on it and no agent account, and funds the
+    // op-up releasing them needs. The lapse takes the grant from the box where
+    // it can read one.
+    describe('on a grant ticket', () => {
+        const GRANT = 9n
+        const NO_OWNER = algosdk.generateAccount().addr.toString()
+        const named = [ticketBoxKey(TICKET), operatorBoxKey(7n), nodeBoxKey(7n, 1n), grantBoxKey(GRANT), grantKeyBoxKey(GRANT, PAYER)]
+        const lapse = { ticketIdRaw: TICKET, operatorId: 7n, nodeId: 1n, operatorOwnerAddr: OWNER, payer: PAYER }
+
+        it.each([
+            // Two disbursements, two op-ups and the call itself.
+            ['settle', false, () => chain.settleStandalone({ ...settleCall({ maxPrice: 80_000n }), grantId: GRANT }), 5n, true],
+            ['settleLapsed, box read', true, () => chain.settleLapsed({ ...lapse, operatorOwnerAddr: NO_OWNER }), 5n, true],
+            // Not knowing the charge, it funds a third disbursement.
+            ['settleLapsed, no box', false, () => chain.settleLapsed({ ...lapse, grantId: GRANT }), 6n, true],
+            ['refundInactive', false, () => chain.refundInactive({ ticketIdRaw: TICKET, operatorId: 7n, nodeId: 1n, payer: PAYER, grantId: GRANT }), 1n, false],
+        ] as const)('%s', async (_name, withBox, send, minFees, sendsUsdc) => {
+            if (withBox) fake.boxes.set(b64(ticketBoxKey(TICKET)), ticketBox(50_000n, 80_000n, OWNER, GRANT))
+            await send()
+            const { txn } = lastSent(fake)[0]!
+            const call = txn.applicationCall!
+            // No padding: five boxes are the read budget's share already.
+            expect(call.boxes.map((b) => b64(b.name))).toEqual(named.map(b64))
+            expect(call.accounts.map(String)).toEqual(sendsUsdc ? [OWNER, TREASURY] : [])
+            expect(call.foreignAssets).toEqual(sendsUsdc ? [USDC] : [])
+            expect(txn.fee).toBe(minFees * MIN_FEE)
+        })
+    })
+
+    // Go's TestFeePayer_PaysForTheCallersCall: a fee payer adds its payment of
+    // nothing to itself after the caller's call, carrying the fee the caller
+    // would have paid and one more for the payment.
+    describe('with a fee payer', () => {
+        const sponsor = algosdk.generateAccount()
+        const SPONSOR = sponsor.addr.toString()
+        const asked: number[][] = []
+        const feePayer: FeePayer = {
+            address: SPONSOR,
+            signTransactions: async (txns, idx) => {
+                asked.push(idx)
+                return idx.map((i) => txns[i]!.signTxn(sponsor.sk))
+            },
+        }
+        const ids = { ticketIdRaw: TICKET, operatorId: 7n, nodeId: 1n, payer: PAYER }
+        const protest = {
+            ...ids,
+            amountCharged: 50_000n,
+            receiptDigest: DIGEST,
+            receiptSig: new Uint8Array(64).fill(5),
+            reason: ProtestReason.bodyHash,
+        }
+        beforeEach(() => {
+            asked.length = 0
+        })
+
+        it.each([
+            ['settle', (p) => chain.settleStandalone({ ...settleCall({ maxPrice: 80_000n }), ...p }).then((r) => [r.txid, r.payerFeeMicroalgos])],
+            ['protest', (p) => chain.protest({ ...protest, ...p }).then((r) => [r.txId, BigInt(r.feeMicroalgos)])],
+            ['settleLapsed', (p) => chain.settleLapsed({ ...ids, operatorOwnerAddr: OWNER, ...p }).then((id) => [id, 0n])],
+            ["refundInactive, a grant's", (p) => chain.refundInactive({ ...ids, grantId: 9n, ...p }).then((id) => [id, 0n])],
+            ["refundInactive, a wallet's", (p) => chain.refundInactive({ ...ids, ...p }).then((id) => [id, 0n])],
+        ] as [string, (p: { feePayer?: FeePayer }) => Promise<[string, bigint]>][])('%s', async (_name, send) => {
+            await send({})
+            const alone = lastSent(fake)
+            expect(alone).toHaveLength(1)
+            const [txid, payerFee] = await send({ feePayer })
+            const [call, pay] = lastSent(fake)
+            expect(lastSent(fake)).toHaveLength(2)
+            expect(asked).toEqual([[1]])
+            expect([call!.txn.sender.toString(), call!.txn.fee, txid, payerFee]).toEqual([PAYER, 0n, call!.txn.txID(), 0n])
+            expect(call!.txn.applicationCall!.appArgs).toEqual(alone[0]!.txn.applicationCall!.appArgs)
+            expect(pay!.txn.sender.toString()).toBe(SPONSOR)
+            expect(pay!.txn.payment!.receiver.toString()).toBe(SPONSOR)
+            expect(pay!.txn.payment!.amount).toBe(0n)
+            expect(pay!.txn.payment!.closeRemainderTo).toBeUndefined()
+            expect(pay!.txn.rekeyTo).toBeUndefined()
+            expect(pay!.txn.fee).toBe(alone[0]!.txn.fee + MIN_FEE)
+            expect(call!.txn.group).toBeDefined()
+            expect(pay!.txn.group).toEqual(call!.txn.group)
+        })
+
+        it('sends nothing when it refuses, or has no address', async () => {
+            const refusing = { ...feePayer, signTransactions: () => Promise.reject(new Error('over budget')) }
+            await expect(chain.refundInactive({ ...ids, feePayer: refusing })).rejects.toThrow('over budget')
+            await expect(chain.refundInactive({ ...ids, feePayer: { ...feePayer, address: 'nobody' } })).rejects.toThrow('fee payer: nobody is not an address')
+            expect(fake.sent).toEqual([])
+        })
     })
 
     it('stops on an aborted signal before submitting', async () => {
@@ -917,10 +1077,54 @@ describe('AlgodEscrowChain requests', () => {
 })
 
 describe('AlgodEscrowChain reverts', () => {
-    const pcOf = (assert: string) => {
-        for (let pc = 0; pc < 1 << 16; pc++) if (approvalErrorMessage(pc) === assert) return pc
-        throw new Error(`no pc for ${assert}`)
-    }
+    const pcOf = (assert: string) => pcsOf(assert)[0]!
+    const appReads = () => fake.paths.filter((p) => p === `/v2/applications/${APP}`).length
+    beforeEach(() => {
+        fake.approvalProgram = EMBEDDED_PROGRAM
+    })
+
+    // TestSubmitError_NamesByTheProgramTheAppRuns: an app is updated under an
+    // open tab, so the program it runs at each revert decides the name.
+    it('names each revert by the program the app runs then', async () => {
+        const pc = pcOf(APPROVAL_ASSERT.ticketNotSettleable)
+        const next = knownProgram('the next version', { [APPROVAL_ASSERT.insufficientMbrDeposit]: [pc] })
+        fake.sendError = `logic eval error: assert failed pc=${pc}`
+        const assertOf = async () => ((await chain.sendGroup(new Uint8Array([1]), 'settle').catch((e: unknown) => e)) as ApprovalError).assert
+        expect(await assertOf()).toBe(APPROVAL_ASSERT.ticketNotSettleable)
+        fake.approvalProgram = next
+        expect(await assertOf()).toBe(APPROVAL_ASSERT.insufficientMbrDeposit)
+        fake.approvalProgram = new Uint8Array([1])
+        expect(await assertOf()).toBe('')
+        fake.approvalProgram = undefined
+        expect(await assertOf()).toBe('')
+    })
+
+    // TestSubmitError_AnAppReadThatHangs: the caller gets no answer until the
+    // revert is named, so neither a silent algod nor a cancel may hold it.
+    it('leaves a revert unnamed when the read of the app hangs', async () => {
+        fake.gate = new Promise(() => {})
+        fake.gated = `/v2/applications/${APP}`
+        fake.sendError = 'logic eval error: assert failed pc=7'
+        const send = (signal?: AbortSignal) => chain.sendGroup(new Uint8Array([1]), 'settle', signal).catch((e: unknown) => e)
+        // Only the read's own 5 s fires; algosdk sets a longer one per request.
+        let fires = true
+        const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+            const c = new AbortController()
+            if (fires && ms === 5_000) setTimeout(() => c.abort(new DOMException('timed out', 'TimeoutError')), 5)
+            return c.signal
+        })
+        try {
+            expect(await send()).toMatchObject({ pc: 7, assert: '' })
+            expect(await send(new AbortController().signal)).toMatchObject({ pc: 7, assert: '' })
+
+            fires = false
+            const caller = new AbortController()
+            setTimeout(() => caller.abort(), 20)
+            expect(await send(caller.signal)).toMatchObject({ pc: 7, assert: '' })
+        } finally {
+            timeout.mockRestore()
+        }
+    })
 
     // TestSubmitPresignedOpenGroup_RevertIsTyped: a drained pool reads as one.
     it('names a reverted group by its method and assert', async () => {
@@ -944,7 +1148,10 @@ describe('AlgodEscrowChain reverts', () => {
 
     it('wraps a failure with no pc as a plain error', async () => {
         fake.sendError = 'overspend'
+        const reads = appReads()
         const err = await chain.sendGroup(new Uint8Array([1]), 'settle').catch((e: unknown) => e)
+        // Nothing to name, so nothing to read.
+        expect(appReads()).toBe(reads)
         expect(err).not.toBeInstanceOf(ApprovalError)
         expect(String(err)).toBe('Error: escrow: submit settle: Network request error. Received status 400: overspend')
     })

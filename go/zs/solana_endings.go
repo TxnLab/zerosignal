@@ -135,12 +135,13 @@ func (h *OpenHandle) solanaFreezeOverclaim(ctx context.Context, receipt *ticket.
 	return r.Sig, r.FeeLamports, claim, nil
 }
 
-// solanaEndingTimeout bounds the refund watchdog's refund_inactive or
-// settle_lapsed, which waits for its transaction to confirm. A blockhash
-// lives about 150 blocks, a minute or so, and the wait ends once the
-// confirmed height passes it, so this outlasts it: cut short, a refund that
-// landed late would read as a ticket gone and the watchdog would never report
-// it refunded, where Algorand's returns once algod accepts it.
+// solanaEndingTimeout bounds each transaction SolanaWallet.send sends, and so
+// the refund watchdog's refund_inactive or settle_lapsed, which waits for its
+// transaction to confirm. A blockhash lives about 150 blocks, a minute or so,
+// and the wait ends once the confirmed height passes it, so this outlasts it:
+// cut short, a refund that landed late would read as a ticket gone and the
+// watchdog would never report it refunded, where Algorand's returns once algod
+// accepts it.
 const solanaEndingTimeout = 3 * time.Minute
 
 // solanaRefundSource is how the refund watchdog reads a Solana handle's

@@ -76,6 +76,27 @@ type viewCase struct {
 	ViewDeadline string `json:"view_deadline"`
 }
 
+// grantViewCase is a grant's or an agent key's account, one of
+// accounts_accepted by name, and the rail-neutral view it maps to. usdc and
+// free_tickets are the balances a grant's own account doesn't hold.
+type grantViewCase struct {
+	Name        string         `json:"name"`
+	Account     string         `json:"account"`
+	USDC        string         `json:"usdc,omitempty"`
+	FreeTickets string         `json:"free_tickets,omitempty"`
+	View        map[string]any `json:"view"`
+}
+
+// ticketGrantCase is what a ticket records of who paid for it, and the grant
+// that names; empty for a wallet's ticket.
+type ticketGrantCase struct {
+	Name        string `json:"name"`
+	Payer       string `json:"payer"`
+	NodeSigning string `json:"node_signing"`
+	RentPayer   string `json:"rent_payer"`
+	Grant       string `json:"grant"`
+}
+
 type buildMeta struct {
 	Pubkey     string `json:"pubkey"`
 	IsSigner   bool   `json:"is_signer"`
@@ -103,6 +124,8 @@ type zsVectors struct {
 	EventInstructions []eventInstructionCase `json:"event_instructions"`
 	Deadlines         []deadlineCase         `json:"deadlines"`
 	Views             []viewCase             `json:"views"`
+	GrantViews        []grantViewCase        `json:"grant_views"`
+	TicketGrants      []ticketGrantCase      `json:"ticket_grants"`
 	Builds            []buildCase            `json:"builds"`
 	SetConfigRefused  []map[string]string    `json:"set_config_refused"`
 }
@@ -186,6 +209,10 @@ func decodeAs(typ string, data []byte) (any, error) {
 		return zsescrow.DecodeRentPool(data)
 	case "TokenAccount":
 		return zsescrow.DecodeTokenAccount(data)
+	case "Grant":
+		return zsescrow.DecodeGrant(data)
+	case "GrantKey":
+		return zsescrow.DecodeGrantKey(data)
 	}
 	panic(typ)
 }
@@ -203,6 +230,9 @@ const (
 	nodeBaseURLAt           = 8 + 8 + 3*32
 	ticketStatusAt          = 8 + 1
 	rentPoolReserveAt       = 8 + 2 + 8 + 32
+	grantStatusAt           = 8 + 2
+	grantExpiresAt          = 8 + 3 + 32 + 3*8
+	grantKeyExpiresAt       = 8 + 3 + 2*32
 	tokenDelegateAt         = 32 + 32 + 8
 	tokenStateAt            = tokenDelegateAt + 4 + 32
 	tokenIsNativeAt         = tokenStateAt + 1
@@ -220,6 +250,8 @@ func buildZsVectors(t *testing.T) zsVectors {
 			"event_instructions: whether an inner instruction is the program's event self-invocation. " +
 			"deadlines: a ticket's expires_at and grace and the deadline they give. " +
 			"views: a ticket's status, expires_at and grace and the rail-neutral view they map to (view_status is go/settle's Status). " +
+			"grant_views: an accounts_accepted grant or agent key, with the grant's token balance and the tickets its spare lamports cover, and the rail-neutral view they map to (go/grant). " +
+			"ticket_grants: the grant a ticket's rent payer names, empty for a wallet's ticket. " +
 			"builds: a settle builder's instruction for an ending. set_config_refused: treasuries set_config must refuse.",
 		ProgramID: f.program.String(),
 		Mint:      f.mint.String(),
@@ -290,6 +322,35 @@ func buildZsVectors(t *testing.T) zsVectors {
 		b[rentPoolReserveAt+i] = byte(i + 1)
 	}
 	accept("rent_pool_reserve_set", "RentPool", "reserve bytes a later layout might write, read as written", b)
+
+	// Every field after the header distinct and nonzero: the fixtures' own
+	// hold zeros and repeats, which two fields swapped would still read as.
+	distinct := func(name string, from int) []byte {
+		b := account(t, f, name)
+		for at := from; at+8 <= len(b); at += 8 {
+			binary.LittleEndian.PutUint64(b[at:], 0x0101_0000_0000+uint64(at))
+		}
+		return b
+	}
+	grantFields := distinct("grant", 8+3+32)
+	accept("grant_every_field", "Grant", "a different value in every field and operator slot", grantFields)
+	keyFields := distinct("grant_key", grantKeyExpiresAt)
+	accept("grant_key_every_field", "GrantKey", "a different value in every field", keyFields)
+	b = bytes.Clone(grantFields)
+	b[grantStatusAt] = 2
+	binary.LittleEndian.PutUint64(b[grantExpiresAt:], 1<<64-1)
+	accept("grant_status_unknown", "Grant", "a status a later program might add and an expiry before 1970, both read as written", b)
+	b = bytes.Clone(keyFields)
+	b[grantStatusAt] = 2
+	binary.LittleEndian.PutUint64(b[grantKeyExpiresAt:], 1<<64-1)
+	accept("grant_key_status_unknown", "GrantKey", "the same for an agent key", b)
+	accept("grant_revoked", "Grant", "the program's revoked grant", account(t, f, "grant_revoked"))
+	refuse("grant_short", "Grant", "one byte short", grantFields[:len(grantFields)-1])
+	refuse("grant_key_short", "GrantKey", "one byte short", keyFields[:len(keyFields)-1])
+	refuse("grant_key_as_grant", "Grant", "an agent key's bytes", account(t, f, "grant_key"))
+	b = bytes.Clone(grantFields)
+	b[8] = 2
+	refuse("grant_version_2", "Grant", "a later program's version", b)
 
 	vault := account(t, f, "node_vault")
 	refuse("token_account_short", "TokenAccount", "164 bytes", vault[:len(vault)-1])
@@ -420,6 +481,53 @@ func buildZsVectors(t *testing.T) zsVectors {
 		v.Views = append(v.Views, viewCase{uint8(c.status), strconv.FormatInt(c.expiresAt, 10), c.grace, uint8(view.Status), strconv.FormatUint(view.Deadline, 10)})
 	}
 
+	accepted := func(name string) []byte {
+		for _, c := range v.AccountsAccepted {
+			if c.Name == name {
+				return b64(t, c.Data)
+			}
+		}
+		t.Fatalf("no accepted account %q", name)
+		return nil
+	}
+	for _, c := range []struct{ name, account string }{
+		{"grant", "grant_every_field"}, {"grant_revoked", "grant_revoked"}, {"grant_status_unknown_and_expiry_before_1970", "grant_status_unknown"},
+	} {
+		g, err := zsescrow.DecodeGrant(accepted(c.account))
+		if err != nil {
+			t.Fatal(err)
+		}
+		v.GrantViews = append(v.GrantViews, grantViewCase{Name: c.name, Account: c.account, USDC: "1500000", FreeTickets: "3",
+			View: viewJSON(reflect.ValueOf(*g.View(1_500_000, 3)))})
+	}
+	for _, c := range []struct{ name, account string }{
+		{"grant_key", "grant_key_every_field"}, {"grant_key_status_unknown_and_expiry_before_1970", "grant_key_status_unknown"},
+	} {
+		k, err := zsescrow.DecodeGrantKey(accepted(c.account))
+		if err != nil {
+			t.Fatal(err)
+		}
+		v.GrantViews = append(v.GrantViews, grantViewCase{Name: c.name, Account: c.account, View: viewJSON(reflect.ValueOf(*k.View()))})
+	}
+
+	fromGrant, err := zsescrow.DecodeTicket(account(t, f, "ticket_from_grant"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name      string
+		rentPayer solana.PublicKey
+	}{
+		{"opened_from_a_grant", fromGrant.RentPayer},
+		{"opened_from_the_payers_rent_pool", d.RentPool(fromGrant.Payer)},
+		{"opened_before_rent_pools", fromGrant.NodeSigning},
+		{"another_payers_rent_pool", d.RentPool(fromGrant.NodeSigning)},
+	} {
+		tk := zsescrow.Ticket{Payer: fromGrant.Payer, NodeSigning: fromGrant.NodeSigning, RentPayer: c.rentPayer}
+		v.TicketGrants = append(v.TicketGrants, ticketGrantCase{Name: c.name, Payer: tk.Payer.String(), NodeSigning: tk.NodeSigning.String(),
+			RentPayer: tk.RentPayer.String(), Grant: grantJSON(tk.Grant(d))})
+	}
+
 	e := settleEnding(t, d, f)
 	for _, c := range []struct {
 		name, builder, about string
@@ -446,6 +554,16 @@ func buildZsVectors(t *testing.T) zsVectors {
 	}
 	v.SetConfigRefused = []map[string]string{{"treasury": zero.String(), "about": "the default key, whose token accounts nobody can sign for"}}
 	return v
+}
+
+// viewJSON writes a go/grant view by its field names, which TS spells with a
+// lower-case first letter.
+func viewJSON(v reflect.Value) map[string]any {
+	out := map[string]any{}
+	for i := range v.NumField() {
+		out[v.Type().Field(i).Name] = flatten(v.Field(i))
+	}
+	return out
 }
 
 func keys(m map[string][]byte) []string {
@@ -547,6 +665,47 @@ func TestZsEscrowVectorsMeanWhatTheySay(t *testing.T) {
 		}
 		if c.ViewDeadline != want {
 			t.Errorf("status %d, %s + %d: view deadline %s, want %s", c.Status, c.ExpiresAt, c.Grace, c.ViewDeadline, want)
+		}
+	}
+	// The views against the account's own fields, by the name both share.
+	accounts := map[string]map[string]any{}
+	for _, c := range v.AccountsAccepted {
+		accounts[c.Name] = c.Decoded
+	}
+	fields := map[string]string{"ExpiresAt": "expires_at", "DailyLimit": "daily_limit", "WindowStart": "window_start", "WindowSpent": "window_spent",
+		"Operators": "operators", "MaxPerTicket": "max_per_ticket", "TotalLimit": "total_limit", "TotalSpent": "total_spent",
+		"MaxOpenTickets": "max_open_tickets", "OpenTickets": "open_tickets"}
+	for _, c := range v.GrantViews {
+		a := accounts[c.Account]
+		for k, got := range c.View {
+			var want any
+			switch k {
+			case "Active":
+				want = a["status"] == "Active"
+			case "Balance":
+				want = c.USDC
+			case "FreeSlots":
+				want = c.FreeTickets
+			case "ExpiresAt":
+				if want = a["expires_at"]; want == "-1" {
+					want = "0"
+				}
+			default:
+				want = a[fields[k]]
+			}
+			if want == nil || !reflect.DeepEqual(got, want) {
+				t.Errorf("%s: %s is %v, the account's %v", c.Name, k, got, want)
+			}
+		}
+	}
+	for _, c := range v.TicketGrants {
+		// Any rent payer but the payer's own pool and the node's key is a grant.
+		want := c.RentPayer
+		if c.Name == "opened_from_the_payers_rent_pool" || c.Name == "opened_before_rent_pools" {
+			want = ""
+		}
+		if c.Grant != want {
+			t.Errorf("%s: grant %q, want %q", c.Name, c.Grant, want)
 		}
 	}
 	for _, c := range v.AccountsAccepted {

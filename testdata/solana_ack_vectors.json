@@ -1249,6 +1249,253 @@
         "treasury": "GgBaCs3NCBuZN12kCJgAW63ydqohFkHEdfdEXBPzLHq"
       },
       "verdict": "ack.receipt"
+    },
+    {
+      "name": "grant",
+      "about": "a relayed ack of a ticket a grant paid for",
+      "source": "built",
+      "message_base64": "AgEGDgvu9anmeeaj4TT+J4N7/zLHy19dROoJvLDlQrrWpMDMMd6+VdN8cidosTcTHKpghwgLLgtguUvXhdFFdc+kmLwPCX4TG3lPwtQCmCsEKSuz+8L3hgNlgD0q/eubFjrullHyeWDmgM9R/VwkSTkfWbf3P+HoLj+3oU7H5qfUb01sX4Ob8je8aokmxH0soCLXDjd3fcHiwDg07QwBZ7tYMpOi/g/s26UkQ6WJAvzup/PRWth8E7MttPDTdam8AGX4zsYZ06hbFyJqSVAQ3D512sREOSPpi4VLE4yCqxMG4+Yd/yUCws3QCYKQkHt5GD3JbrV7wcqPhSm04agaWKYr+rkGp9UXGHvRZjXa1ARV/cLAwSTGjyFWdaXbustfCAAAAAbd9uHXZaGT2cvhRs7reawctIXtX1s3kTqM9YV+/wCpG8zgR8QzDhcOZMNHGBl41zxQeQ8Jo55OZlHNMgBcNEgqZVRk8oNu+xxzQJOBvewynKdvunLe9RJYeaWCqlhhHk7TL2O/NfDu78sl8oouH73Ic64oNWcbDJRg9fEuRVao63pOlPTwhsaT8KrxFUOIBYhIbG1BjszbH1DT3qiPX6BCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQgEKDgELBwYDBAUMCAkKDQoCW+OIF3euT8kRcBEBAAAAAAAAvjyKKqrgXeimxRdbPyubR06U//YDXZUJwLN66KQ6nKQBAAAAAAAAuAsAAAAAAACwBAAAAAAAAFgCAAAAAAAAAQAAAAAAAAAAAP8=",
+      "spec": {
+        "payer": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT",
+        "grant": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+        "operator_id": "1",
+        "node_id": "1",
+        "ticket_id": "80808080808080808080808080808080",
+        "receipt": {
+          "ticket_id": "gICAgICAgICAgICAgICAgA==",
+          "actual_input_count": 1200,
+          "actual_output_count": 600,
+          "amount_charged": 70000,
+          "ttft_ms": 420,
+          "decode_ms": 3000,
+          "body_hash": "abababababababababababababababababababababababababababababababab",
+          "input_usage_type": 1,
+          "output_usage_type": 1,
+          "aux_output_usage_type": 0,
+          "aux_output_count": 0,
+          "cached_input_count": 0,
+          "deployment": "KVh7SqZ+gp8LuPu6dU9vaqHXeRrazCWO6XzNmHJQ0Xk=",
+          "sig": ""
+        },
+        "treasury": "GgBaCs3NCBuZN12kCJgAW63ydqohFkHEdfdEXBPzLHq"
+      },
+      "verdict": "ok"
+    },
+    {
+      "name": "grant_bump_not_the_agents",
+      "about": "a relayed ack of a ticket paid for by a grant whose USDC account has another bump than the agent's",
+      "source": "built",
+      "message_base64": "AgEGDgvu9anmeeaj4TT+J4N7/zLHy19dROoJvLDlQrrWpMDMMd6+VdN8cidosTcTHKpghwgLLgtguUvXhdFFdc+kmLwY9GKgXR/1/NydRONdaIEXVq4IcZGRxb3Zr9kDK7J7Vh+oGjZ1yLlnYWzvZyMmyNc1mUK0y+5Xo6rvz3vBqXEeUfJ5YOaAz1H9XCRJOR9Zt/c/4eguP7ehTsfmp9RvTWzBMp2FlbaHtISYE2fSYMXqHRS/AXUJMO2O4YXNLD6zo8YZ06hbFyJqSVAQ3D512sREOSPpi4VLE4yCqxMG4+Yd/yUCws3QCYKQkHt5GD3JbrV7wcqPhSm04agaWKYr+rkGp9UXGHvRZjXa1ARV/cLAwSTGjyFWdaXbustfCAAAAAbd9uHXZaGT2cvhRs7reawctIXtX1s3kTqM9YV+/wCpG8zgR8QzDhcOZMNHGBl41zxQeQ8Jo55OZlHNMgBcNEgqZVRk8oNu+xxzQJOBvewynKdvunLe9RJYeaWCqlhhHk7TL2O/NfDu78sl8oouH73Ic64oNWcbDJRg9fEuRVao63pOlPTwhsaT8KrxFUOIBYhIbG1BjszbH1DT3qiPX6BCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQgEKDgELBwYEAgMMCAkKDQoFW+OIF3euT8kRcBEBAAAAAAAAvjyKKqrgXeimxRdbPyubR06U//YDXZUJwLN66KQ6nKQBAAAAAAAAuAsAAAAAAACwBAAAAAAAAFgCAAAAAAAAAQAAAAAAAAAAAP0=",
+      "spec": {
+        "payer": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT",
+        "grant": "2gQvNvFmMP2DyXHRv1D2gyutBanNzGGtpRBwq3PoUdNm",
+        "operator_id": "1",
+        "node_id": "1",
+        "ticket_id": "80808080808080808080808080808080",
+        "receipt": {
+          "ticket_id": "gICAgICAgICAgICAgICAgA==",
+          "actual_input_count": 1200,
+          "actual_output_count": 600,
+          "amount_charged": 70000,
+          "ttft_ms": 420,
+          "decode_ms": 3000,
+          "body_hash": "abababababababababababababababababababababababababababababababab",
+          "input_usage_type": 1,
+          "output_usage_type": 1,
+          "aux_output_usage_type": 0,
+          "aux_output_count": 0,
+          "cached_input_count": 0,
+          "deployment": "KVh7SqZ+gp8LuPu6dU9vaqHXeRrazCWO6XzNmHJQ0Xk=",
+          "sig": ""
+        },
+        "treasury": "GgBaCs3NCBuZN12kCJgAW63ydqohFkHEdfdEXBPzLHq"
+      },
+      "verdict": "ok"
+    },
+    {
+      "name": "grant_readonly_fallback",
+      "about": "the same passing the treasury's USDC account read-only",
+      "source": "built",
+      "message_base64": "AgEHDwvu9anmeeaj4TT+J4N7/zLHy19dROoJvLDlQrrWpMDMMd6+VdN8cidosTcTHKpghwgLLgtguUvXhdFFdc+kmLwPCX4TG3lPwtQCmCsEKSuz+8L3hgNlgD0q/eubFjrullHyeWDmgM9R/VwkSTkfWbf3P+HoLj+3oU7H5qfUb01sX4Ob8je8aokmxH0soCLXDjd3fcHiwDg07QwBZ7tYMpOi/g/s26UkQ6WJAvzup/PRWth8E7MttPDTdam8AGX4zsYZ06hbFyJqSVAQ3D512sREOSPpi4VLE4yCqxMG4+Yd/yUCws3QCYKQkHt5GD3JbrV7wcqPhSm04agaWKYr+rkGp9UXGHvRZjXa1ARV/cLAwSTGjyFWdaXbustfCAAAAAbd9uHXZaGT2cvhRs7reawctIXtX1s3kTqM9YV+/wCpG8zgR8QzDhcOZMNHGBl41zxQeQ8Jo55OZlHNMgBcNEgqZVRk8oNu+xxzQJOBvewynKdvunLe9RJYeaWCqlhhHk7TL2O/NfDu78sl8oouH73Ic64oNWcbDJRg9fEuRVao63pOlPTwhsaT8KrxFUOIBYhIbG1BjszbH1DT3qiPX6DwMyGkyO+viflX7PUV/8oBuMVPDLcH0jeIPLEZZA+swUJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCAQoOAQsHBgMEBQwICQ4NCgJb44gXd65PyRFwEQEAAAAAAAC+PIoqquBd6KbFF1s/K5tHTpT/9gNdlQnAs3ropDqcpAEAAAAAAAC4CwAAAAAAALAEAAAAAAAAWAIAAAAAAAABAAAAAAAAAAAA/w==",
+      "spec": {
+        "payer": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT",
+        "grant": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+        "operator_id": "1",
+        "node_id": "1",
+        "ticket_id": "80808080808080808080808080808080",
+        "receipt": {
+          "ticket_id": "gICAgICAgICAgICAgICAgA==",
+          "actual_input_count": 1200,
+          "actual_output_count": 600,
+          "amount_charged": 70000,
+          "ttft_ms": 420,
+          "decode_ms": 3000,
+          "body_hash": "abababababababababababababababababababababababababababababababab",
+          "input_usage_type": 1,
+          "output_usage_type": 1,
+          "aux_output_usage_type": 0,
+          "aux_output_count": 0,
+          "cached_input_count": 0,
+          "deployment": "KVh7SqZ+gp8LuPu6dU9vaqHXeRrazCWO6XzNmHJQ0Xk=",
+          "sig": ""
+        },
+        "treasury": "GgBaCs3NCBuZN12kCJgAW63ydqohFkHEdfdEXBPzLHq"
+      },
+      "verdict": "ok"
+    },
+    {
+      "name": "grant_another_grant",
+      "about": "the ack sends the refund to another grant the agent's key is on",
+      "source": "built",
+      "message_base64": "AgEGDgvu9anmeeaj4TT+J4N7/zLHy19dROoJvLDlQrrWpMDMMd6+VdN8cidosTcTHKpghwgLLgtguUvXhdFFdc+kmLw1VExYUiCCROVl5Jd3TIG49Z1jsvSbhph+p0zpmyJQxT9rkbGtS990AuKm6kOr9E0duQ/M9v8gIk4+REhDtVTpUfJ5YOaAz1H9XCRJOR9Zt/c/4eguP7ehTsfmp9RvTWzGGdOoWxciaklQENw+ddrERDkj6YuFSxOMgqsTBuPmHda4HLL8atesKYVkyIoEofCZ+7Eb1dPqRiX4fiI5UY9U/yUCws3QCYKQkHt5GD3JbrV7wcqPhSm04agaWKYr+rkGp9UXGHvRZjXa1ARV/cLAwSTGjyFWdaXbustfCAAAAAbd9uHXZaGT2cvhRs7reawctIXtX1s3kTqM9YV+/wCpG8zgR8QzDhcOZMNHGBl41zxQeQ8Jo55OZlHNMgBcNEgqZVRk8oNu+xxzQJOBvewynKdvunLe9RJYeaWCqlhhHk7TL2O/NfDu78sl8oouH73Ic64oNWcbDJRg9fEuRVao63pOlPTwhsaT8KrxFUOIBYhIbG1BjszbH1DT3qiPX6BCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQgEKDgELBwUEAgYMCAkKDQoDW+OIF3euT8kRcBEBAAAAAAAAvjyKKqrgXeimxRdbPyubR06U//YDXZUJwLN66KQ6nKQBAAAAAAAAuAsAAAAAAACwBAAAAAAAAFgCAAAAAAAAAQAAAAAAAAAAAP8=",
+      "spec": {
+        "payer": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT",
+        "grant": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+        "operator_id": "1",
+        "node_id": "1",
+        "ticket_id": "80808080808080808080808080808080",
+        "receipt": {
+          "ticket_id": "gICAgICAgICAgICAgICAgA==",
+          "actual_input_count": 1200,
+          "actual_output_count": 600,
+          "amount_charged": 70000,
+          "ttft_ms": 420,
+          "decode_ms": 3000,
+          "body_hash": "abababababababababababababababababababababababababababababababab",
+          "input_usage_type": 1,
+          "output_usage_type": 1,
+          "aux_output_usage_type": 0,
+          "aux_output_count": 0,
+          "cached_input_count": 0,
+          "deployment": "KVh7SqZ+gp8LuPu6dU9vaqHXeRrazCWO6XzNmHJQ0Xk=",
+          "sig": ""
+        },
+        "treasury": "GgBaCs3NCBuZN12kCJgAW63ydqohFkHEdfdEXBPzLHq"
+      },
+      "verdict": "ack.accounts"
+    },
+    {
+      "name": "grant_refund_to_the_agent",
+      "about": "the ack sends the refund to the agent's own USDC account, as a wallet ticket's would",
+      "source": "built",
+      "message_base64": "AgEGDQvu9anmeeaj4TT+J4N7/zLHy19dROoJvLDlQrrWpMDMMd6+VdN8cidosTcTHKpghwgLLgtguUvXhdFFdc+kmLxR8nlg5oDPUf1cJEk5H1m39z/h6C4/t6FOx+an1G9NbKQuXF7yrH0GwKLAdNW5PXvuKZ9sUwyjr/W7JwL1WA2CxhnTqFsXImpJUBDcPnXaxEQ5I+mLhUsTjIKrEwbj5h3h1cM4+1nkrDvdpV1jFaJ1cAu5OeMvYQem/CQX5PHJvP8lAsLN0AmCkJB7eRg9yW61e8HKj4UptOGoGlimK/q5BqfVFxh70WY12tQEVf3CwMEkxo8hVnWl27rLXwgAAAAG3fbh12Whk9nL4UbO63msHLSF7V9bN5E6jPWFfv8AqRvM4EfEMw4XDmTDRxgZeNc8UHkPCaOeTmZRzTIAXDRIKmVUZPKDbvscc0CTgb3sMpynb7py3vUSWHmlgqpYYR5O0y9jvzXw7u/LJfKKLh+9yHOuKDVnGwyUYPXxLkVWqOt6TpT08IbGk/Cq8RVDiAWISGxtQY7M2x9Q096oj1+gQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkIBCQ0BCgYEAgMFCwcICQwJW+OIF3euT8kRcBEBAAAAAAAAvjyKKqrgXeimxRdbPyubR06U//YDXZUJwLN66KQ6nKQBAAAAAAAAuAsAAAAAAACwBAAAAAAAAFgCAAAAAAAAAQAAAAAAAAAAAP8=",
+      "spec": {
+        "payer": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT",
+        "grant": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+        "operator_id": "1",
+        "node_id": "1",
+        "ticket_id": "80808080808080808080808080808080",
+        "receipt": {
+          "ticket_id": "gICAgICAgICAgICAgICAgA==",
+          "actual_input_count": 1200,
+          "actual_output_count": 600,
+          "amount_charged": 70000,
+          "ttft_ms": 420,
+          "decode_ms": 3000,
+          "body_hash": "abababababababababababababababababababababababababababababababab",
+          "input_usage_type": 1,
+          "output_usage_type": 1,
+          "aux_output_usage_type": 0,
+          "aux_output_count": 0,
+          "cached_input_count": 0,
+          "deployment": "KVh7SqZ+gp8LuPu6dU9vaqHXeRrazCWO6XzNmHJQ0Xk=",
+          "sig": ""
+        },
+        "treasury": "GgBaCs3NCBuZN12kCJgAW63ydqohFkHEdfdEXBPzLHq"
+      },
+      "verdict": "ack.accounts"
+    },
+    {
+      "name": "grant_ack_to_a_wallet",
+      "about": "the ack of a grant ticket, judged by a payer that paid from its own USDC",
+      "source": "built",
+      "message_base64": "AgEGDgvu9anmeeaj4TT+J4N7/zLHy19dROoJvLDlQrrWpMDMMd6+VdN8cidosTcTHKpghwgLLgtguUvXhdFFdc+kmLwPCX4TG3lPwtQCmCsEKSuz+8L3hgNlgD0q/eubFjrullHyeWDmgM9R/VwkSTkfWbf3P+HoLj+3oU7H5qfUb01sX4Ob8je8aokmxH0soCLXDjd3fcHiwDg07QwBZ7tYMpOi/g/s26UkQ6WJAvzup/PRWth8E7MttPDTdam8AGX4zsYZ06hbFyJqSVAQ3D512sREOSPpi4VLE4yCqxMG4+Yd/yUCws3QCYKQkHt5GD3JbrV7wcqPhSm04agaWKYr+rkGp9UXGHvRZjXa1ARV/cLAwSTGjyFWdaXbustfCAAAAAbd9uHXZaGT2cvhRs7reawctIXtX1s3kTqM9YV+/wCpG8zgR8QzDhcOZMNHGBl41zxQeQ8Jo55OZlHNMgBcNEgqZVRk8oNu+xxzQJOBvewynKdvunLe9RJYeaWCqlhhHk7TL2O/NfDu78sl8oouH73Ic64oNWcbDJRg9fEuRVao63pOlPTwhsaT8KrxFUOIBYhIbG1BjszbH1DT3qiPX6BCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQgEKDgELBwYDBAUMCAkKDQoCW+OIF3euT8kRcBEBAAAAAAAAvjyKKqrgXeimxRdbPyubR06U//YDXZUJwLN66KQ6nKQBAAAAAAAAuAsAAAAAAACwBAAAAAAAAFgCAAAAAAAAAQAAAAAAAAAAAP8=",
+      "spec": {
+        "payer": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT",
+        "operator_id": "1",
+        "node_id": "1",
+        "ticket_id": "80808080808080808080808080808080",
+        "receipt": {
+          "ticket_id": "gICAgICAgICAgICAgICAgA==",
+          "actual_input_count": 1200,
+          "actual_output_count": 600,
+          "amount_charged": 70000,
+          "ttft_ms": 420,
+          "decode_ms": 3000,
+          "body_hash": "abababababababababababababababababababababababababababababababab",
+          "input_usage_type": 1,
+          "output_usage_type": 1,
+          "aux_output_usage_type": 0,
+          "aux_output_count": 0,
+          "cached_input_count": 0,
+          "deployment": "KVh7SqZ+gp8LuPu6dU9vaqHXeRrazCWO6XzNmHJQ0Xk=",
+          "sig": ""
+        },
+        "treasury": "GgBaCs3NCBuZN12kCJgAW63ydqohFkHEdfdEXBPzLHq"
+      },
+      "verdict": "ack.accounts"
+    },
+    {
+      "name": "grant_without_the_key",
+      "about": "the ack of a grant ticket without the agent's key account",
+      "source": "built",
+      "message_base64": "AgEGDQvu9anmeeaj4TT+J4N7/zLHy19dROoJvLDlQrrWpMDMMd6+VdN8cidosTcTHKpghwgLLgtguUvXhdFFdc+kmLxR8nlg5oDPUf1cJEk5H1m39z/h6C4/t6FOx+an1G9NbF+Dm/I3vGqJJsR9LKAi1w43d33B4sA4NO0MAWe7WDKTov4P7NulJEOliQL87qfz0VrYfBOzLbTw03WpvABl+M7GGdOoWxciaklQENw+ddrERDkj6YuFSxOMgqsTBuPmHf8lAsLN0AmCkJB7eRg9yW61e8HKj4UptOGoGlimK/q5BqfVFxh70WY12tQEVf3CwMEkxo8hVnWl27rLXwgAAAAG3fbh12Whk9nL4UbO63msHLSF7V9bN5E6jPWFfv8AqRvM4EfEMw4XDmTDRxgZeNc8UHkPCaOeTmZRzTIAXDRIKmVUZPKDbvscc0CTgb3sMpynb7py3vUSWHmlgqpYYR5O0y9jvzXw7u/LJfKKLh+9yHOuKDVnGwyUYPXxLkVWqOt6TpT08IbGk/Cq8RVDiAWISGxtQY7M2x9Q096oj1+gQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkIBCQ0BCgYFAgMECwcICQwJW+OIF3euT8kRcBEBAAAAAAAAvjyKKqrgXeimxRdbPyubR06U//YDXZUJwLN66KQ6nKQBAAAAAAAAuAsAAAAAAACwBAAAAAAAAFgCAAAAAAAAAQAAAAAAAAAAAP8=",
+      "spec": {
+        "payer": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT",
+        "grant": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+        "operator_id": "1",
+        "node_id": "1",
+        "ticket_id": "80808080808080808080808080808080",
+        "receipt": {
+          "ticket_id": "gICAgICAgICAgICAgICAgA==",
+          "actual_input_count": 1200,
+          "actual_output_count": 600,
+          "amount_charged": 70000,
+          "ttft_ms": 420,
+          "decode_ms": 3000,
+          "body_hash": "abababababababababababababababababababababababababababababababab",
+          "input_usage_type": 1,
+          "output_usage_type": 1,
+          "aux_output_usage_type": 0,
+          "aux_output_count": 0,
+          "cached_input_count": 0,
+          "deployment": "KVh7SqZ+gp8LuPu6dU9vaqHXeRrazCWO6XzNmHJQ0Xk=",
+          "sig": ""
+        },
+        "treasury": "GgBaCs3NCBuZN12kCJgAW63ydqohFkHEdfdEXBPzLHq"
+      },
+      "verdict": "ack.accounts"
+    },
+    {
+      "name": "grant_rent_to_another",
+      "about": "the ack of a grant ticket returning its rent to another account, which a grant's payer knows is wrong",
+      "source": "built",
+      "message_base64": "AgEGDgvu9anmeeaj4TT+J4N7/zLHy19dROoJvLDlQrrWpMDMMd6+VdN8cidosTcTHKpghwgLLgtguUvXhdFFdc+kmLwPCX4TG3lPwtQCmCsEKSuz+8L3hgNlgD0q/eubFjruliCCi/XFvcrLaEhjM2wgL7VZnaSL5VlmFXQhcHBb7Kn3UfJ5YOaAz1H9XCRJOR9Zt/c/4eguP7ehTsfmp9RvTWyi/g/s26UkQ6WJAvzup/PRWth8E7MttPDTdam8AGX4zsYZ06hbFyJqSVAQ3D512sREOSPpi4VLE4yCqxMG4+Yd/yUCws3QCYKQkHt5GD3JbrV7wcqPhSm04agaWKYr+rkGp9UXGHvRZjXa1ARV/cLAwSTGjyFWdaXbustfCAAAAAbd9uHXZaGT2cvhRs7reawctIXtX1s3kTqM9YV+/wCpG8zgR8QzDhcOZMNHGBl41zxQeQ8Jo55OZlHNMgBcNEgqZVRk8oNu+xxzQJOBvewynKdvunLe9RJYeaWCqlhhHk7TL2O/NfDu78sl8oouH73Ic64oNWcbDJRg9fEuRVao63pOlPTwhsaT8KrxFUOIBYhIbG1BjszbH1DT3qiPX6BCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQgEKDgELBwYEAwUMCAkKDQoCW+OIF3euT8kRcBEBAAAAAAAAvjyKKqrgXeimxRdbPyubR06U//YDXZUJwLN66KQ6nKQBAAAAAAAAuAsAAAAAAACwBAAAAAAAAFgCAAAAAAAAAQAAAAAAAAAAAP8=",
+      "spec": {
+        "payer": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT",
+        "grant": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+        "operator_id": "1",
+        "node_id": "1",
+        "ticket_id": "80808080808080808080808080808080",
+        "receipt": {
+          "ticket_id": "gICAgICAgICAgICAgICAgA==",
+          "actual_input_count": 1200,
+          "actual_output_count": 600,
+          "amount_charged": 70000,
+          "ttft_ms": 420,
+          "decode_ms": 3000,
+          "body_hash": "abababababababababababababababababababababababababababababababab",
+          "input_usage_type": 1,
+          "output_usage_type": 1,
+          "aux_output_usage_type": 0,
+          "aux_output_count": 0,
+          "cached_input_count": 0,
+          "deployment": "KVh7SqZ+gp8LuPu6dU9vaqHXeRrazCWO6XzNmHJQ0Xk=",
+          "sig": ""
+        },
+        "treasury": "GgBaCs3NCBuZN12kCJgAW63ydqohFkHEdfdEXBPzLHq"
+      },
+      "verdict": "ack.accounts"
     }
   ],
   "digests": [

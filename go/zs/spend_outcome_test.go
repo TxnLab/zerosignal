@@ -164,7 +164,7 @@ func TestNew_WiresTheSpendGuardToTheTicketOutcomes(t *testing.T) {
 	// Every box reads as gone.
 	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/box") {
-			http.NotFound(w, r)
+			http.Error(w, `{"message":"box not found"}`, http.StatusNotFound)
 			return
 		}
 		target, _ := neturl.Parse(url)

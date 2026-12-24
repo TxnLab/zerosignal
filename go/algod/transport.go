@@ -12,6 +12,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	"github.com/TxnLab/zerosignal/go/httpx"
@@ -63,6 +64,9 @@ func (rrt *RetryRoundTripper) RoundTrip(req *http.Request) (*http.Response, erro
 		}
 
 		res, err = rrt.Transport.RoundTrip(req)
+		if a, ok := ctx.Value(attemptsKey{}).(*Attempts); ok {
+			a.record(res, err)
+		}
 
 		if !shouldRetry(res, err) {
 			return res, err
@@ -97,6 +101,35 @@ func (rrt *RetryRoundTripper) RoundTrip(req *http.Request) (*http.Response, erro
 		}
 	}
 	return res, err
+}
+
+// Attempts is what became of each attempt at one request. The error a caller
+// gets is the last attempt's, which says nothing of a write an earlier one may
+// have landed.
+type Attempts struct{ made, refused atomic.Int32 }
+
+type attemptsKey struct{}
+
+// WithAttempts returns ctx for one request, whose Attempts a RetryRoundTripper
+// fills in.
+func WithAttempts(ctx context.Context) (context.Context, *Attempts) {
+	a := &Attempts{}
+	return context.WithValue(ctx, attemptsKey{}, a), a
+}
+
+func (a *Attempts) record(res *http.Response, err error) {
+	a.made.Add(1)
+	if err == nil && res.StatusCode >= 400 && res.StatusCode < 500 && res.StatusCode != http.StatusRequestTimeout {
+		a.refused.Add(1)
+	}
+}
+
+// Refused is whether every attempt was refused, so nothing it carried took
+// effect: a 4xx, but for a gateway's 408, which it answers when it gave up
+// waiting. No answer or a 5xx can hide a request that got through.
+func (a *Attempts) Refused() bool {
+	made := a.made.Load()
+	return made > 0 && a.refused.Load() == made
 }
 
 // rewindBody resets req.Body using GetBody so a retry sees the original

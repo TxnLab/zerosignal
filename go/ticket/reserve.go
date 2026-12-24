@@ -137,6 +137,15 @@ type ReserveRequest struct {
 	// Unsigned: the credit is a bearer token already bound to the node and the
 	// day, and a node that trusts no issuer ignores it.
 	FreeCredit json.RawMessage `json:"free_credit,omitempty"`
+	// GrantID is the spending grant the payer asks the node to open the ticket
+	// from (SPEC.md § 3a "Spending grants"), PayerAddr then being an agent key
+	// on it: the grant's app-assigned id in decimal on Algorand
+	// (escrow.ParseGrantID), its account's address on Solana. Empty for a payer
+	// that pays from its own USDC. A caller sets it only after
+	// wire.OpensFromGrants confirms the target. Unsigned: the payer signs an
+	// open from no other grant than its own config names, so a node that
+	// misreads this one gets no open.
+	GrantID string `json:"grant_id,omitempty"`
 }
 
 // reserveSigningTag domain-separates the reserve-request payer signature from

@@ -76,7 +76,12 @@ type OpenAppCallSpec struct {
 	NodeID uint64
 	// PayerAddr is the expected ticket.payer — the contract pins this
 	// to the gtxn[0] usdcPayment sender, and binds rec.payer to it.
+	// Not checked on a grant open, which takes the agent from gtxn[0]'s sender
+	// and so has no argument for it; the group id the node signed commits to it.
 	PayerAddr types.Address
+	// GrantID is the spending grant the ticket is paid from, 0 for the payer's
+	// own USDC. Non-zero expects openFromGrant() rather than open().
+	GrantID uint64
 	// MaxPrice is the expected ticket.max_price (microUSDC).
 	MaxPrice uint64
 	// NodeSigningAddr is the serving node's signing address. In the
@@ -106,6 +111,12 @@ type OpenGroupSpec struct {
 	OperatorID uint64
 	// NodeID is the expected node id (within OperatorID).
 	NodeID uint64
+	// GrantID is the spending grant the payer agreed to pay from, 0 for its own
+	// USDC. It comes from the payer's config, never from the node: a node that
+	// named another grant this key is on would spend that one's money. Non-zero
+	// expects group[0] to be the payer's approveGrantSpend() and group[1]
+	// openFromGrant().
+	GrantID uint64
 	// MaxPrice is the expected ticket.max_price (microUSDC). Both the
 	// app-call's maxPrice arg and the usdcPayment's assetAmount must
 	// equal this value.
@@ -149,9 +160,11 @@ type OpenGroupSpec struct {
 //  2. ApplicationID == spec.AppID.
 //  3. Sender == spec.NodeSigningAddr — the consensus-verified
 //     authentication that authorises the args.
-//  4. First application arg is the open() method selector.
+//  4. First application arg is the open() method selector, or
+//     openFromGrant()'s when spec names a grant.
 //  5. ABI-encoded ticketId / operatorId / nodeId / payerAddr / maxPrice
-//     args (positions 1..5 after the selector) match spec.
+//     args (positions 1..5 after the selector) match spec. openFromGrant()
+//     has grantId where open() has payerAddr.
 //
 // The payment sibling is intentionally NOT checked here. The group is
 // [usdcPayment, open()], and open()'s TEAL checks gtxn[0]'s receiver, asset,
@@ -175,9 +188,12 @@ func VerifyOpenAppCall(stx types.SignedTxn, spec OpenAppCallSpec) error {
 	if len(app.ApplicationArgs) < 1 {
 		return openReject("open.args", "escrow: open app call missing application args")
 	}
-	openSelector, err := MethodSelector("open")
-	if err != nil {
-		return fmt.Errorf("escrow: load open selector: %w", err)
+	openSelector := openFromGrantMethod.GetSelector()
+	if spec.GrantID == 0 {
+		var err error
+		if openSelector, err = MethodSelector("open"); err != nil {
+			return fmt.Errorf("escrow: load open selector: %w", err)
+		}
 	}
 	if !bytes.Equal(app.ApplicationArgs[0], openSelector) {
 		return openReject("open.selector", "escrow: open app call selector = %x, want %x", app.ApplicationArgs[0], openSelector)
@@ -190,7 +206,7 @@ func VerifyOpenAppCall(stx types.SignedTxn, spec OpenAppCallSpec) error {
 	//   1: ticketId (byte[])
 	//   2: operatorId (uint64)
 	//   3: nodeId (uint64)
-	//   4: payerAddr (address)
+	//   4: payerAddr (address), or openFromGrant()'s grantId (uint64)
 	//   5: maxPrice (uint64)
 	//   6: expiresAt (uint64)
 	//   7: settlementGraceSeconds (uint64)
@@ -199,6 +215,7 @@ func VerifyOpenAppCall(stx types.SignedTxn, spec OpenAppCallSpec) error {
 		argOperatorID = 2
 		argNodeID     = 3
 		argPayerAddr  = 4
+		argGrantID    = 4
 		argMaxPrice   = 5
 	)
 	if len(app.ApplicationArgs) <= argMaxPrice {
@@ -213,7 +230,11 @@ func VerifyOpenAppCall(stx types.SignedTxn, spec OpenAppCallSpec) error {
 	if err := checkABIUint64(app.ApplicationArgs[argNodeID], spec.NodeID, "nodeId"); err != nil {
 		return err
 	}
-	if err := checkABIAddress(app.ApplicationArgs[argPayerAddr], spec.PayerAddr, "payerAddr"); err != nil {
+	if spec.GrantID != 0 {
+		if err := checkABIUint64(app.ApplicationArgs[argGrantID], spec.GrantID, "grantId"); err != nil {
+			return err
+		}
+	} else if err := checkABIAddress(app.ApplicationArgs[argPayerAddr], spec.PayerAddr, "payerAddr"); err != nil {
 		return err
 	}
 	if err := checkABIUint64(app.ApplicationArgs[argMaxPrice], spec.MaxPrice, "maxPrice"); err != nil {
@@ -232,7 +253,8 @@ func VerifyOpenAppCall(stx types.SignedTxn, spec OpenAppCallSpec) error {
 //  3. group[0] is an AssetTransfer with no rekey_to, asset_close_to,
 //     asset_sender, close_remainder_to, note or lease, and fee == 0; sender ==
 //     spec.PayerAddr; assetReceiver == spec.AppAddress; xferAsset ==
-//     spec.UsdcAssetID; amount == spec.MaxPrice.
+//     spec.UsdcAssetID; amount == spec.MaxPrice. On a grant it is instead the
+//     agent's approveGrantSpend() call and nothing else (verifyGrantApproval).
 //  4. group[1] passes VerifyOpenAppCall against the matching subset
 //     of spec — including sender == spec.NodeSigningAddr — and is NoOp.
 //  5. group[1]'s expiresAt / settlementGraceSeconds ABI args match
@@ -264,8 +286,112 @@ func VerifyOpenGroup(group []types.SignedTxn, spec OpenGroupSpec) error {
 		return openReject("group.id", "escrow: open group id does not commit to its members")
 	}
 
-	// Member 0: usdcPayment (AssetTransfer), payer-signed, fee=0.
-	axfer := group[0].Txn
+	// Member 0: the one the payer signs.
+	verifyPayer := verifyUsdcPayment
+	if spec.GrantID != 0 {
+		verifyPayer = verifyGrantApproval
+	}
+	if err := verifyPayer(group[0].Txn, spec); err != nil {
+		return err
+	}
+
+	// Member 1: Application call. Delegate to VerifyOpenAppCall so the
+	// app-call rule lives in one place.
+	if err := VerifyOpenAppCall(group[1], OpenAppCallSpec{
+		AppID:           spec.AppID,
+		TicketIDRaw:     spec.TicketIDRaw,
+		OperatorID:      spec.OperatorID,
+		NodeID:          spec.NodeID,
+		PayerAddr:       spec.PayerAddr,
+		GrantID:         spec.GrantID,
+		MaxPrice:        spec.MaxPrice,
+		NodeSigningAddr: spec.NodeSigningAddr,
+	}); err != nil {
+		return err
+	}
+	// ClearState runs the clear program instead of approval, so open() never
+	// executes: the group still commits and the payer's USDC lands in the app
+	// account with no ticket box behind it, hence nothing to refund. Any
+	// account can opt in (depositMbr allows OptIn), so the node's signing key
+	// can set this up. Payer-side only: on the node's own admission path the
+	// node authored the call.
+	if oc := group[1].Txn.OnCompletion; oc != types.NoOpOC {
+		return openReject("open.onComplete", "escrow: open[1] on_complete = %d, want NoOp (%d)", oc, types.NoOpOC)
+	}
+
+	// Window args (positions 6/7 after the selector — see the arg layout in
+	// VerifyOpenAppCall). Checked only on the full-group (payer-side) path:
+	// the node's admission verifier skips them because the node authored and
+	// consensus-signed the very txn it is checking, but for the payer these
+	// are counterparty-authored — expiresAt must match the signed ticket and
+	// settlementGraceSeconds is pinned (0 from reference callers) so the
+	// refundInactive deadline D = expires_at + grace is what the payer's
+	// refund logic computes.
+	const (
+		argExpiresAt       = 6
+		argSettlementGrace = 7
+	)
+	args := group[1].Txn.ApplicationArgs
+	if len(args) <= argSettlementGrace {
+		return openReject("open.args", "escrow: open app call has %d args, want ≥ %d", len(args), argSettlementGrace+1)
+	}
+	if err := checkABIUint64(args[argExpiresAt], spec.ExpiresAt, "expiresAt"); err != nil {
+		return err
+	}
+	return checkABIUint64(args[argSettlementGrace], spec.SettlementGraceSeconds, "settlementGraceSeconds")
+}
+
+// verifyGrantApproval checks the agent's member of a grant open: a fee-0 NoOp
+// approveGrantSpend() call to our app, and nothing else. openFromGrant()'s TEAL
+// rejects most of what this does, but only when gtxn[1] really is that call, so
+// this is the defense and the TEAL the backstop, as with verifyUsdcPayment. An
+// app call can also carry programs, references and spare arguments, which the
+// honest composer never sets and the agent would be publishing under its
+// signature, so everything past the selector is refused.
+func verifyGrantApproval(call types.Transaction, spec OpenGroupSpec) error {
+	if call.Type != types.ApplicationCallTx {
+		return openReject("payer.type", "escrow: open[0] type = %q, want %q", call.Type, types.ApplicationCallTx)
+	}
+	if uint64(call.ApplicationID) != spec.AppID {
+		return openReject("payer.appId", "escrow: open[0] app_id = %d, want %d", call.ApplicationID, spec.AppID)
+	}
+	if !call.RekeyTo.IsZero() {
+		return openReject("payer.rekeyTo", "escrow: open[0] rekey_to = %s, want none (account-takeover attempt)", call.RekeyTo)
+	}
+	// A ClearState never reaches the approval program: it would drop an
+	// agent's own deposit, if it has one, and approve nothing.
+	if call.OnCompletion != types.NoOpOC {
+		return openReject("payer.onComplete", "escrow: open[0] on_complete = %d, want NoOp (%d)", call.OnCompletion, types.NoOpOC)
+	}
+	if call.Fee != 0 {
+		return openReject("payer.fee", "escrow: open[0] fee = %d, want 0", call.Fee)
+	}
+	if len(call.Note) != 0 {
+		return openReject("payer.note", "escrow: open[0] note = %d bytes, want none", len(call.Note))
+	}
+	if call.Lease != ([32]byte{}) {
+		return openReject("payer.lease", "escrow: open[0] lease = %x, want none", call.Lease)
+	}
+	if call.Sender != spec.PayerAddr {
+		return openReject("payer.sender", "escrow: open[0] sender = %s, want payer %s", call.Sender, spec.PayerAddr)
+	}
+	if len(call.ApplicationArgs) != 1 {
+		return openReject("payer.args", "escrow: open[0] has %d args, want 1", len(call.ApplicationArgs))
+	}
+	if want := approveGrantSpendMethod.GetSelector(); !bytes.Equal(call.ApplicationArgs[0], want) {
+		return openReject("payer.selector", "escrow: open[0] selector = %x, want %x", call.ApplicationArgs[0], want)
+	}
+	rest := call
+	rest.Header, rest.Type, rest.ApplicationID, rest.ApplicationArgs = types.Header{}, "", 0, nil
+	if !bytes.Equal(msgpack.Encode(rest), msgpack.Encode(types.Transaction{})) {
+		return openReject("payer.foreignFields", "escrow: open[0] carries fields approveGrantSpend does not use")
+	}
+	return nil
+}
+
+// verifyUsdcPayment checks the payer's member of a wallet open: a fee-0
+// transfer of max_price USDC to the app, and nothing else.
+func verifyUsdcPayment(axfer types.Transaction, spec OpenGroupSpec) error {
 	if axfer.Type != types.AssetTransferTx {
 		return openReject("payer.type", "escrow: open[0] type = %q, want %q", axfer.Type, types.AssetTransferTx)
 	}
@@ -326,50 +452,7 @@ func VerifyOpenGroup(group []types.SignedTxn, spec OpenGroupSpec) error {
 	if axfer.AssetAmount != spec.MaxPrice {
 		return openReject("payer.amount", "escrow: open[0] asset_amount = %d, want max_price = %d", axfer.AssetAmount, spec.MaxPrice)
 	}
-
-	// Member 1: Application call. Delegate to VerifyOpenAppCall so the
-	// app-call rule lives in one place.
-	if err := VerifyOpenAppCall(group[1], OpenAppCallSpec{
-		AppID:           spec.AppID,
-		TicketIDRaw:     spec.TicketIDRaw,
-		OperatorID:      spec.OperatorID,
-		NodeID:          spec.NodeID,
-		PayerAddr:       spec.PayerAddr,
-		MaxPrice:        spec.MaxPrice,
-		NodeSigningAddr: spec.NodeSigningAddr,
-	}); err != nil {
-		return err
-	}
-	// ClearState runs the clear program instead of approval, so open() never
-	// executes: the group still commits and the payer's USDC lands in the app
-	// account with no ticket box behind it, hence nothing to refund. Any
-	// account can opt in (depositMbr allows OptIn), so the node's signing key
-	// can set this up. Payer-side only: on the node's own admission path the
-	// node authored the call.
-	if oc := group[1].Txn.OnCompletion; oc != types.NoOpOC {
-		return openReject("open.onComplete", "escrow: open[1] on_complete = %d, want NoOp (%d)", oc, types.NoOpOC)
-	}
-
-	// Window args (positions 6/7 after the selector — see the arg layout in
-	// VerifyOpenAppCall). Checked only on the full-group (payer-side) path:
-	// the node's admission verifier skips them because the node authored and
-	// consensus-signed the very txn it is checking, but for the payer these
-	// are counterparty-authored — expiresAt must match the signed ticket and
-	// settlementGraceSeconds is pinned (0 from reference callers) so the
-	// refundInactive deadline D = expires_at + grace is what the payer's
-	// refund logic computes.
-	const (
-		argExpiresAt       = 6
-		argSettlementGrace = 7
-	)
-	args := group[1].Txn.ApplicationArgs
-	if len(args) <= argSettlementGrace {
-		return openReject("open.args", "escrow: open app call has %d args, want ≥ %d", len(args), argSettlementGrace+1)
-	}
-	if err := checkABIUint64(args[argExpiresAt], spec.ExpiresAt, "expiresAt"); err != nil {
-		return err
-	}
-	return checkABIUint64(args[argSettlementGrace], spec.SettlementGraceSeconds, "settlementGraceSeconds")
+	return nil
 }
 
 // checkABIByteSlice verifies that raw equals ABI-encoded want where

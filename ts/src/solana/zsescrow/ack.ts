@@ -46,6 +46,8 @@ export interface AckSpec {
     /** The payer's own record of the ticket, 16 bytes, never the receipt's, which the node writes. */
     ticketId: Uint8Array
     receipt?: UsageReceipt
+    /** The spending grant the payer opened the ticket from, absent for its own USDC: where the ack must send the refund. */
+    grant?: PublicKey
     /**
      * The Config's treasury, whose USDC account the ack may pass for a refund
      * the payer's account can't take. Absent, or the default key, accepts only
@@ -85,7 +87,7 @@ export function verifyRelayedAck(d: Deployment, message: Uint8Array, spec: AckSp
     const { ixs, rest } = payerMessage(message, spec.payer, fail, () => {}, kind)
     if (rest.length !== 1) fail('instructions.shape', `${rest.length} acks after compute budget, want one`)
     const claim = receiptClaim('ack.receipt', spec.ticketId, spec.receipt, fail)
-    const e = { submitter: spec.payer, operatorId: spec.operatorId, nodeId: spec.nodeId, ticketId: spec.ticketId, payer: spec.payer, treasury: spec.treasury }
+    const e = { submitter: spec.payer, operatorId: spec.operatorId, nodeId: spec.nodeId, ticketId: spec.ticketId, payer: spec.payer, grant: spec.grant, treasury: spec.treasury }
     matchEnding('ack', ixs[ixs.length - 1]!, (e, c) => d.ack(e, c), e, claim, fail)
 }
 

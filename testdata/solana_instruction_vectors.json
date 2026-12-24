@@ -19,6 +19,10 @@
         "pubkey": "7vJDrxN46rmZXKAuVyv2ZRCNRMyRn3d25B5P2pkFcvrn",
         "seed": 19
       },
+      "grant_agent": {
+        "pubkey": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT",
+        "seed": 23
+      },
       "node1_signing": {
         "pubkey": "oapfTk8FG2np1vSoGANkbijWiQApHZMFAytSdCoass9",
         "seed": 14
@@ -2452,6 +2456,452 @@
       "data_base64": "ZTmq2S4Cm0U=",
       "discriminator_hex": "6539aad92e029b45",
       "instruction": "close_rent_pool",
+      "program": "ok"
+    },
+    {
+      "accounts": [
+        {
+          "is_signer": true,
+          "is_writable": true,
+          "name": "owner",
+          "pubkey": "AoVsGaj8MSJ6xwKxfFxo9iZWH3enC8RRTXKH2fx2F8os"
+        },
+        {
+          "is_signer": false,
+          "is_writable": false,
+          "name": "config",
+          "pubkey": "3rVjuc7SGmuoEH39tXujSZxTrSQKitiLifUCfvgfTS7o"
+        },
+        {
+          "is_signer": false,
+          "is_writable": true,
+          "name": "grant",
+          "pubkey": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN"
+        },
+        {
+          "is_signer": false,
+          "is_writable": false,
+          "name": "system_program",
+          "pubkey": "11111111111111111111111111111111"
+        }
+      ],
+      "args": {
+        "daily_limit": "6000000",
+        "expires_at": "1792766063",
+        "id": "7",
+        "operators": [
+          "0",
+          "1",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0",
+          "9"
+        ]
+      },
+      "case": "create_grant",
+      "data_base64": "E3ew3y2O4ZwHAAAAAAAAAG9w22oAAAAAgI1bAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAkAAAAAAAAA",
+      "discriminator_hex": "1377b0df2d8ee19c",
+      "instruction": "create_grant",
+      "program": "ok"
+    },
+    {
+      "accounts": [
+        {
+          "is_signer": true,
+          "is_writable": true,
+          "name": "owner",
+          "pubkey": "AoVsGaj8MSJ6xwKxfFxo9iZWH3enC8RRTXKH2fx2F8os"
+        },
+        {
+          "is_signer": false,
+          "is_writable": true,
+          "name": "grant",
+          "pubkey": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN"
+        },
+        {
+          "is_signer": false,
+          "is_writable": true,
+          "name": "grant_key",
+          "pubkey": "21hWcsUyRz3pxyqC1tr9fJgJgpQW1KHxemPPsp3sGApu"
+        },
+        {
+          "is_signer": false,
+          "is_writable": false,
+          "name": "system_program",
+          "pubkey": "11111111111111111111111111111111"
+        }
+      ],
+      "args": {
+        "agent": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT",
+        "limits": {
+          "daily_limit": "5000000",
+          "expires_at": "1792766063",
+          "max_open_tickets": "4",
+          "max_per_ticket": "250000",
+          "total_limit": "8000000"
+        }
+      },
+      "case": "add_grant_key",
+      "data_base64": "HgXlRmhfm3gx3r5V03xyJ2ixNxMcqmCHCAsuC2C5S9eF0UV1z6SYvG9w22oAAAAAkNADAAAAAABAS0wAAAAAAAASegAAAAAABAAAAAAAAAA=",
+      "discriminator_hex": "1e05e546685f9b78",
+      "instruction": "add_grant_key",
+      "program": "ok"
+    },
+    {
+      "accounts": [
+        {
+          "is_signer": true,
+          "is_writable": true,
+          "name": "owner",
+          "pubkey": "AoVsGaj8MSJ6xwKxfFxo9iZWH3enC8RRTXKH2fx2F8os"
+        },
+        {
+          "is_signer": false,
+          "is_writable": true,
+          "name": "grant",
+          "pubkey": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN"
+        },
+        {
+          "is_signer": false,
+          "is_writable": true,
+          "name": "grant_key",
+          "pubkey": "21hWcsUyRz3pxyqC1tr9fJgJgpQW1KHxemPPsp3sGApu"
+        }
+      ],
+      "args": {
+        "limits": {
+          "daily_limit": "5000000",
+          "expires_at": "1792766063",
+          "max_open_tickets": "4",
+          "max_per_ticket": "500000",
+          "total_limit": "8000000"
+        }
+      },
+      "case": "update_grant_key",
+      "data_base64": "4d4/XEwiqS1vcNtqAAAAACChBwAAAAAAQEtMAAAAAAAAEnoAAAAAAAQAAAAAAAAA",
+      "discriminator_hex": "e1de3f5c4c22a92d",
+      "instruction": "update_grant_key",
+      "program": "ok"
+    },
+    {
+      "accounts": [
+        {
+          "is_signer": true,
+          "is_writable": false,
+          "name": "owner",
+          "pubkey": "AoVsGaj8MSJ6xwKxfFxo9iZWH3enC8RRTXKH2fx2F8os"
+        },
+        {
+          "is_signer": false,
+          "is_writable": true,
+          "name": "grant",
+          "pubkey": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN"
+        }
+      ],
+      "args": {
+        "daily_limit": "5000000",
+        "expires_at": "1792766063",
+        "operators": [
+          "0",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ]
+      },
+      "case": "update_grant",
+      "data_base64": "tt0wrxucpl1vcNtqAAAAAEBLTAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+      "discriminator_hex": "b6dd30af1b9ca65d",
+      "instruction": "update_grant",
+      "program": "ok"
+    },
+    {
+      "accounts": [
+        {
+          "is_signer": true,
+          "is_writable": true,
+          "name": "node_signer",
+          "pubkey": "oapfTk8FG2np1vSoGANkbijWiQApHZMFAytSdCoass9"
+        },
+        {
+          "is_signer": true,
+          "is_writable": false,
+          "name": "agent",
+          "pubkey": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT"
+        },
+        {
+          "is_signer": false,
+          "is_writable": false,
+          "name": "config",
+          "pubkey": "3rVjuc7SGmuoEH39tXujSZxTrSQKitiLifUCfvgfTS7o"
+        },
+        {
+          "is_signer": false,
+          "is_writable": false,
+          "name": "operator",
+          "pubkey": "6o37n5UrX3mAbyGgS9qEpekVt9Qsmv4fsJDo1FrSn6nG"
+        },
+        {
+          "is_signer": false,
+          "is_writable": true,
+          "name": "node",
+          "pubkey": "JAyhLWcPBtbmj3TePScoKmaR1uMYVcpYvz1yV1FNtS6C"
+        },
+        {
+          "is_signer": false,
+          "is_writable": true,
+          "name": "vault",
+          "pubkey": "ELJZoLaH667BbaHW8M7NXxUbmcnjVfRJSSLz1Sk9V11W"
+        },
+        {
+          "is_signer": false,
+          "is_writable": true,
+          "name": "ticket",
+          "pubkey": "39CsJC2QparUfcR1DpAkyorRW5TUbgNfTEsikWrUMQzr"
+        },
+        {
+          "is_signer": false,
+          "is_writable": true,
+          "name": "grant",
+          "pubkey": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN"
+        },
+        {
+          "is_signer": false,
+          "is_writable": true,
+          "name": "grant_key",
+          "pubkey": "21hWcsUyRz3pxyqC1tr9fJgJgpQW1KHxemPPsp3sGApu"
+        },
+        {
+          "is_signer": false,
+          "is_writable": true,
+          "name": "grant_usdc",
+          "pubkey": "ByFjyXfWha8pLSRmb9NZPP9vAkcSnB97FTPdKB2vBnVb"
+        },
+        {
+          "is_signer": false,
+          "is_writable": false,
+          "name": "usdc_mint",
+          "pubkey": "6JhaGdekBjU2RfiYWSjYdQAibx4LfSfTNFEeMUHnUVz7"
+        },
+        {
+          "is_signer": false,
+          "is_writable": false,
+          "name": "token_program",
+          "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "is_signer": false,
+          "is_writable": false,
+          "name": "system_program",
+          "pubkey": "11111111111111111111111111111111"
+        },
+        {
+          "is_signer": false,
+          "is_writable": false,
+          "name": "instructions",
+          "pubkey": "Sysvar1nstructions1111111111111111111111111"
+        }
+      ],
+      "args": {
+        "expires_at": "1790174363",
+        "grace": 0,
+        "max_price": "250000",
+        "ticket_id": "70707070707070707070707070707070"
+      },
+      "case": "open_from_grant",
+      "data_base64": "5Oa5m0yYdlZwcHBwcHBwcHBwcHBwcHBwkNADAAAAAACb5LNqAAAAAAAAAAA=",
+      "discriminator_hex": "e4e6b99b4c987656",
+      "instruction": "open_from_grant",
+      "program": "ok"
+    },
+    {
+      "accounts": [
+        {
+          "is_signer": true,
+          "is_writable": false,
+          "name": "signer",
+          "pubkey": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT"
+        },
+        {
+          "is_signer": false,
+          "is_writable": false,
+          "name": "grant",
+          "pubkey": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN"
+        },
+        {
+          "is_signer": false,
+          "is_writable": true,
+          "name": "grant_key",
+          "pubkey": "21hWcsUyRz3pxyqC1tr9fJgJgpQW1KHxemPPsp3sGApu"
+        }
+      ],
+      "args": {},
+      "case": "revoke_grant_key",
+      "data_base64": "ez5r4/yk7oc=",
+      "discriminator_hex": "7b3e6be3fca4ee87",
+      "instruction": "revoke_grant_key",
+      "program": "ok"
+    },
+    {
+      "accounts": [
+        {
+          "is_signer": true,
+          "is_writable": true,
+          "name": "owner",
+          "pubkey": "AoVsGaj8MSJ6xwKxfFxo9iZWH3enC8RRTXKH2fx2F8os"
+        },
+        {
+          "is_signer": false,
+          "is_writable": true,
+          "name": "grant",
+          "pubkey": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN"
+        },
+        {
+          "is_signer": false,
+          "is_writable": true,
+          "name": "grant_key",
+          "pubkey": "21hWcsUyRz3pxyqC1tr9fJgJgpQW1KHxemPPsp3sGApu"
+        }
+      ],
+      "args": {},
+      "case": "delete_grant_key",
+      "data_base64": "LTmLYCevaF0=",
+      "discriminator_hex": "2d398b6027af685d",
+      "instruction": "delete_grant_key",
+      "program": "ok"
+    },
+    {
+      "accounts": [
+        {
+          "is_signer": true,
+          "is_writable": false,
+          "name": "owner",
+          "pubkey": "AoVsGaj8MSJ6xwKxfFxo9iZWH3enC8RRTXKH2fx2F8os"
+        },
+        {
+          "is_signer": false,
+          "is_writable": true,
+          "name": "grant",
+          "pubkey": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN"
+        }
+      ],
+      "args": {},
+      "case": "revoke_grant",
+      "data_base64": "hrQ5J5gHmmI=",
+      "discriminator_hex": "86b4392798079a62",
+      "instruction": "revoke_grant",
+      "program": "ok"
+    },
+    {
+      "accounts": [
+        {
+          "is_signer": true,
+          "is_writable": true,
+          "name": "owner",
+          "pubkey": "AoVsGaj8MSJ6xwKxfFxo9iZWH3enC8RRTXKH2fx2F8os"
+        },
+        {
+          "is_signer": false,
+          "is_writable": false,
+          "name": "config",
+          "pubkey": "3rVjuc7SGmuoEH39tXujSZxTrSQKitiLifUCfvgfTS7o"
+        },
+        {
+          "is_signer": false,
+          "is_writable": true,
+          "name": "grant",
+          "pubkey": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN"
+        },
+        {
+          "is_signer": false,
+          "is_writable": true,
+          "name": "grant_usdc",
+          "pubkey": "ByFjyXfWha8pLSRmb9NZPP9vAkcSnB97FTPdKB2vBnVb"
+        },
+        {
+          "is_signer": false,
+          "is_writable": true,
+          "name": "owner_usdc",
+          "pubkey": "BXJf8BgCRaTr3rtvP5JGToNoNLGJngELu6hkyxaMcgww"
+        },
+        {
+          "is_signer": false,
+          "is_writable": false,
+          "name": "usdc_mint",
+          "pubkey": "6JhaGdekBjU2RfiYWSjYdQAibx4LfSfTNFEeMUHnUVz7"
+        },
+        {
+          "is_signer": false,
+          "is_writable": false,
+          "name": "token_program",
+          "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": {
+        "lamports": "1000",
+        "usdc_amount": "1000000"
+      },
+      "case": "withdraw_grant",
+      "data_base64": "Ksc3PAK/n8ZAQg8AAAAAAOgDAAAAAAAA",
+      "discriminator_hex": "2ac7373c02bf9fc6",
+      "instruction": "withdraw_grant",
+      "program": "ok"
+    },
+    {
+      "accounts": [
+        {
+          "is_signer": true,
+          "is_writable": true,
+          "name": "owner",
+          "pubkey": "AoVsGaj8MSJ6xwKxfFxo9iZWH3enC8RRTXKH2fx2F8os"
+        },
+        {
+          "is_signer": false,
+          "is_writable": false,
+          "name": "config",
+          "pubkey": "3rVjuc7SGmuoEH39tXujSZxTrSQKitiLifUCfvgfTS7o"
+        },
+        {
+          "is_signer": false,
+          "is_writable": true,
+          "name": "grant",
+          "pubkey": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN"
+        },
+        {
+          "is_signer": false,
+          "is_writable": true,
+          "name": "grant_usdc",
+          "pubkey": "ByFjyXfWha8pLSRmb9NZPP9vAkcSnB97FTPdKB2vBnVb"
+        },
+        {
+          "is_signer": false,
+          "is_writable": true,
+          "name": "owner_usdc",
+          "pubkey": "BXJf8BgCRaTr3rtvP5JGToNoNLGJngELu6hkyxaMcgww"
+        },
+        {
+          "is_signer": false,
+          "is_writable": false,
+          "name": "usdc_mint",
+          "pubkey": "6JhaGdekBjU2RfiYWSjYdQAibx4LfSfTNFEeMUHnUVz7"
+        },
+        {
+          "is_signer": false,
+          "is_writable": false,
+          "name": "token_program",
+          "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": {},
+      "case": "close_grant",
+      "data_base64": "Rhbdb6v9J9k=",
+      "discriminator_hex": "4616dd6fabfd27d9",
+      "instruction": "close_grant",
       "program": "ok"
     },
     {

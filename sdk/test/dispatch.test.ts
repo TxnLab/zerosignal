@@ -18,6 +18,7 @@ import {
     acceptedEpochs,
     verifyCredit,
 } from '@txnlab/zs-proto/freecredit'
+import type { Grant, GrantKey, GrantReason } from '@txnlab/zs-proto/grant'
 import { MIN_SIGNER_SPENDABLE_MICROALGOS } from '@txnlab/zs-proto/selection'
 import type { ReserveRequest } from '@txnlab/zs-proto/ticket'
 import { PROTO_VERSION } from '@txnlab/zs-proto/wire'
@@ -25,19 +26,22 @@ import { PROTO_VERSION } from '@txnlab/zs-proto/wire'
 import { IDAffinity } from '../src/affinity.js'
 import { dispatchDepsOf } from '../src/client-parts.js'
 import { Client } from '../src/client.js'
+import { retryable } from '../src/codes.js'
 import { DuplicateTicketError, type SpendGuard } from '../src/config.js'
 import { type DispatchDeps, type SealedRun, dispatch } from '../src/dispatch.js'
 import type { ZsError } from '../src/errors.js'
 import type { Event } from '../src/events.js'
+import { GrantPayer } from '../src/grant.js'
 import { MbrDepositUnaffordableError } from '../src/mbr.js'
 import { RentDepositUnaffordableError } from '../src/solana/rent.js'
 import type { ModelCapacity, Operator } from '../src/operator.js'
-import type { RegistryProvider, Reserved, ReserveClient } from '../src/parts.js'
+import type { GrantReading, RegistryProvider, Reserved, ReserveClient } from '../src/parts.js'
 import type { PickDeps } from '../src/pick.js'
-import type { LogAttrs, Signer } from '../src/ports.js'
+import { type LogAttrs, type Signer, discardLogger } from '../src/ports.js'
 import {
     BadReserveEnvelopeError,
     BusyError,
+    GrantRefusalError,
     NoEphemeralError,
     PayerRefusalError,
     ReserveHTTPError,
@@ -2499,6 +2503,211 @@ describe('a free credit', () => {
         await h.run(chat())
         expect(sent(h.rc.calls.at(-1)!)).toBeDefined()
         expect(store.held()).toBe(want)
+    })
+})
+
+// The dispatch cases of go/zs grant_test.go.
+describe('a spending grant', () => {
+    const HOUR_FROM_EPOCH = 1_000_000n
+    const grant = (over: Partial<Grant> = {}): Grant => ({
+        active: true,
+        expiresAt: HOUR_FROM_EPOCH,
+        dailyLimit: 1_000_000_000n,
+        windowStart: 0n,
+        windowSpent: 0n,
+        operators: [],
+        balance: 1_000_000_000n,
+        freeSlots: 10n,
+        ...over,
+    })
+    const key = (over: Partial<GrantKey> = {}): GrantKey => ({
+        active: true,
+        expiresAt: HOUR_FROM_EPOCH,
+        maxPerTicket: 1_000_000_000n,
+        dailyLimit: 1_000_000_000n,
+        windowStart: 0n,
+        windowSpent: 0n,
+        totalLimit: 1_000_000_000n,
+        totalSpent: 0n,
+        maxOpenTickets: 10n,
+        openTickets: 0n,
+        ...over,
+    })
+
+    /**
+     * harness over a wallet that pays from grant 7, in good standing, approving
+     * every operator and far from every limit. change is what happens on chain
+     * after the first read.
+     */
+    function granted(ops: Operator[], o: HarnessOptions = {}) {
+        const w = {
+            reads: 0,
+            reading: { grant: grant(), key: key() } as GrantReading,
+            change: undefined as GrantReading | Error | undefined,
+            payerAddr: () => 'PAYER',
+            open: () => Promise.reject(new Error('unused')),
+            grantId: () => '7',
+            readGrant: async () => {
+                if (++w.reads === 1 || w.change === undefined) return w.reading
+                if (w.change instanceof Error) throw w.change
+                return w.change
+            },
+        }
+        // The harness's own clock starts here, and the grant's reads age by it.
+        const payer = GrantPayer.of(w, () => 1_000_000, discardLogger)!
+        const h = harness(ops, { ...o, deps: { wallet: w, grant: payer, sweepDelay: () => 0, retryBudget: 1500, ...o.deps } })
+        return { ...h, w }
+    }
+
+    const priced = (id: number, over: Partial<Operator> = {}) => withCap(op(id, over), { inputUsdPer1m: 1, outputUsdPer1m: 2 })
+    const free = (id: number) => withCap(op(id), {})
+
+    it('is named on every reserve, and none by a payer with its own funds', async () => {
+        const h = granted([priced(1)])
+        await h.run(chat())
+        expect(h.rc.calls.map((c) => c.req.grant_id)).toEqual(['7'])
+        const own = harness([priced(1)])
+        await own.run(chat())
+        expect(own.rc.calls).toHaveLength(1)
+        expect(own.rc.calls[0]!.req).not.toHaveProperty('grant_id')
+    })
+
+    // On a fresh read each time, so the owner's fix takes effect at once.
+    it.each([
+        ['grant_key_revoked', { grant: grant(), key: key({ active: false }) }],
+        ['grant_key_not_found', { grant: grant(), key: null }],
+        ['grant_expired', { grant: grant({ expiresAt: 1n }), key: key() }],
+        ['grant_not_found', { grant: null, key: key() }],
+    ] as [string, GrantReading][])('in bad standing asks no node: %s', async (code, reading) => {
+        const h = granted([priced(1)])
+        h.w.reading = reading
+        const em = await h.run(chat())
+        expect(em.failed).toMatchObject({ code, kind: 'funds' })
+        expect(retryable(em.failed!)).toBe(false)
+        expect(em.failed!.message).toContain('spending grant 7')
+        expect(h.rc.calls).toEqual([])
+        expect(h.w.reads).toBe(1)
+        h.w.reading = { grant: grant(), key: key() }
+        em.failed = undefined as never
+        await h.run(chat())
+        expect(h.rc.calls).toHaveLength(1)
+        expect(h.w.reads).toBe(2)
+    })
+
+    // A node the grant can't pay is passed over unasked, and when that leaves
+    // none the request ends with why.
+    const old = priced(1, { protoVersion: '9.15' })
+    it.each([
+        ['an old node', [], [old], [], 'no_grant_capacity', 'no_route'],
+        ["an operator the owner didn't approve", [9n], [priced(2)], [], 'grant_operator_not_approved', 'funds'],
+        ['a free offer', [], [free(3)], [], 'grant_free_ticket', 'funds'],
+        ['an unapproved operator says more than an old node', [1n], [old, priced(2)], [], 'grant_operator_not_approved', 'funds'],
+        ['the one it can pay', [2n, 3n], [old, priced(2), free(3)], [2], 'grant_free_ticket', 'funds'],
+    ] as [string, bigint[], Operator[], number[], string, string][])(
+        'passes over nodes it cannot pay: %s',
+        async (_name, operators, ops, asked, code, kind) => {
+            const h = granted(ops, { answer: async () => Promise.reject(new ReserveHTTPError({ status: 400, code: 'invalid_reserve' })) })
+            h.w.reading = { grant: grant({ operators }), key: key() }
+            const em = await h.run(chat())
+            expect(em.failed).toMatchObject({ code, kind })
+            expect(ids(h.rc.calls)).toEqual(asked)
+        },
+    )
+
+    // A turn that ended for the operators the grant approves is not repeated
+    // from the same read: the owner's approval takes effect on the next one.
+    it('takes an approval at once', async () => {
+        const h = granted([priced(2)])
+        h.w.reading = { grant: grant({ operators: [9n] }), key: key() }
+        expect((await h.run(chat())).failed).toMatchObject({ code: 'grant_operator_not_approved' })
+        h.w.reading = { grant: grant({ operators: [2n] }), key: key() }
+        await h.run(chat())
+        expect(ids(h.rc.calls)).toEqual([2])
+    })
+
+    // A node the grant can't pay is reported as that, not as a gap in the relay
+    // fleet or a tool no node offers: the first is decided before a relay is
+    // picked for it, and the second is not known of a node never asked.
+    it.each([
+        ['no relay for it either', [priced(2)], { privacy: 'relay_required' }, chat(), '/v1/chat/completions'],
+        [
+            'the only one with the tool',
+            [priced(1), priced(2)],
+            {},
+            `{"model":"${MODEL}","input":[{"role":"user","content":"hi"}],"max_output_tokens":50,"tool_budgets":{"zs_image_generation":{"max_n":1}}}`,
+            '/v1/responses',
+        ],
+    ] as [string, Operator[], Partial<DispatchDeps>, string, '/v1/chat/completions' | '/v1/responses'][])(
+        'is blamed for the nodes it kept out: %s',
+        async (_name, ops, deps, body, endpoint) => {
+            const h = granted(ops, { deps })
+            h.w.reading = { grant: grant({ operators: [1n] }), key: key() }
+            const em = await h.run(body, { endpoint })
+            expect(em.failed).toMatchObject({ code: 'grant_operator_not_approved' })
+            expect(h.rc.calls).toEqual([])
+        },
+    )
+
+    // A node's refusal goes on to the next node, and is what the request ends
+    // with if none serves. The payer stops only when its own read agrees that
+    // no node would do otherwise: one node could end every turn on its word
+    // alone. A busy or unreachable node may still serve, so the grant isn't
+    // blamed.
+    const refusal = (reason?: GrantReason) => () => new GrantRefusalError(reason)
+    const limit = refusal('grant_key_ticket_limit')
+    const revoked = refusal('grant_revoked')
+    const tooMany = refusal('grant_key_too_many_tickets')
+    const isRevoked: GrantReading = { grant: grant({ active: false }), key: key() }
+    const isFull: GrantReading = { grant: grant(), key: key({ openTickets: 10n }) }
+    it.each([
+        ['over a limit at both', limit, refusal('grant_daily_limit'), undefined, 'grant_key_ticket_limit', 'funds', 1],
+        [
+            'over a limit, then refused otherwise',
+            limit,
+            () => new ReserveHTTPError({ status: 400, code: 'invalid_reserve' }),
+            undefined,
+            'grant_key_ticket_limit',
+            'funds',
+            1,
+        ],
+        ['over a limit, then busy', limit, () => busy(0, 'payer_slot_cap'), undefined, 'operators_busy', 'busy', 1],
+        ['over a limit, then unreachable', limit, () => new ReserveHTTPError({ status: 502 }), undefined, 'operators_busy', 'busy', undefined],
+        ['revoked, as the payer reads it', revoked, limit, isRevoked, 'grant_revoked', 'funds', 0],
+        ["revoked, on the node's word alone", revoked, limit, undefined, 'grant_key_ticket_limit', 'funds', 1],
+        ["revoked, on every node's word", revoked, revoked, undefined, 'grant_revoked', 'funds', 1],
+        ["revoked, and the payer can't read it", revoked, limit, new Error('algod is down'), 'grant_key_ticket_limit', 'funds', 1],
+        ['every ticket the key may have open', tooMany, limit, isFull, 'grant_key_too_many_tickets', 'busy', 0],
+        ["every ticket open, on the node's word alone", tooMany, limit, undefined, 'grant_key_ticket_limit', 'funds', 1],
+        ["the payer's own read names the reason", tooMany, limit, isRevoked, 'grant_revoked', 'funds', 0],
+        ['no ticket from any grant', refusal(), refusal(), undefined, 'no_grant_capacity', 'no_route', 1],
+        ['no ticket from any grant, then over a limit', refusal(), limit, undefined, 'grant_key_ticket_limit', 'funds', 1],
+    ] as [string, () => Error, () => Error, GrantReading | Error | undefined, string, string, number | undefined][])(
+        'refused by a node: %s',
+        async (_name, first, second, change, code, kind, secondAsked) => {
+            const h = granted([priced(1), priced(2)], { answer: perNode({ 1: first, 2: second }) })
+            h.w.change = change
+            const em = await h.run(chat())
+            expect(em.failed).toMatchObject({ code, kind })
+            if (secondAsked !== undefined) expect(ids(h.rc.calls).filter((id) => id === 2)).toHaveLength(secondAsked)
+            if (code.startsWith('grant_')) {
+                // The emitter marks it at delivery, by this.
+                expect(retryable(em.failed!)).toBe(kind === 'busy')
+                expect((em.failed!.retryAfter ?? 0) > 0).toBe(kind === 'busy')
+            }
+            // The refusal says the last read is out of date.
+            const reads = h.w.reads
+            em.failed = undefined as never
+            await h.run(chat())
+            expect(h.w.reads).toBeGreaterThan(reads)
+        },
+    )
+
+    it('serves from a node after one it could not pay', async () => {
+        const h = granted([priced(1), priced(2)], { answer: perNode({ 1: limit }) })
+        const em = await h.run(chat())
+        expect(em.failed).toBeUndefined()
+        expect(em.runs).toHaveLength(1)
+        expect(ids(h.rc.calls)).toEqual([1, 2])
     })
 })
 

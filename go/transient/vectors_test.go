@@ -32,6 +32,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/TxnLab/zerosignal/go/grant"
 	"github.com/TxnLab/zerosignal/go/relay"
 	"github.com/TxnLab/zerosignal/go/transient"
 	"github.com/TxnLab/zerosignal/go/wire"
@@ -209,6 +210,15 @@ var emittedCodes = []string{
 	// node: payer account and free tier
 	"free_quota_exhausted", "free_quota_unavailable", "payer_not_opted_in",
 	"payer_optin_unavailable", "payer_usdc_account_unusable",
+
+	// node: spending grants, beside the grant package's own reasons
+	"invalid_grant_id", "grants_unsupported", "grant_unavailable",
+	string(grant.ReasonTicketTooLong), string(grant.ReasonFreeTicket),
+	string(grant.ReasonGrantNotFound), string(grant.ReasonGrantRevoked), string(grant.ReasonGrantExpired),
+	string(grant.ReasonKeyNotFound), string(grant.ReasonKeyRevoked), string(grant.ReasonKeyExpired),
+	string(grant.ReasonOverTicketLimit), string(grant.ReasonOperatorNotApproved),
+	string(grant.ReasonOverGrantDailyLimit), string(grant.ReasonOverKeyDailyLimit), string(grant.ReasonOverKeyTotalLimit),
+	string(grant.ReasonTooManyOpenTickets), string(grant.ReasonBalanceTooLow), string(grant.ReasonDepositTooLow),
 
 	// node: model, capability, and upstream provider
 	"context_length_exceeded", "image_generation_not_supported", "model_not_found",

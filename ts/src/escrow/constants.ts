@@ -34,6 +34,10 @@ export const OPERATOR_STATUS_EVICTED = 2
 
 export const NODE_STATUS_ACTIVE = 1
 
+// A spending grant's status, and an agent key's on one. Revoking is permanent.
+export const GRANT_STATUS_ACTIVE = 1
+export const GRANT_STATUS_REVOKED = 2
+
 // One value for every rail, so escrow re-exports settle's rather than keeping
 // a twin that could drift.
 export { BPS_DENOMINATOR } from '../settle/fee.js'

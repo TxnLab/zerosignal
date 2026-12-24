@@ -493,6 +493,44 @@
       "verdict": "ok"
     },
     {
+      "name": "open_from_grant",
+      "about": "the node opens a ticket paid from a grant and pays the fee; the agent, which holds no lamports, only signs",
+      "source": "fixture",
+      "message_base64": "AgEIEAvu9anmeeaj4TT+J4N7/zLHy19dROoJvLDlQrrWpMDMMd6+VdN8cidosTcTHKpghwgLLgtguUvXhdFFdc+kmLwPCX4TG3lPwtQCmCsEKSuz+8L3hgNlgD0q/eubFjrulh/RcEdCuXiZ6z9azFScK3rwNRobebYW98PJOq32MoSHX4Ob8je8aokmxH0soCLXDjd3fcHiwDg07QwBZ7tYMpOi/g/s26UkQ6WJAvzup/PRWth8E7MttPDTdam8AGX4zsYZ06hbFyJqSVAQ3D512sREOSPpi4VLE4yCqxMG4+Yd/yUCws3QCYKQkHt5GD3JbrV7wcqPhSm04agaWKYr+rkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMGRm/lIRcy/+ytunLDm+e8jOW7xfcSayxDmzpAAAAABqfVFxh70WY12tQEVf3CwMEkxo8hVnWl27rLXwgAAAAG3fbh12Whk9nL4UbO63msHLSF7V9bN5E6jPWFfv8AqRvM4EfEMw4XDmTDRxgZeNc8UHkPCaOeTmZRzTIAXDRIKmVUZPKDbvscc0CTgb3sMpynb7py3vUSWHmlgqpYYR5O0y9jvzXw7u/LJfKKLh+9yHOuKDVnGwyUYPXxLkVWqFYVi53U6xzvY/QBhCoZQnWCbu/YpiWUAtS3g9DMr2CtQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkIDCQAFAmDqAAAJAAkD6AMAAAAAAAAMDgABDQ8HBgMEAgUOCwgKLOTmuZtMmHZWcHBwcHBwcHBwcHBwcHBwcJDQAwAAAAAAm+SzagAAAAAAAAAA",
+      "spec": {
+        "node_signing": "oapfTk8FG2np1vSoGANkbijWiQApHZMFAytSdCoass9",
+        "operator_id": "1",
+        "node_id": "1",
+        "payer": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT",
+        "grant": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+        "payer_usdc": "GCZnWmuxYus57F7iFHSBbGXcEFmvTfWJimEbwCVmaA2P",
+        "decimals": 6,
+        "ticket_id": "70707070707070707070707070707070",
+        "max_price": "250000",
+        "expires_at": "1790174363"
+      },
+      "verdict": "ok"
+    },
+    {
+      "name": "open_from_grant_over_key_limit",
+      "about": "an open over the agent key's per-ticket limit",
+      "source": "fixture",
+      "message_base64": "AgEIEAvu9anmeeaj4TT+J4N7/zLHy19dROoJvLDlQrrWpMDMMd6+VdN8cidosTcTHKpghwgLLgtguUvXhdFFdc+kmLwNuQTDLQQXP/LKNg10ovUXBZ9UnkgEgyroJF1mfV18zQ8JfhMbeU/C1AKYKwQpK7P7wveGA2WAPSr965sWOu6WX4Ob8je8aokmxH0soCLXDjd3fcHiwDg07QwBZ7tYMpOi/g/s26UkQ6WJAvzup/PRWth8E7MttPDTdam8AGX4zsYZ06hbFyJqSVAQ3D512sREOSPpi4VLE4yCqxMG4+Yd/yUCws3QCYKQkHt5GD3JbrV7wcqPhSm04agaWKYr+rkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMGRm/lIRcy/+ytunLDm+e8jOW7xfcSayxDmzpAAAAABqfVFxh70WY12tQEVf3CwMEkxo8hVnWl27rLXwgAAAAG3fbh12Whk9nL4UbO63msHLSF7V9bN5E6jPWFfv8AqRvM4EfEMw4XDmTDRxgZeNc8UHkPCaOeTmZRzTIAXDRIKmVUZPKDbvscc0CTgb3sMpynb7py3vUSWHmlgqpYYR5O0y9jvzXw7u/LJfKKLh+9yHOuKDVnGwyUYPXxLkVWqFYVi53U6xzvY/QBhCoZQnWCbu/YpiWUAtS3g9DMr2CtQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkIDCQAFAmDqAAAJAAkD6AMAAAAAAAAMDgABDQ8HBgIEAwUOCwgKLOTmuZtMmHZWcXFxcXFxcXFxcXFxcXFxcSGhBwAAAAAAm+SzagAAAAAAAAAA",
+      "spec": {
+        "node_signing": "oapfTk8FG2np1vSoGANkbijWiQApHZMFAytSdCoass9",
+        "operator_id": "1",
+        "node_id": "1",
+        "payer": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT",
+        "grant": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+        "payer_usdc": "GCZnWmuxYus57F7iFHSBbGXcEFmvTfWJimEbwCVmaA2P",
+        "decimals": 6,
+        "ticket_id": "71717171717171717171717171717171",
+        "max_price": "500001",
+        "expires_at": "1790174363"
+      },
+      "verdict": "ok"
+    },
+    {
       "name": "from_the_builders",
       "about": "the offer a node composes from the builders, as the payer rebuilds it",
       "source": "built",
@@ -1718,6 +1756,480 @@
         }
       },
       "verdict": "fold.data"
+    },
+    {
+      "name": "grant_from_the_builders",
+      "about": "the grant offer a node composes from the builders under a compute budget, as the agent rebuilds it",
+      "source": "built",
+      "message_base64": "AgEIEAvu9anmeeaj4TT+J4N7/zLHy19dROoJvLDlQrrWpMDMMd6+VdN8cidosTcTHKpghwgLLgtguUvXhdFFdc+kmLwPCX4TG3lPwtQCmCsEKSuz+8L3hgNlgD0q/eubFjrulh/RcEdCuXiZ6z9azFScK3rwNRobebYW98PJOq32MoSHX4Ob8je8aokmxH0soCLXDjd3fcHiwDg07QwBZ7tYMpOi/g/s26UkQ6WJAvzup/PRWth8E7MttPDTdam8AGX4zsYZ06hbFyJqSVAQ3D512sREOSPpi4VLE4yCqxMG4+Yd/yUCws3QCYKQkHt5GD3JbrV7wcqPhSm04agaWKYr+rkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMGRm/lIRcy/+ytunLDm+e8jOW7xfcSayxDmzpAAAAABqfVFxh70WY12tQEVf3CwMEkxo8hVnWl27rLXwgAAAAG3fbh12Whk9nL4UbO63msHLSF7V9bN5E6jPWFfv8AqRvM4EfEMw4XDmTDRxgZeNc8UHkPCaOeTmZRzTIAXDRIKmVUZPKDbvscc0CTgb3sMpynb7py3vUSWHmlgqpYYR5O0y9jvzXw7u/LJfKKLh+9yHOuKDVnGwyUYPXxLkVWqFYVi53U6xzvY/QBhCoZQnWCbu/YpiWUAtS3g9DMr2CtQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkIDCQAFAmDqAAAJAAkD6AMAAAAAAAAMDgABDQ8HBgMEAgUOCwgKLOTmuZtMmHZWcHBwcHBwcHBwcHBwcHBwcJDQAwAAAAAAm+SzagAAAAAAAAAA",
+      "spec": {
+        "node_signing": "oapfTk8FG2np1vSoGANkbijWiQApHZMFAytSdCoass9",
+        "operator_id": "1",
+        "node_id": "1",
+        "payer": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT",
+        "grant": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+        "payer_usdc": "GCZnWmuxYus57F7iFHSBbGXcEFmvTfWJimEbwCVmaA2P",
+        "decimals": 6,
+        "ticket_id": "70707070707070707070707070707070",
+        "max_price": "250000",
+        "expires_at": "1790174363"
+      },
+      "verdict": "ok"
+    },
+    {
+      "name": "grant_no_compute_budget",
+      "about": "open_from_grant alone",
+      "source": "built",
+      "message_base64": "AgEHDwvu9anmeeaj4TT+J4N7/zLHy19dROoJvLDlQrrWpMDMMd6+VdN8cidosTcTHKpghwgLLgtguUvXhdFFdc+kmLwPCX4TG3lPwtQCmCsEKSuz+8L3hgNlgD0q/eubFjrulh/RcEdCuXiZ6z9azFScK3rwNRobebYW98PJOq32MoSHX4Ob8je8aokmxH0soCLXDjd3fcHiwDg07QwBZ7tYMpOi/g/s26UkQ6WJAvzup/PRWth8E7MttPDTdam8AGX4zsYZ06hbFyJqSVAQ3D512sREOSPpi4VLE4yCqxMG4+Yd/yUCws3QCYKQkHt5GD3JbrV7wcqPhSm04agaWKYr+rkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAan1RcYe9FmNdrUBFX9wsDBJMaPIVZ1pdu6y18IAAAABt324ddloZPZy+FGzut5rBy0he1fWzeROoz1hX7/AKkbzOBHxDMOFw5kw0cYGXjXPFB5Dwmjnk5mUc0yAFw0SCplVGTyg277HHNAk4G97DKcp2+6ct71Elh5pYKqWGEeTtMvY7818O7vyyXyii4fvchzrig1ZxsMlGD18S5FVqhWFYud1Osc72P0AYQqGUJ1gm7v2KYllALUt4PQzK9grUJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCAQsOAAEMDgcGAwQCBQ0KCAks5Oa5m0yYdlZwcHBwcHBwcHBwcHBwcHBwkNADAAAAAACb5LNqAAAAAAAAAAA=",
+      "spec": {
+        "node_signing": "oapfTk8FG2np1vSoGANkbijWiQApHZMFAytSdCoass9",
+        "operator_id": "1",
+        "node_id": "1",
+        "payer": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT",
+        "grant": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+        "payer_usdc": "GCZnWmuxYus57F7iFHSBbGXcEFmvTfWJimEbwCVmaA2P",
+        "decimals": 6,
+        "ticket_id": "70707070707070707070707070707070",
+        "max_price": "250000",
+        "expires_at": "1790174363"
+      },
+      "verdict": "ok"
+    },
+    {
+      "name": "grant_another_grant",
+      "about": "open_from_grant draws on a grant other than the one the agent agreed to",
+      "source": "built",
+      "message_base64": "AgEHDwvu9anmeeaj4TT+J4N7/zLHy19dROoJvLDlQrrWpMDMMd6+VdN8cidosTcTHKpghwgLLgtguUvXhdFFdc+kmLwf0XBHQrl4mes/WsxUnCt68DUaG3m2FvfDyTqt9jKEhzVUTFhSIIJE5WXkl3dMgbj1nWOy9JuGmH6nTOmbIlDFP2uRsa1L33QC4qbqQ6v0TR25D8z2/yAiTj5ESEO1VOnGGdOoWxciaklQENw+ddrERDkj6YuFSxOMgqsTBuPmHda4HLL8atesKYVkyIoEofCZ+7Eb1dPqRiX4fiI5UY9U/yUCws3QCYKQkHt5GD3JbrV7wcqPhSm04agaWKYr+rkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAan1RcYe9FmNdrUBFX9wsDBJMaPIVZ1pdu6y18IAAAABt324ddloZPZy+FGzut5rBy0he1fWzeROoz1hX7/AKkbzOBHxDMOFw5kw0cYGXjXPFB5Dwmjnk5mUc0yAFw0SCplVGTyg277HHNAk4G97DKcp2+6ct71Elh5pYKqWGEeTtMvY7818O7vyyXyii4fvchzrig1ZxsMlGD18S5FVqhWFYud1Osc72P0AYQqGUJ1gm7v2KYllALUt4PQzK9grUJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCAQsOAAEMDgcFAgMEBg0KCAks5Oa5m0yYdlZwcHBwcHBwcHBwcHBwcHBwkNADAAAAAACb5LNqAAAAAAAAAAA=",
+      "spec": {
+        "node_signing": "oapfTk8FG2np1vSoGANkbijWiQApHZMFAytSdCoass9",
+        "operator_id": "1",
+        "node_id": "1",
+        "payer": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT",
+        "grant": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+        "payer_usdc": "GCZnWmuxYus57F7iFHSBbGXcEFmvTfWJimEbwCVmaA2P",
+        "decimals": 6,
+        "ticket_id": "70707070707070707070707070707070",
+        "max_price": "250000",
+        "expires_at": "1790174363"
+      },
+      "verdict": "open.accounts"
+    },
+    {
+      "name": "grant_another_agent",
+      "about": "the grant offer judged by an agent it does not name",
+      "source": "built",
+      "message_base64": "AgEHDwvu9anmeeaj4TT+J4N7/zLHy19dROoJvLDlQrrWpMDMMd6+VdN8cidosTcTHKpghwgLLgtguUvXhdFFdc+kmLwPCX4TG3lPwtQCmCsEKSuz+8L3hgNlgD0q/eubFjrulh/RcEdCuXiZ6z9azFScK3rwNRobebYW98PJOq32MoSHX4Ob8je8aokmxH0soCLXDjd3fcHiwDg07QwBZ7tYMpOi/g/s26UkQ6WJAvzup/PRWth8E7MttPDTdam8AGX4zsYZ06hbFyJqSVAQ3D512sREOSPpi4VLE4yCqxMG4+Yd/yUCws3QCYKQkHt5GD3JbrV7wcqPhSm04agaWKYr+rkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAan1RcYe9FmNdrUBFX9wsDBJMaPIVZ1pdu6y18IAAAABt324ddloZPZy+FGzut5rBy0he1fWzeROoz1hX7/AKkbzOBHxDMOFw5kw0cYGXjXPFB5Dwmjnk5mUc0yAFw0SCplVGTyg277HHNAk4G97DKcp2+6ct71Elh5pYKqWGEeTtMvY7818O7vyyXyii4fvchzrig1ZxsMlGD18S5FVqhWFYud1Osc72P0AYQqGUJ1gm7v2KYllALUt4PQzK9grUJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCAQsOAAEMDgcGAwQCBQ0KCAks5Oa5m0yYdlZwcHBwcHBwcHBwcHBwcHBwkNADAAAAAACb5LNqAAAAAAAAAAA=",
+      "spec": {
+        "node_signing": "oapfTk8FG2np1vSoGANkbijWiQApHZMFAytSdCoass9",
+        "operator_id": "1",
+        "node_id": "1",
+        "payer": "3BuW9SR5tG6VFK4MmkQQ3Ak8ny1K1Vv5Uz7is8Aa5pwG",
+        "grant": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+        "payer_usdc": "GCZnWmuxYus57F7iFHSBbGXcEFmvTfWJimEbwCVmaA2P",
+        "decimals": 6,
+        "ticket_id": "70707070707070707070707070707070",
+        "max_price": "250000",
+        "expires_at": "1790174363"
+      },
+      "verdict": "header.payer"
+    },
+    {
+      "name": "grant_another_ticket",
+      "about": "open_from_grant names a ticket id the agent did not reserve",
+      "source": "built",
+      "message_base64": "AgEHDwvu9anmeeaj4TT+J4N7/zLHy19dROoJvLDlQrrWpMDMMd6+VdN8cidosTcTHKpghwgLLgtguUvXhdFFdc+kmLwPCX4TG3lPwtQCmCsEKSuz+8L3hgNlgD0q/eubFjruliXB2zs678UOcoDwsQVC9VhKd29TGGi3ZM984SSXftIHX4Ob8je8aokmxH0soCLXDjd3fcHiwDg07QwBZ7tYMpOi/g/s26UkQ6WJAvzup/PRWth8E7MttPDTdam8AGX4zsYZ06hbFyJqSVAQ3D512sREOSPpi4VLE4yCqxMG4+Yd/yUCws3QCYKQkHt5GD3JbrV7wcqPhSm04agaWKYr+rkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAan1RcYe9FmNdrUBFX9wsDBJMaPIVZ1pdu6y18IAAAABt324ddloZPZy+FGzut5rBy0he1fWzeROoz1hX7/AKkbzOBHxDMOFw5kw0cYGXjXPFB5Dwmjnk5mUc0yAFw0SCplVGTyg277HHNAk4G97DKcp2+6ct71Elh5pYKqWGEeTtMvY7818O7vyyXyii4fvchzrig1ZxsMlGD18S5FVqhWFYud1Osc72P0AYQqGUJ1gm7v2KYllALUt4PQzK9grUJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCAQsOAAEMDgcGAwQCBQ0KCAks5Oa5m0yYdlZxcHBwcHBwcHBwcHBwcHBwkNADAAAAAACb5LNqAAAAAAAAAAA=",
+      "spec": {
+        "node_signing": "oapfTk8FG2np1vSoGANkbijWiQApHZMFAytSdCoass9",
+        "operator_id": "1",
+        "node_id": "1",
+        "payer": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT",
+        "grant": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+        "payer_usdc": "GCZnWmuxYus57F7iFHSBbGXcEFmvTfWJimEbwCVmaA2P",
+        "decimals": 6,
+        "ticket_id": "70707070707070707070707070707070",
+        "max_price": "250000",
+        "expires_at": "1790174363"
+      },
+      "verdict": "open.accounts"
+    },
+    {
+      "name": "grant_another_node",
+      "about": "open_from_grant opens the ticket at another node of the operator",
+      "source": "built",
+      "message_base64": "AgEHDwvu9anmeeaj4TT+J4N7/zLHy19dROoJvLDlQrrWpMDMMd6+VdN8cidosTcTHKpghwgLLgtguUvXhdFFdc+kmLwPCX4TG3lPwtQCmCsEKSuz+8L3hgNlgD0q/eubFjruli2w3st3KhDRhOplnAZva3kpHctZ7oeqx3DObbimPOA8N2JG+tKLwk4tWHh99/iJ95KVdbA0Cm/RNEYik4XlMSBfg5vyN7xqiSbEfSygItcON3d9weLAODTtDAFnu1gyk2Du25nPvMejX4GC8dXp7BLnLCHceGX+ssrVo61gFOuIov4P7NulJEOliQL87qfz0VrYfBOzLbTw03WpvABl+M4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAan1RcYe9FmNdrUBFX9wsDBJMaPIVZ1pdu6y18IAAAABt324ddloZPZy+FGzut5rBy0he1fWzeROoz1hX7/AKkbzOBHxDMOFw5kw0cYGXjXPFB5Dwmjnk5mUc0yAFw0SCplVGTyg277HHNAk4G97DKcp2+6ct71Elh5pYKqWGEeTtMvY7818O7vyyXyii4fvchzrig1ZxsMlGD18S5FVqhWFYud1Osc72P0AYQqGUJ1gm7v2KYllALUt4PQzK9grUJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCAQsOAAEMDgMGBAUCBw0KCAks5Oa5m0yYdlZwcHBwcHBwcHBwcHBwcHBwkNADAAAAAACb5LNqAAAAAAAAAAA=",
+      "spec": {
+        "node_signing": "oapfTk8FG2np1vSoGANkbijWiQApHZMFAytSdCoass9",
+        "operator_id": "1",
+        "node_id": "1",
+        "payer": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT",
+        "grant": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+        "payer_usdc": "GCZnWmuxYus57F7iFHSBbGXcEFmvTfWJimEbwCVmaA2P",
+        "decimals": 6,
+        "ticket_id": "70707070707070707070707070707070",
+        "max_price": "250000",
+        "expires_at": "1790174363"
+      },
+      "verdict": "open.accounts"
+    },
+    {
+      "name": "grant_price_raised",
+      "about": "open_from_grant takes one unit more than the agent reserved",
+      "source": "built",
+      "message_base64": "AgEHDwvu9anmeeaj4TT+J4N7/zLHy19dROoJvLDlQrrWpMDMMd6+VdN8cidosTcTHKpghwgLLgtguUvXhdFFdc+kmLwPCX4TG3lPwtQCmCsEKSuz+8L3hgNlgD0q/eubFjrulh/RcEdCuXiZ6z9azFScK3rwNRobebYW98PJOq32MoSHX4Ob8je8aokmxH0soCLXDjd3fcHiwDg07QwBZ7tYMpOi/g/s26UkQ6WJAvzup/PRWth8E7MttPDTdam8AGX4zsYZ06hbFyJqSVAQ3D512sREOSPpi4VLE4yCqxMG4+Yd/yUCws3QCYKQkHt5GD3JbrV7wcqPhSm04agaWKYr+rkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAan1RcYe9FmNdrUBFX9wsDBJMaPIVZ1pdu6y18IAAAABt324ddloZPZy+FGzut5rBy0he1fWzeROoz1hX7/AKkbzOBHxDMOFw5kw0cYGXjXPFB5Dwmjnk5mUc0yAFw0SCplVGTyg277HHNAk4G97DKcp2+6ct71Elh5pYKqWGEeTtMvY7818O7vyyXyii4fvchzrig1ZxsMlGD18S5FVqhWFYud1Osc72P0AYQqGUJ1gm7v2KYllALUt4PQzK9grUJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCAQsOAAEMDgcGAwQCBQ0KCAks5Oa5m0yYdlZwcHBwcHBwcHBwcHBwcHBwkdADAAAAAACb5LNqAAAAAAAAAAA=",
+      "spec": {
+        "node_signing": "oapfTk8FG2np1vSoGANkbijWiQApHZMFAytSdCoass9",
+        "operator_id": "1",
+        "node_id": "1",
+        "payer": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT",
+        "grant": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+        "payer_usdc": "GCZnWmuxYus57F7iFHSBbGXcEFmvTfWJimEbwCVmaA2P",
+        "decimals": 6,
+        "ticket_id": "70707070707070707070707070707070",
+        "max_price": "250000",
+        "expires_at": "1790174363"
+      },
+      "verdict": "open.data"
+    },
+    {
+      "name": "grant_another_expiry",
+      "about": "open_from_grant names an expiry one second past the ticket's",
+      "source": "built",
+      "message_base64": "AgEHDwvu9anmeeaj4TT+J4N7/zLHy19dROoJvLDlQrrWpMDMMd6+VdN8cidosTcTHKpghwgLLgtguUvXhdFFdc+kmLwPCX4TG3lPwtQCmCsEKSuz+8L3hgNlgD0q/eubFjrulh/RcEdCuXiZ6z9azFScK3rwNRobebYW98PJOq32MoSHX4Ob8je8aokmxH0soCLXDjd3fcHiwDg07QwBZ7tYMpOi/g/s26UkQ6WJAvzup/PRWth8E7MttPDTdam8AGX4zsYZ06hbFyJqSVAQ3D512sREOSPpi4VLE4yCqxMG4+Yd/yUCws3QCYKQkHt5GD3JbrV7wcqPhSm04agaWKYr+rkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAan1RcYe9FmNdrUBFX9wsDBJMaPIVZ1pdu6y18IAAAABt324ddloZPZy+FGzut5rBy0he1fWzeROoz1hX7/AKkbzOBHxDMOFw5kw0cYGXjXPFB5Dwmjnk5mUc0yAFw0SCplVGTyg277HHNAk4G97DKcp2+6ct71Elh5pYKqWGEeTtMvY7818O7vyyXyii4fvchzrig1ZxsMlGD18S5FVqhWFYud1Osc72P0AYQqGUJ1gm7v2KYllALUt4PQzK9grUJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCAQsOAAEMDgcGAwQCBQ0KCAks5Oa5m0yYdlZwcHBwcHBwcHBwcHBwcHBwkNADAAAAAACc5LNqAAAAAAAAAAA=",
+      "spec": {
+        "node_signing": "oapfTk8FG2np1vSoGANkbijWiQApHZMFAytSdCoass9",
+        "operator_id": "1",
+        "node_id": "1",
+        "payer": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT",
+        "grant": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+        "payer_usdc": "GCZnWmuxYus57F7iFHSBbGXcEFmvTfWJimEbwCVmaA2P",
+        "decimals": 6,
+        "ticket_id": "70707070707070707070707070707070",
+        "max_price": "250000",
+        "expires_at": "1790174363"
+      },
+      "verdict": "open.data"
+    },
+    {
+      "name": "grant_grace_nonzero",
+      "about": "open_from_grant asks for a grace of its own",
+      "source": "built",
+      "message_base64": "AgEHDwvu9anmeeaj4TT+J4N7/zLHy19dROoJvLDlQrrWpMDMMd6+VdN8cidosTcTHKpghwgLLgtguUvXhdFFdc+kmLwPCX4TG3lPwtQCmCsEKSuz+8L3hgNlgD0q/eubFjrulh/RcEdCuXiZ6z9azFScK3rwNRobebYW98PJOq32MoSHX4Ob8je8aokmxH0soCLXDjd3fcHiwDg07QwBZ7tYMpOi/g/s26UkQ6WJAvzup/PRWth8E7MttPDTdam8AGX4zsYZ06hbFyJqSVAQ3D512sREOSPpi4VLE4yCqxMG4+Yd/yUCws3QCYKQkHt5GD3JbrV7wcqPhSm04agaWKYr+rkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAan1RcYe9FmNdrUBFX9wsDBJMaPIVZ1pdu6y18IAAAABt324ddloZPZy+FGzut5rBy0he1fWzeROoz1hX7/AKkbzOBHxDMOFw5kw0cYGXjXPFB5Dwmjnk5mUc0yAFw0SCplVGTyg277HHNAk4G97DKcp2+6ct71Elh5pYKqWGEeTtMvY7818O7vyyXyii4fvchzrig1ZxsMlGD18S5FVqhWFYud1Osc72P0AYQqGUJ1gm7v2KYllALUt4PQzK9grUJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCAQsOAAEMDgcGAwQCBQ0KCAks5Oa5m0yYdlZwcHBwcHBwcHBwcHBwcHBwkNADAAAAAACb5LNqAAAAADwAAAA=",
+      "spec": {
+        "node_signing": "oapfTk8FG2np1vSoGANkbijWiQApHZMFAytSdCoass9",
+        "operator_id": "1",
+        "node_id": "1",
+        "payer": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT",
+        "grant": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+        "payer_usdc": "GCZnWmuxYus57F7iFHSBbGXcEFmvTfWJimEbwCVmaA2P",
+        "decimals": 6,
+        "ticket_id": "70707070707070707070707070707070",
+        "max_price": "250000",
+        "expires_at": "1790174363"
+      },
+      "verdict": "open.data"
+    },
+    {
+      "name": "grant_fee_payer_not_the_node",
+      "about": "open_from_grant signed and paid for by another key",
+      "source": "built",
+      "message_base64": "AgEHDyCCi/XFvcrLaEhjM2wgL7VZnaSL5VlmFXQhcHBb7Kn3Md6+VdN8cidosTcTHKpghwgLLgtguUvXhdFFdc+kmLwPCX4TG3lPwtQCmCsEKSuz+8L3hgNlgD0q/eubFjrulh/RcEdCuXiZ6z9azFScK3rwNRobebYW98PJOq32MoSHX4Ob8je8aokmxH0soCLXDjd3fcHiwDg07QwBZ7tYMpOi/g/s26UkQ6WJAvzup/PRWth8E7MttPDTdam8AGX4zsYZ06hbFyJqSVAQ3D512sREOSPpi4VLE4yCqxMG4+Yd/yUCws3QCYKQkHt5GD3JbrV7wcqPhSm04agaWKYr+rkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAan1RcYe9FmNdrUBFX9wsDBJMaPIVZ1pdu6y18IAAAABt324ddloZPZy+FGzut5rBy0he1fWzeROoz1hX7/AKkbzOBHxDMOFw5kw0cYGXjXPFB5Dwmjnk5mUc0yAFw0SCplVGTyg277HHNAk4G97DKcp2+6ct71Elh5pYKqWGEeTtMvY7818O7vyyXyii4fvchzrig1ZxsMlGD18S5FVqhWFYud1Osc72P0AYQqGUJ1gm7v2KYllALUt4PQzK9grUJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCAQsOAAEMDgcGAwQCBQ0KCAks5Oa5m0yYdlZwcHBwcHBwcHBwcHBwcHBwkNADAAAAAACb5LNqAAAAAAAAAAA=",
+      "spec": {
+        "node_signing": "oapfTk8FG2np1vSoGANkbijWiQApHZMFAytSdCoass9",
+        "operator_id": "1",
+        "node_id": "1",
+        "payer": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT",
+        "grant": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+        "payer_usdc": "GCZnWmuxYus57F7iFHSBbGXcEFmvTfWJimEbwCVmaA2P",
+        "decimals": 6,
+        "ticket_id": "70707070707070707070707070707070",
+        "max_price": "250000",
+        "expires_at": "1790174363"
+      },
+      "verdict": "header.feePayer"
+    },
+    {
+      "name": "grant_agent_writable",
+      "about": "the header grants the agent's own account a write lock",
+      "source": "built",
+      "message_base64": "AgAHDwvu9anmeeaj4TT+J4N7/zLHy19dROoJvLDlQrrWpMDMMd6+VdN8cidosTcTHKpghwgLLgtguUvXhdFFdc+kmLwPCX4TG3lPwtQCmCsEKSuz+8L3hgNlgD0q/eubFjrulh/RcEdCuXiZ6z9azFScK3rwNRobebYW98PJOq32MoSHX4Ob8je8aokmxH0soCLXDjd3fcHiwDg07QwBZ7tYMpOi/g/s26UkQ6WJAvzup/PRWth8E7MttPDTdam8AGX4zsYZ06hbFyJqSVAQ3D512sREOSPpi4VLE4yCqxMG4+Yd/yUCws3QCYKQkHt5GD3JbrV7wcqPhSm04agaWKYr+rkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAan1RcYe9FmNdrUBFX9wsDBJMaPIVZ1pdu6y18IAAAABt324ddloZPZy+FGzut5rBy0he1fWzeROoz1hX7/AKkbzOBHxDMOFw5kw0cYGXjXPFB5Dwmjnk5mUc0yAFw0SCplVGTyg277HHNAk4G97DKcp2+6ct71Elh5pYKqWGEeTtMvY7818O7vyyXyii4fvchzrig1ZxsMlGD18S5FVqhWFYud1Osc72P0AYQqGUJ1gm7v2KYllALUt4PQzK9grUJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCAQsOAAEMDgcGAwQCBQ0KCAks5Oa5m0yYdlZwcHBwcHBwcHBwcHBwcHBwkNADAAAAAACb5LNqAAAAAAAAAAA=",
+      "spec": {
+        "node_signing": "oapfTk8FG2np1vSoGANkbijWiQApHZMFAytSdCoass9",
+        "operator_id": "1",
+        "node_id": "1",
+        "payer": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT",
+        "grant": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+        "payer_usdc": "GCZnWmuxYus57F7iFHSBbGXcEFmvTfWJimEbwCVmaA2P",
+        "decimals": 6,
+        "ticket_id": "70707070707070707070707070707070",
+        "max_price": "250000",
+        "expires_at": "1790174363"
+      },
+      "verdict": "header.payerWritable"
+    },
+    {
+      "name": "grant_transfer_beside",
+      "about": "a TransferChecked of the agent's own USDC to the node's vault beside open_from_grant",
+      "source": "built",
+      "message_base64": "AgEHEAvu9anmeeaj4TT+J4N7/zLHy19dROoJvLDlQrrWpMDMMd6+VdN8cidosTcTHKpghwgLLgtguUvXhdFFdc+kmLwPCX4TG3lPwtQCmCsEKSuz+8L3hgNlgD0q/eubFjrulh/RcEdCuXiZ6z9azFScK3rwNRobebYW98PJOq32MoSHX4Ob8je8aokmxH0soCLXDjd3fcHiwDg07QwBZ7tYMpOi/g/s26UkQ6WJAvzup/PRWth8E7MttPDTdam8AGX4zsYZ06hbFyJqSVAQ3D512sREOSPpi4VLE4yCqxMG4+Yd4dXDOPtZ5Kw73aVdYxWidXALuTnjL2EHpvwkF+Txybz/JQLCzdAJgpCQe3kYPclutXvByo+FKbThqBpYpiv6uQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABqfVFxh70WY12tQEVf3CwMEkxo8hVnWl27rLXwgAAAAG3fbh12Whk9nL4UbO63msHLSF7V9bN5E6jPWFfv8AqRvM4EfEMw4XDmTDRxgZeNc8UHkPCaOeTmZRzTIAXDRIKmVUZPKDbvscc0CTgb3sMpynb7py3vUSWHmlgqpYYR5O0y9jvzXw7u/LJfKKLh+9yHOuKDVnGwyUYPXxLkVWqFYVi53U6xzvY/QBhCoZQnWCbu/YpiWUAtS3g9DMr2CtQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkICCwQHDgYBCgyQ0AMAAAAAAAYMDgABDQ8IBgMEAgUOCwkKLOTmuZtMmHZWcHBwcHBwcHBwcHBwcHBwcJDQAwAAAAAAm+SzagAAAAAAAAAA",
+      "spec": {
+        "node_signing": "oapfTk8FG2np1vSoGANkbijWiQApHZMFAytSdCoass9",
+        "operator_id": "1",
+        "node_id": "1",
+        "payer": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT",
+        "grant": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+        "payer_usdc": "GCZnWmuxYus57F7iFHSBbGXcEFmvTfWJimEbwCVmaA2P",
+        "decimals": 6,
+        "ticket_id": "70707070707070707070707070707070",
+        "max_price": "250000",
+        "expires_at": "1790174363"
+      },
+      "verdict": "instruction.program"
+    },
+    {
+      "name": "grant_system_transfer_beside",
+      "about": "a System Program transfer from the node's own key beside open_from_grant",
+      "source": "built",
+      "message_base64": "AgEHEAvu9anmeeaj4TT+J4N7/zLHy19dROoJvLDlQrrWpMDMMd6+VdN8cidosTcTHKpghwgLLgtguUvXhdFFdc+kmLwPCX4TG3lPwtQCmCsEKSuz+8L3hgNlgD0q/eubFjrulh/RcEdCuXiZ6z9azFScK3rwNRobebYW98PJOq32MoSHIIKL9cW9ystoSGMzbCAvtVmdpIvlWWYVdCFwcFvsqfdfg5vyN7xqiSbEfSygItcON3d9weLAODTtDAFnu1gyk6L+D+zbpSRDpYkC/O6n89Fa2HwTsy208NN1qbwAZfjOxhnTqFsXImpJUBDcPnXaxEQ5I+mLhUsTjIKrEwbj5h3/JQLCzdAJgpCQe3kYPclutXvByo+FKbThqBpYpiv6uQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABqfVFxh70WY12tQEVf3CwMEkxo8hVnWl27rLXwgAAAAG3fbh12Whk9nL4UbO63msHLSF7V9bN5E6jPWFfv8AqRvM4EfEMw4XDmTDRxgZeNc8UHkPCaOeTmZRzTIAXDRIKmVUZPKDbvscc0CTgb3sMpynb7py3vUSWHmlgqpYYR5O0y9jvzXw7u/LJfKKLh+9yHOuKDVnGwyUYPXxLkVWqFYVi53U6xzvY/QBhCoZQnWCbu/YpiWUAtS3g9DMr2CtQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkICDA4AAQ0PCAcDBQIGDgsJCizk5rmbTJh2VnBwcHBwcHBwcHBwcHBwcHCQ0AMAAAAAAJvks2oAAAAAAAAAAAkCAAQMAgAAAEBCDwAAAAAA",
+      "spec": {
+        "node_signing": "oapfTk8FG2np1vSoGANkbijWiQApHZMFAytSdCoass9",
+        "operator_id": "1",
+        "node_id": "1",
+        "payer": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT",
+        "grant": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+        "payer_usdc": "GCZnWmuxYus57F7iFHSBbGXcEFmvTfWJimEbwCVmaA2P",
+        "decimals": 6,
+        "ticket_id": "70707070707070707070707070707070",
+        "max_price": "250000",
+        "expires_at": "1790174363"
+      },
+      "verdict": "instruction.program"
+    },
+    {
+      "name": "grant_wallet_open_beside",
+      "about": "a wallet's open of another of the agent's tickets after open_from_grant",
+      "source": "built",
+      "message_base64": "AgEHEQvu9anmeeaj4TT+J4N7/zLHy19dROoJvLDlQrrWpMDMMd6+VdN8cidosTcTHKpghwgLLgtguUvXhdFFdc+kmLwPCX4TG3lPwtQCmCsEKSuz+8L3hgNlgD0q/eubFjrulh/RcEdCuXiZ6z9azFScK3rwNRobebYW98PJOq32MoSHX4Ob8je8aokmxH0soCLXDjd3fcHiwDg07QwBZ7tYMpOi/g/s26UkQ6WJAvzup/PRWth8E7MttPDTdam8AGX4zqQuXF7yrH0GwKLAdNW5PXvuKZ9sUwyjr/W7JwL1WA2CxVtNQu3vKUzcY4h2lcxCdrknNH9aFv+HeR/BrJa+dwfGGdOoWxciaklQENw+ddrERDkj6YuFSxOMgqsTBuPmHf8lAsLN0AmCkJB7eRg9yW61e8HKj4UptOGoGlimK/q5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGp9UXGHvRZjXa1ARV/cLAwSTGjyFWdaXbustfCAAAAAbd9uHXZaGT2cvhRs7reawctIXtX1s3kTqM9YV+/wCpG8zgR8QzDhcOZMNHGBl41zxQeQ8Jo55OZlHNMgBcNEgqZVRk8oNu+xxzQJOBvewynKdvunLe9RJYeaWCqlhhHk7TL2O/NfDu78sl8oouH73Ic64oNWcbDJRg9fEuRVaoVhWLndTrHO9j9AGEKhlCdYJu79imJZQC1LeD0MyvYK1CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQgINDgABDhAJCAMEAgUPDAoLLOTmuZtMmHZWcHBwcHBwcHBwcHBwcHBwcJDQAwAAAAAAm+SzagAAAAAAAAAADQgADhAJBwYLCkzk3JtHx708LQEBAQEBAQEBAQEBAQEBAQEx3r5V03xyJ2ixNxMcqmCHCAsuC2C5S9eF0UV1z6SYvJDQAwAAAAAAm+SzagAAAAAAAAAA",
+      "spec": {
+        "node_signing": "oapfTk8FG2np1vSoGANkbijWiQApHZMFAytSdCoass9",
+        "operator_id": "1",
+        "node_id": "1",
+        "payer": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT",
+        "grant": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+        "payer_usdc": "GCZnWmuxYus57F7iFHSBbGXcEFmvTfWJimEbwCVmaA2P",
+        "decimals": 6,
+        "ticket_id": "70707070707070707070707070707070",
+        "max_price": "250000",
+        "expires_at": "1790174363"
+      },
+      "verdict": "escrow.instruction"
+    },
+    {
+      "name": "grant_settle_beside",
+      "about": "a folded settle of the agent's previous ticket, which a grant offer never carries",
+      "source": "built",
+      "message_base64": "AgEIEAvu9anmeeaj4TT+J4N7/zLHy19dROoJvLDlQrrWpMDMMd6+VdN8cidosTcTHKpghwgLLgtguUvXhdFFdc+kmLwPCX4TG3lPwtQCmCsEKSuz+8L3hgNlgD0q/eubFjrulh/RcEdCuXiZ6z9azFScK3rwNRobebYW98PJOq32MoSHX4Ob8je8aokmxH0soCLXDjd3fcHiwDg07QwBZ7tYMpOi/g/s26UkQ6WJAvzup/PRWth8E7MttPDTdam8AGX4zsYZ06hbFyJqSVAQ3D512sREOSPpi4VLE4yCqxMG4+Yd/yUCws3QCYKQkHt5GD3JbrV7wcqPhSm04agaWKYr+rkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAan1RcYe9FmNdrUBFX9wsDBJMaPIVZ1pdu6y18IAAAABt324ddloZPZy+FGzut5rBy0he1fWzeROoz1hX7/AKkbzOBHxDMOFw5kw0cYGXjXPFB5Dwmjnk5mUc0yAFw0SCplVGTyg277HHNAk4G97DKcp2+6ct71Elh5pYKqWGEeTtMvY7818O7vyyXyii4fvchzrig1ZxsMlGD18S5FVqhWFYud1Osc72P0AYQqGUJ1gm7v2KYllALUt4PQzK9gret6TpT08IbGk/Cq8RVDiAWISGxtQY7M2x9Q096oj1+gQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkICCw4ADAcGAwQFDQkKCw8LAlvTOxGm2x3ZjQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD/Cw4AAQwOBwYDBAIFDQoICSzk5rmbTJh2VnBwcHBwcHBwcHBwcHBwcHCQ0AMAAAAAAJvks2oAAAAAAAAAAA==",
+      "spec": {
+        "node_signing": "oapfTk8FG2np1vSoGANkbijWiQApHZMFAytSdCoass9",
+        "operator_id": "1",
+        "node_id": "1",
+        "payer": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT",
+        "grant": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+        "payer_usdc": "GCZnWmuxYus57F7iFHSBbGXcEFmvTfWJimEbwCVmaA2P",
+        "decimals": 6,
+        "ticket_id": "70707070707070707070707070707070",
+        "max_price": "250000",
+        "expires_at": "1790174363"
+      },
+      "verdict": "escrow.instruction"
+    },
+    {
+      "name": "grant_key_revoked_beside",
+      "about": "the agent's own revoke_grant_key after open_from_grant",
+      "source": "built",
+      "message_base64": "AgEHDwvu9anmeeaj4TT+J4N7/zLHy19dROoJvLDlQrrWpMDMMd6+VdN8cidosTcTHKpghwgLLgtguUvXhdFFdc+kmLwPCX4TG3lPwtQCmCsEKSuz+8L3hgNlgD0q/eubFjrulh/RcEdCuXiZ6z9azFScK3rwNRobebYW98PJOq32MoSHX4Ob8je8aokmxH0soCLXDjd3fcHiwDg07QwBZ7tYMpOi/g/s26UkQ6WJAvzup/PRWth8E7MttPDTdam8AGX4zsYZ06hbFyJqSVAQ3D512sREOSPpi4VLE4yCqxMG4+Yd/yUCws3QCYKQkHt5GD3JbrV7wcqPhSm04agaWKYr+rkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAan1RcYe9FmNdrUBFX9wsDBJMaPIVZ1pdu6y18IAAAABt324ddloZPZy+FGzut5rBy0he1fWzeROoz1hX7/AKkbzOBHxDMOFw5kw0cYGXjXPFB5Dwmjnk5mUc0yAFw0SCplVGTyg277HHNAk4G97DKcp2+6ct71Elh5pYKqWGEeTtMvY7818O7vyyXyii4fvchzrig1ZxsMlGD18S5FVqhWFYud1Osc72P0AYQqGUJ1gm7v2KYllALUt4PQzK9grUJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCAgsOAAEMDgcGAwQCBQ0KCAks5Oa5m0yYdlZwcHBwcHBwcHBwcHBwcHBwkNADAAAAAACb5LNqAAAAAAAAAAALAwEEAgh7Pmvj/KTuhw==",
+      "spec": {
+        "node_signing": "oapfTk8FG2np1vSoGANkbijWiQApHZMFAytSdCoass9",
+        "operator_id": "1",
+        "node_id": "1",
+        "payer": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT",
+        "grant": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+        "payer_usdc": "GCZnWmuxYus57F7iFHSBbGXcEFmvTfWJimEbwCVmaA2P",
+        "decimals": 6,
+        "ticket_id": "70707070707070707070707070707070",
+        "max_price": "250000",
+        "expires_at": "1790174363"
+      },
+      "verdict": "escrow.instruction"
+    },
+    {
+      "name": "grant_escrow_no_data",
+      "about": "an escrow instruction with no data after open_from_grant",
+      "source": "built",
+      "message_base64": "AgEHDwvu9anmeeaj4TT+J4N7/zLHy19dROoJvLDlQrrWpMDMMd6+VdN8cidosTcTHKpghwgLLgtguUvXhdFFdc+kmLwPCX4TG3lPwtQCmCsEKSuz+8L3hgNlgD0q/eubFjrulh/RcEdCuXiZ6z9azFScK3rwNRobebYW98PJOq32MoSHX4Ob8je8aokmxH0soCLXDjd3fcHiwDg07QwBZ7tYMpOi/g/s26UkQ6WJAvzup/PRWth8E7MttPDTdam8AGX4zsYZ06hbFyJqSVAQ3D512sREOSPpi4VLE4yCqxMG4+Yd/yUCws3QCYKQkHt5GD3JbrV7wcqPhSm04agaWKYr+rkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAan1RcYe9FmNdrUBFX9wsDBJMaPIVZ1pdu6y18IAAAABt324ddloZPZy+FGzut5rBy0he1fWzeROoz1hX7/AKkbzOBHxDMOFw5kw0cYGXjXPFB5Dwmjnk5mUc0yAFw0SCplVGTyg277HHNAk4G97DKcp2+6ct71Elh5pYKqWGEeTtMvY7818O7vyyXyii4fvchzrig1ZxsMlGD18S5FVqhWFYud1Osc72P0AYQqGUJ1gm7v2KYllALUt4PQzK9grUJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCAgsOAAEMDgcGAwQCBQ0KCAks5Oa5m0yYdlZwcHBwcHBwcHBwcHBwcHBwkNADAAAAAACb5LNqAAAAAAAAAAALAAA=",
+      "spec": {
+        "node_signing": "oapfTk8FG2np1vSoGANkbijWiQApHZMFAytSdCoass9",
+        "operator_id": "1",
+        "node_id": "1",
+        "payer": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT",
+        "grant": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+        "payer_usdc": "GCZnWmuxYus57F7iFHSBbGXcEFmvTfWJimEbwCVmaA2P",
+        "decimals": 6,
+        "ticket_id": "70707070707070707070707070707070",
+        "max_price": "250000",
+        "expires_at": "1790174363"
+      },
+      "verdict": "escrow.instruction"
+    },
+    {
+      "name": "grant_open_twice",
+      "about": "open_from_grant, then the same for a second ticket",
+      "source": "built",
+      "message_base64": "AgEHEAvu9anmeeaj4TT+J4N7/zLHy19dROoJvLDlQrrWpMDMMd6+VdN8cidosTcTHKpghwgLLgtguUvXhdFFdc+kmLwPCX4TG3lPwtQCmCsEKSuz+8L3hgNlgD0q/eubFjrulh/RcEdCuXiZ6z9azFScK3rwNRobebYW98PJOq32MoSHJcHbOzrvxQ5ygPCxBUL1WEp3b1MYaLdkz3zhJJd+0gdfg5vyN7xqiSbEfSygItcON3d9weLAODTtDAFnu1gyk6L+D+zbpSRDpYkC/O6n89Fa2HwTsy208NN1qbwAZfjOxhnTqFsXImpJUBDcPnXaxEQ5I+mLhUsTjIKrEwbj5h3/JQLCzdAJgpCQe3kYPclutXvByo+FKbThqBpYpiv6uQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABqfVFxh70WY12tQEVf3CwMEkxo8hVnWl27rLXwgAAAAG3fbh12Whk9nL4UbO63msHLSF7V9bN5E6jPWFfv8AqRvM4EfEMw4XDmTDRxgZeNc8UHkPCaOeTmZRzTIAXDRIKmVUZPKDbvscc0CTgb3sMpynb7py3vUSWHmlgqpYYR5O0y9jvzXw7u/LJfKKLh+9yHOuKDVnGwyUYPXxLkVWqFYVi53U6xzvY/QBhCoZQnWCbu/YpiWUAtS3g9DMr2CtQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkICDA4AAQ0PCAcDBQIGDgsJCizk5rmbTJh2VnBwcHBwcHBwcHBwcHBwcHCQ0AMAAAAAAJvks2oAAAAAAAAAAAwOAAENDwgHBAUCBg4LCQos5Oa5m0yYdlZxcHBwcHBwcHBwcHBwcHBwkNADAAAAAACb5LNqAAAAAAAAAAA=",
+      "spec": {
+        "node_signing": "oapfTk8FG2np1vSoGANkbijWiQApHZMFAytSdCoass9",
+        "operator_id": "1",
+        "node_id": "1",
+        "payer": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT",
+        "grant": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+        "payer_usdc": "GCZnWmuxYus57F7iFHSBbGXcEFmvTfWJimEbwCVmaA2P",
+        "decimals": 6,
+        "ticket_id": "70707070707070707070707070707070",
+        "max_price": "250000",
+        "expires_at": "1790174363"
+      },
+      "verdict": "instructions.shape"
+    },
+    {
+      "name": "grant_compute_budget_only",
+      "about": "the agent as a read-only second signer of a message with only a compute budget",
+      "source": "built",
+      "message_base64": "AgEBAwvu9anmeeaj4TT+J4N7/zLHy19dROoJvLDlQrrWpMDMMd6+VdN8cidosTcTHKpghwgLLgtguUvXhdFFdc+kmLwDBkZv5SEXMv/srbpyw5vnvIzlu8X3EmssQ5s6QAAAAEJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCAQIABQJg6gAA",
+      "spec": {
+        "node_signing": "oapfTk8FG2np1vSoGANkbijWiQApHZMFAytSdCoass9",
+        "operator_id": "1",
+        "node_id": "1",
+        "payer": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT",
+        "grant": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+        "payer_usdc": "GCZnWmuxYus57F7iFHSBbGXcEFmvTfWJimEbwCVmaA2P",
+        "decimals": 6,
+        "ticket_id": "70707070707070707070707070707070",
+        "max_price": "250000",
+        "expires_at": "1790174363"
+      },
+      "verdict": "instructions.shape"
+    },
+    {
+      "name": "grant_compute_budget_after_open",
+      "about": "a compute-budget instruction after open_from_grant",
+      "source": "built",
+      "message_base64": "AgEIEAvu9anmeeaj4TT+J4N7/zLHy19dROoJvLDlQrrWpMDMMd6+VdN8cidosTcTHKpghwgLLgtguUvXhdFFdc+kmLwPCX4TG3lPwtQCmCsEKSuz+8L3hgNlgD0q/eubFjrulh/RcEdCuXiZ6z9azFScK3rwNRobebYW98PJOq32MoSHX4Ob8je8aokmxH0soCLXDjd3fcHiwDg07QwBZ7tYMpOi/g/s26UkQ6WJAvzup/PRWth8E7MttPDTdam8AGX4zsYZ06hbFyJqSVAQ3D512sREOSPpi4VLE4yCqxMG4+Yd/yUCws3QCYKQkHt5GD3JbrV7wcqPhSm04agaWKYr+rkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMGRm/lIRcy/+ytunLDm+e8jOW7xfcSayxDmzpAAAAABqfVFxh70WY12tQEVf3CwMEkxo8hVnWl27rLXwgAAAAG3fbh12Whk9nL4UbO63msHLSF7V9bN5E6jPWFfv8AqRvM4EfEMw4XDmTDRxgZeNc8UHkPCaOeTmZRzTIAXDRIKmVUZPKDbvscc0CTgb3sMpynb7py3vUSWHmlgqpYYR5O0y9jvzXw7u/LJfKKLh+9yHOuKDVnGwyUYPXxLkVWqFYVi53U6xzvY/QBhCoZQnWCbu/YpiWUAtS3g9DMr2CtQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkICDA4AAQ0PBwYDBAIFDgsICizk5rmbTJh2VnBwcHBwcHBwcHBwcHBwcHCQ0AMAAAAAAJvks2oAAAAAAAAAAAkACQPoAwAAAAAAAA==",
+      "spec": {
+        "node_signing": "oapfTk8FG2np1vSoGANkbijWiQApHZMFAytSdCoass9",
+        "operator_id": "1",
+        "node_id": "1",
+        "payer": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT",
+        "grant": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+        "payer_usdc": "GCZnWmuxYus57F7iFHSBbGXcEFmvTfWJimEbwCVmaA2P",
+        "decimals": 6,
+        "ticket_id": "70707070707070707070707070707070",
+        "max_price": "250000",
+        "expires_at": "1790174363"
+      },
+      "verdict": "computeBudget.order"
+    },
+    {
+      "name": "grant_open_short",
+      "about": "open_from_grant without its last account",
+      "source": "built",
+      "message_base64": "AgEGDgvu9anmeeaj4TT+J4N7/zLHy19dROoJvLDlQrrWpMDMMd6+VdN8cidosTcTHKpghwgLLgtguUvXhdFFdc+kmLwPCX4TG3lPwtQCmCsEKSuz+8L3hgNlgD0q/eubFjrulh/RcEdCuXiZ6z9azFScK3rwNRobebYW98PJOq32MoSHX4Ob8je8aokmxH0soCLXDjd3fcHiwDg07QwBZ7tYMpOi/g/s26UkQ6WJAvzup/PRWth8E7MttPDTdam8AGX4zsYZ06hbFyJqSVAQ3D512sREOSPpi4VLE4yCqxMG4+Yd/yUCws3QCYKQkHt5GD3JbrV7wcqPhSm04agaWKYr+rkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAbd9uHXZaGT2cvhRs7reawctIXtX1s3kTqM9YV+/wCpG8zgR8QzDhcOZMNHGBl41zxQeQ8Jo55OZlHNMgBcNEgqZVRk8oNu+xxzQJOBvewynKdvunLe9RJYeaWCqlhhHk7TL2O/NfDu78sl8oouH73Ic64oNWcbDJRg9fEuRVaoVhWLndTrHO9j9AGEKhlCdYJu79imJZQC1LeD0MyvYK1CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQgEKDQABCw0HBgMEAgUMCQgs5Oa5m0yYdlZwcHBwcHBwcHBwcHBwcHBwkNADAAAAAACb5LNqAAAAAAAAAAA=",
+      "spec": {
+        "node_signing": "oapfTk8FG2np1vSoGANkbijWiQApHZMFAytSdCoass9",
+        "operator_id": "1",
+        "node_id": "1",
+        "payer": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT",
+        "grant": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+        "payer_usdc": "GCZnWmuxYus57F7iFHSBbGXcEFmvTfWJimEbwCVmaA2P",
+        "decimals": 6,
+        "ticket_id": "70707070707070707070707070707070",
+        "max_price": "250000",
+        "expires_at": "1790174363"
+      },
+      "verdict": "open.accounts"
+    },
+    {
+      "name": "grant_open_extra_account",
+      "about": "open_from_grant with one more account after its last",
+      "source": "built",
+      "message_base64": "AgEIEAvu9anmeeaj4TT+J4N7/zLHy19dROoJvLDlQrrWpMDMMd6+VdN8cidosTcTHKpghwgLLgtguUvXhdFFdc+kmLwPCX4TG3lPwtQCmCsEKSuz+8L3hgNlgD0q/eubFjrulh/RcEdCuXiZ6z9azFScK3rwNRobebYW98PJOq32MoSHX4Ob8je8aokmxH0soCLXDjd3fcHiwDg07QwBZ7tYMpOi/g/s26UkQ6WJAvzup/PRWth8E7MttPDTdam8AGX4zsYZ06hbFyJqSVAQ3D512sREOSPpi4VLE4yCqxMG4+Yd/yUCws3QCYKQkHt5GD3JbrV7wcqPhSm04agaWKYr+rkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAan1RcYe9FmNdrUBFX9wsDBJMaPIVZ1pdu6y18IAAAABt324ddloZPZy+FGzut5rBy0he1fWzeROoz1hX7/AKkbzOBHxDMOFw5kw0cYGXjXPFB5Dwmjnk5mUc0yAFw0SCCCi/XFvcrLaEhjM2wgL7VZnaSL5VlmFXQhcHBb7Kn3KmVUZPKDbvscc0CTgb3sMpynb7py3vUSWHmlgqpYYR5O0y9jvzXw7u/LJfKKLh+9yHOuKDVnGwyUYPXxLkVWqFYVi53U6xzvY/QBhCoZQnWCbu/YpiWUAtS3g9DMr2CtQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkIBCw8AAQ0PBwYDBAIFDgoICQws5Oa5m0yYdlZwcHBwcHBwcHBwcHBwcHBwkNADAAAAAACb5LNqAAAAAAAAAAA=",
+      "spec": {
+        "node_signing": "oapfTk8FG2np1vSoGANkbijWiQApHZMFAytSdCoass9",
+        "operator_id": "1",
+        "node_id": "1",
+        "payer": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT",
+        "grant": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+        "payer_usdc": "GCZnWmuxYus57F7iFHSBbGXcEFmvTfWJimEbwCVmaA2P",
+        "decimals": 6,
+        "ticket_id": "70707070707070707070707070707070",
+        "max_price": "250000",
+        "expires_at": "1790174363"
+      },
+      "verdict": "open.accounts"
+    },
+    {
+      "name": "grant_open_discriminator_only",
+      "about": "open_from_grant's discriminator with no arguments",
+      "source": "built",
+      "message_base64": "AgEHDwvu9anmeeaj4TT+J4N7/zLHy19dROoJvLDlQrrWpMDMMd6+VdN8cidosTcTHKpghwgLLgtguUvXhdFFdc+kmLwPCX4TG3lPwtQCmCsEKSuz+8L3hgNlgD0q/eubFjrulh/RcEdCuXiZ6z9azFScK3rwNRobebYW98PJOq32MoSHX4Ob8je8aokmxH0soCLXDjd3fcHiwDg07QwBZ7tYMpOi/g/s26UkQ6WJAvzup/PRWth8E7MttPDTdam8AGX4zsYZ06hbFyJqSVAQ3D512sREOSPpi4VLE4yCqxMG4+Yd/yUCws3QCYKQkHt5GD3JbrV7wcqPhSm04agaWKYr+rkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAan1RcYe9FmNdrUBFX9wsDBJMaPIVZ1pdu6y18IAAAABt324ddloZPZy+FGzut5rBy0he1fWzeROoz1hX7/AKkbzOBHxDMOFw5kw0cYGXjXPFB5Dwmjnk5mUc0yAFw0SCplVGTyg277HHNAk4G97DKcp2+6ct71Elh5pYKqWGEeTtMvY7818O7vyyXyii4fvchzrig1ZxsMlGD18S5FVqhWFYud1Osc72P0AYQqGUJ1gm7v2KYllALUt4PQzK9grUJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCAQsOAAEMDgcGAwQCBQ0KCAkI5Oa5m0yYdlY=",
+      "spec": {
+        "node_signing": "oapfTk8FG2np1vSoGANkbijWiQApHZMFAytSdCoass9",
+        "operator_id": "1",
+        "node_id": "1",
+        "payer": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT",
+        "grant": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+        "payer_usdc": "GCZnWmuxYus57F7iFHSBbGXcEFmvTfWJimEbwCVmaA2P",
+        "decimals": 6,
+        "ticket_id": "70707070707070707070707070707070",
+        "max_price": "250000",
+        "expires_at": "1790174363"
+      },
+      "verdict": "open.data"
+    },
+    {
+      "name": "grant_offer_to_a_wallet",
+      "about": "open_from_grant, judged by a payer that pays from its own USDC",
+      "source": "built",
+      "message_base64": "AgEHDwvu9anmeeaj4TT+J4N7/zLHy19dROoJvLDlQrrWpMDMMd6+VdN8cidosTcTHKpghwgLLgtguUvXhdFFdc+kmLwPCX4TG3lPwtQCmCsEKSuz+8L3hgNlgD0q/eubFjrulh/RcEdCuXiZ6z9azFScK3rwNRobebYW98PJOq32MoSHX4Ob8je8aokmxH0soCLXDjd3fcHiwDg07QwBZ7tYMpOi/g/s26UkQ6WJAvzup/PRWth8E7MttPDTdam8AGX4zsYZ06hbFyJqSVAQ3D512sREOSPpi4VLE4yCqxMG4+Yd/yUCws3QCYKQkHt5GD3JbrV7wcqPhSm04agaWKYr+rkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAan1RcYe9FmNdrUBFX9wsDBJMaPIVZ1pdu6y18IAAAABt324ddloZPZy+FGzut5rBy0he1fWzeROoz1hX7/AKkbzOBHxDMOFw5kw0cYGXjXPFB5Dwmjnk5mUc0yAFw0SCplVGTyg277HHNAk4G97DKcp2+6ct71Elh5pYKqWGEeTtMvY7818O7vyyXyii4fvchzrig1ZxsMlGD18S5FVqhWFYud1Osc72P0AYQqGUJ1gm7v2KYllALUt4PQzK9grUJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCAQsOAAEMDgcGAwQCBQ0KCAks5Oa5m0yYdlZwcHBwcHBwcHBwcHBwcHBwkNADAAAAAACb5LNqAAAAAAAAAAA=",
+      "spec": {
+        "node_signing": "oapfTk8FG2np1vSoGANkbijWiQApHZMFAytSdCoass9",
+        "operator_id": "1",
+        "node_id": "1",
+        "payer": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT",
+        "payer_usdc": "GCZnWmuxYus57F7iFHSBbGXcEFmvTfWJimEbwCVmaA2P",
+        "decimals": 6,
+        "ticket_id": "70707070707070707070707070707070",
+        "max_price": "250000",
+        "expires_at": "1790174363"
+      },
+      "verdict": "escrow.instruction"
+    },
+    {
+      "name": "wallet_offer_to_an_agent",
+      "about": "a wallet's offer, judged by a payer that agreed to pay from a grant",
+      "source": "built",
+      "message_base64": "AgEIDwvu9anmeeaj4TT+J4N7/zLHy19dROoJvLDlQrrWpMDM0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzcE/3844gZaVZqGnfWPpM9jskZyKP63dRKgYfCoSQJRHnjW9o94RQwJps2Z/rvKZZX+NpP63lTirWo4pwdxFevVxVtNQu3vKUzcY4h2lcxCdrknNH9aFv+HeR/BrJa+dwfGGdOoWxciaklQENw+ddrERDkj6YuFSxOMgqsTBuPmHf8lAsLN0AmCkJB7eRg9yW61e8HKj4UptOGoGlimK/q5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADBkZv5SEXMv/srbpyw5vnvIzlu8X3EmssQ5s6QAAAAAan1RcYe9FmNdrUBFX9wsDBJMaPIVZ1pdu6y18IAAAABt324ddloZPZy+FGzut5rBy0he1fWzeROoz1hX7/AKkbzOBHxDMOFw5kw0cYGXjXPFB5Dwmjnk5mUc0yAFw0SCplVGTyg277HHNAk4G97DKcp2+6ct71Elh5pYKqWGEeTtMvY7818O7vyyXyii4fvchzrig1ZxsMlGD18S5FVqhWFYud1Osc72P0AYQqGUJ1gm7v2KYllALUt4PQzK9grUJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCBAgABQJg6gAACAAJA+gDAAAAAAAACgQCDQUBCgyQ0AMAAAAAAAYLCAAMDgYEAwkHTOTcm0fHvTwtAQEBAQEBAQEBAQEBAQEBAdBKsjJ0K7SrOhNovUYV5ObQIkq3GgFrr4UgozLJd4c3kNADAAAAAACsPLFqAAAAAAAAAAA=",
+      "spec": {
+        "node_signing": "oapfTk8FG2np1vSoGANkbijWiQApHZMFAytSdCoass9",
+        "operator_id": "1",
+        "node_id": "1",
+        "payer": "F25s3DdjXdCxYBhh2z8FBusVEMT4b9bGNFVKJi3wFoF4",
+        "grant": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+        "payer_usdc": "LWbRsKvxwnbop8VEDUXCuwS3GFRrHMYxWPPJF8MR1fb",
+        "decimals": 6,
+        "ticket_id": "01010101010101010101010101010101",
+        "max_price": "250000",
+        "expires_at": "1790000300"
+      },
+      "verdict": "instruction.program"
     }
   ]
 }

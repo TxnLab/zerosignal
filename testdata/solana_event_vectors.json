@@ -18,6 +18,10 @@
         "pubkey": "7vJDrxN46rmZXKAuVyv2ZRCNRMyRn3d25B5P2pkFcvrn",
         "seed": 19
       },
+      "grant_agent": {
+        "pubkey": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT",
+        "seed": 23
+      },
       "node1_signing": {
         "pubkey": "oapfTk8FG2np1vSoGANkbijWiQApHZMFAytSdCoass9",
         "seed": 14

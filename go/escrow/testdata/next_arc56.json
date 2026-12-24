@@ -1,0 +1,1516 @@
+{
+  "name": "ZeroSignalEscrow",
+  "structs": {
+    "FreeQuotaRecord": [
+      {
+        "name": "used",
+        "type": "uint64"
+      },
+      {
+        "name": "windowStart",
+        "type": "uint64"
+      }
+    ],
+    "GrantKeyId": [
+      {
+        "name": "grantId",
+        "type": "uint64"
+      },
+      {
+        "name": "agent",
+        "type": "address"
+      }
+    ],
+    "GrantKeyRecord": [
+      {
+        "name": "status",
+        "type": "uint8"
+      },
+      {
+        "name": "expiresAt",
+        "type": "uint64"
+      },
+      {
+        "name": "maxPerTicket",
+        "type": "uint64"
+      },
+      {
+        "name": "dailyLimit",
+        "type": "uint64"
+      },
+      {
+        "name": "windowStart",
+        "type": "uint64"
+      },
+      {
+        "name": "windowSpent",
+        "type": "uint64"
+      },
+      {
+        "name": "totalLimit",
+        "type": "uint64"
+      },
+      {
+        "name": "totalSpent",
+        "type": "uint64"
+      },
+      {
+        "name": "maxOpenTickets",
+        "type": "uint64"
+      },
+      {
+        "name": "openTickets",
+        "type": "uint64"
+      },
+      {
+        "name": "reservedSlots",
+        "type": "byte[32]"
+      }
+    ],
+    "GrantRecord": [
+      {
+        "name": "owner",
+        "type": "address"
+      },
+      {
+        "name": "status",
+        "type": "uint8"
+      },
+      {
+        "name": "usdcBalance",
+        "type": "uint64"
+      },
+      {
+        "name": "algoBalance",
+        "type": "uint64"
+      },
+      {
+        "name": "openTickets",
+        "type": "uint64"
+      },
+      {
+        "name": "keyCount",
+        "type": "uint64"
+      },
+      {
+        "name": "expiresAt",
+        "type": "uint64"
+      },
+      {
+        "name": "dailyLimit",
+        "type": "uint64"
+      },
+      {
+        "name": "windowStart",
+        "type": "uint64"
+      },
+      {
+        "name": "windowSpent",
+        "type": "uint64"
+      },
+      {
+        "name": "operators",
+        "type": "uint64[8]"
+      },
+      {
+        "name": "reservedSlots",
+        "type": "byte[32]"
+      }
+    ],
+    "NodeKey": [
+      {
+        "name": "operatorId",
+        "type": "uint64"
+      },
+      {
+        "name": "nodeId",
+        "type": "uint64"
+      }
+    ],
+    "NodeRecord": [
+      {
+        "name": "status",
+        "type": "uint8"
+      },
+      {
+        "name": "signing",
+        "type": "address"
+      },
+      {
+        "name": "baseUrlLen",
+        "type": "uint8"
+      },
+      {
+        "name": "baseUrl",
+        "type": "byte[248]"
+      },
+      {
+        "name": "lastActivityAt",
+        "type": "uint64"
+      },
+      {
+        "name": "ticketsOpened",
+        "type": "uint64"
+      },
+      {
+        "name": "ticketsSettled",
+        "type": "uint64"
+      },
+      {
+        "name": "ticketsLapsedSettled",
+        "type": "uint64"
+      },
+      {
+        "name": "ticketsRefundedInactive",
+        "type": "uint64"
+      },
+      {
+        "name": "totalRefundedInactiveUsdc",
+        "type": "uint64"
+      },
+      {
+        "name": "ticketsProtested",
+        "type": "uint64"
+      },
+      {
+        "name": "totalProtestedUsdc",
+        "type": "uint64"
+      },
+      {
+        "name": "ticketsFrozenDispute",
+        "type": "uint64"
+      },
+      {
+        "name": "totalFrozenDisputeUsdc",
+        "type": "uint64"
+      },
+      {
+        "name": "latencyTotalMs",
+        "type": "uint64"
+      },
+      {
+        "name": "latencyEwmaMs",
+        "type": "uint64"
+      },
+      {
+        "name": "totalRevenueGross",
+        "type": "uint64"
+      },
+      {
+        "name": "bucketsLastDay",
+        "type": "uint64"
+      },
+      {
+        "name": "revenueBuckets",
+        "type": "uint64[30]"
+      },
+      {
+        "name": "totalInputTokens",
+        "type": "uint64"
+      },
+      {
+        "name": "outputUnits",
+        "type": "uint64[8]"
+      },
+      {
+        "name": "tokensPerSecEwma",
+        "type": "uint64"
+      },
+      {
+        "name": "usdcEscrowed",
+        "type": "uint64"
+      },
+      {
+        "name": "staging",
+        "type": "uint8"
+      },
+      {
+        "name": "ticketsResolvedAdmin",
+        "type": "uint16"
+      },
+      {
+        "name": "totalResolvedUsdc",
+        "type": "uint64"
+      },
+      {
+        "name": "reservedSlots",
+        "type": "byte[14]"
+      },
+      {
+        "name": "latencySamples",
+        "type": "uint64"
+      }
+    ],
+    "OperatorRecord": [
+      {
+        "name": "owner",
+        "type": "address"
+      },
+      {
+        "name": "status",
+        "type": "uint8"
+      },
+      {
+        "name": "nfdAppId",
+        "type": "uint64"
+      },
+      {
+        "name": "nextNodeId",
+        "type": "uint64"
+      },
+      {
+        "name": "liveNodeCount",
+        "type": "uint64"
+      },
+      {
+        "name": "lastActivityAt",
+        "type": "uint64"
+      },
+      {
+        "name": "ticketsOpened",
+        "type": "uint64"
+      },
+      {
+        "name": "ticketsSettled",
+        "type": "uint64"
+      },
+      {
+        "name": "ticketsLapsedSettled",
+        "type": "uint64"
+      },
+      {
+        "name": "ticketsRefundedInactive",
+        "type": "uint64"
+      },
+      {
+        "name": "totalRefundedInactiveUsdc",
+        "type": "uint64"
+      },
+      {
+        "name": "ticketsProtested",
+        "type": "uint64"
+      },
+      {
+        "name": "totalProtestedUsdc",
+        "type": "uint64"
+      },
+      {
+        "name": "ticketsFrozenDispute",
+        "type": "uint64"
+      },
+      {
+        "name": "totalFrozenDisputeUsdc",
+        "type": "uint64"
+      },
+      {
+        "name": "latencyTotalMs",
+        "type": "uint64"
+      },
+      {
+        "name": "latencyEwmaMs",
+        "type": "uint64"
+      },
+      {
+        "name": "totalRevenueGross",
+        "type": "uint64"
+      },
+      {
+        "name": "bucketsLastDay",
+        "type": "uint64"
+      },
+      {
+        "name": "revenueBuckets",
+        "type": "uint64[30]"
+      },
+      {
+        "name": "totalInputTokens",
+        "type": "uint64"
+      },
+      {
+        "name": "outputUnits",
+        "type": "uint64[8]"
+      },
+      {
+        "name": "tokensPerSecEwma",
+        "type": "uint64"
+      },
+      {
+        "name": "usdcEscrowed",
+        "type": "uint64"
+      },
+      {
+        "name": "ticketsResolvedAdmin",
+        "type": "uint16"
+      },
+      {
+        "name": "totalResolvedUsdc",
+        "type": "uint64"
+      },
+      {
+        "name": "reservedSlots",
+        "type": "byte[14]"
+      },
+      {
+        "name": "latencySamples",
+        "type": "uint64"
+      }
+    ],
+    "TicketRecord": [
+      {
+        "name": "payer",
+        "type": "address"
+      },
+      {
+        "name": "operatorId",
+        "type": "uint64"
+      },
+      {
+        "name": "nodeId",
+        "type": "uint64"
+      },
+      {
+        "name": "operatorOwner",
+        "type": "address"
+      },
+      {
+        "name": "nodeSigning",
+        "type": "address"
+      },
+      {
+        "name": "maxPrice",
+        "type": "uint64"
+      },
+      {
+        "name": "openedAt",
+        "type": "uint64"
+      },
+      {
+        "name": "expiresAt",
+        "type": "uint64"
+      },
+      {
+        "name": "settlementGraceSeconds",
+        "type": "uint64"
+      },
+      {
+        "name": "status",
+        "type": "uint8"
+      },
+      {
+        "name": "pendingAmount",
+        "type": "uint64"
+      },
+      {
+        "name": "pendingBy",
+        "type": "uint8"
+      },
+      {
+        "name": "pendingDigest",
+        "type": "byte[32]"
+      },
+      {
+        "name": "pendingTtftMs",
+        "type": "uint64"
+      },
+      {
+        "name": "pendingDecodeMs",
+        "type": "uint64"
+      },
+      {
+        "name": "pendingInputCount",
+        "type": "uint64"
+      },
+      {
+        "name": "pendingOutputCount",
+        "type": "uint64"
+      },
+      {
+        "name": "pendingOutputUsageType",
+        "type": "uint8"
+      },
+      {
+        "name": "pendingAuxOutputUsageType",
+        "type": "uint8"
+      },
+      {
+        "name": "pendingAuxOutputCount",
+        "type": "uint64"
+      },
+      {
+        "name": "feeBps",
+        "type": "uint16"
+      },
+      {
+        "name": "discountBps",
+        "type": "uint16"
+      },
+      {
+        "name": "frozenAt",
+        "type": "uint64"
+      },
+      {
+        "name": "freezeOrigin",
+        "type": "uint8"
+      },
+      {
+        "name": "grantId",
+        "type": "uint64"
+      },
+      {
+        "name": "reservedSlots",
+        "type": "byte[15]"
+      }
+    ],
+    "TombstoneKey": [
+      {
+        "name": "account",
+        "type": "address"
+      }
+    ]
+  },
+  "methods": [
+    {
+      "name": "createApplication",
+      "args": [
+        {
+          "name": "adminToken",
+          "type": "uint64"
+        },
+        {
+          "name": "settlementGraceDefault",
+          "type": "uint64"
+        },
+        {
+          "name": "usdcAsset",
+          "type": "uint64"
+        },
+        {
+          "name": "treasury",
+          "type": "address"
+        },
+        {
+          "name": "hayOracleAppId",
+          "type": "uint64"
+        },
+        {
+          "name": "hayAssetId",
+          "type": "uint64"
+        },
+        {
+          "name": "stakingAppId",
+          "type": "uint64"
+        },
+        {
+          "name": "protocolFeeBps",
+          "type": "uint64"
+        },
+        {
+          "name": "operatorStakeUsd6",
+          "type": "uint64"
+        },
+        {
+          "name": "nodeStakeUsd6",
+          "type": "uint64"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "updateApplication",
+      "args": [],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "init",
+      "args": [],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "setPaused",
+      "args": [
+        {
+          "name": "flag",
+          "type": "uint64"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "setSettlementGraceDefault",
+      "args": [
+        {
+          "name": "grace",
+          "type": "uint64"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "setMaxDisputeExcerptBytes",
+      "args": [
+        {
+          "name": "n",
+          "type": "uint64"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "setTreasury",
+      "args": [
+        {
+          "name": "newTreasury",
+          "type": "address"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "setProtocolFeeBps",
+      "args": [
+        {
+          "name": "bps",
+          "type": "uint64"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "setOperatorStakeUsd6",
+      "args": [
+        {
+          "name": "usd6",
+          "type": "uint64"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "setNodeStakeUsd6",
+      "args": [
+        {
+          "name": "usd6",
+          "type": "uint64"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "adminUnregisterOperator",
+      "args": [
+        {
+          "name": "operatorId",
+          "type": "uint64"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "createOperator",
+      "args": [
+        {
+          "name": "mbrPayment",
+          "type": "pay"
+        },
+        {
+          "name": "usdcStake",
+          "type": "axfer"
+        },
+        {
+          "name": "nfdAppId",
+          "type": "uint64"
+        }
+      ],
+      "returns": {
+        "type": "uint64"
+      }
+    },
+    {
+      "name": "updateOperator",
+      "args": [
+        {
+          "name": "operatorId",
+          "type": "uint64"
+        },
+        {
+          "name": "operatorOwner",
+          "type": "address"
+        },
+        {
+          "name": "nfdAppId",
+          "type": "uint64"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "reinstateOperator",
+      "args": [
+        {
+          "name": "operatorId",
+          "type": "uint64"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "createNode",
+      "args": [
+        {
+          "name": "mbrPayment",
+          "type": "pay"
+        },
+        {
+          "name": "usdcStake",
+          "type": "axfer"
+        },
+        {
+          "name": "operatorId",
+          "type": "uint64"
+        },
+        {
+          "name": "signing",
+          "type": "address"
+        },
+        {
+          "name": "baseUrl",
+          "type": "byte[]"
+        }
+      ],
+      "returns": {
+        "type": "uint64"
+      }
+    },
+    {
+      "name": "updateNode",
+      "args": [
+        {
+          "name": "operatorId",
+          "type": "uint64"
+        },
+        {
+          "name": "nodeId",
+          "type": "uint64"
+        },
+        {
+          "name": "signing",
+          "type": "address"
+        },
+        {
+          "name": "baseUrl",
+          "type": "byte[]"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "updateNodeUrl",
+      "args": [
+        {
+          "name": "operatorId",
+          "type": "uint64"
+        },
+        {
+          "name": "nodeId",
+          "type": "uint64"
+        },
+        {
+          "name": "baseUrl",
+          "type": "byte[]"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "setNodeStaging",
+      "args": [
+        {
+          "name": "operatorId",
+          "type": "uint64"
+        },
+        {
+          "name": "nodeId",
+          "type": "uint64"
+        },
+        {
+          "name": "staging",
+          "type": "bool"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "unregisterNode",
+      "args": [
+        {
+          "name": "operatorId",
+          "type": "uint64"
+        },
+        {
+          "name": "nodeId",
+          "type": "uint64"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "unregisterOperator",
+      "args": [
+        {
+          "name": "operatorId",
+          "type": "uint64"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "evictOperator",
+      "args": [
+        {
+          "name": "operatorId",
+          "type": "uint64"
+        },
+        {
+          "name": "slashBps",
+          "type": "uint64"
+        },
+        {
+          "name": "reason",
+          "type": "byte[]"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "resolveFrozen",
+      "args": [
+        {
+          "name": "ticketId",
+          "type": "byte[]"
+        },
+        {
+          "name": "operatorShareBps",
+          "type": "uint64"
+        },
+        {
+          "name": "reason",
+          "type": "byte[]"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "depositMbr",
+      "args": [
+        {
+          "name": "payment",
+          "type": "pay"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "withdrawMbr",
+      "args": [
+        {
+          "name": "amount",
+          "type": "uint64"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "closeDeposit",
+      "args": [],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "open",
+      "args": [
+        {
+          "name": "usdcPayment",
+          "type": "axfer"
+        },
+        {
+          "name": "ticketId",
+          "type": "byte[]"
+        },
+        {
+          "name": "operatorId",
+          "type": "uint64"
+        },
+        {
+          "name": "nodeId",
+          "type": "uint64"
+        },
+        {
+          "name": "payerAddr",
+          "type": "address"
+        },
+        {
+          "name": "maxPrice",
+          "type": "uint64"
+        },
+        {
+          "name": "expiresAt",
+          "type": "uint64"
+        },
+        {
+          "name": "settlementGraceSeconds",
+          "type": "uint64"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "approveGrantSpend",
+      "args": [],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "openFromGrant",
+      "args": [
+        {
+          "name": "agentAuth",
+          "type": "appl"
+        },
+        {
+          "name": "ticketId",
+          "type": "byte[]"
+        },
+        {
+          "name": "operatorId",
+          "type": "uint64"
+        },
+        {
+          "name": "nodeId",
+          "type": "uint64"
+        },
+        {
+          "name": "grantId",
+          "type": "uint64"
+        },
+        {
+          "name": "maxPrice",
+          "type": "uint64"
+        },
+        {
+          "name": "expiresAt",
+          "type": "uint64"
+        },
+        {
+          "name": "settlementGraceSeconds",
+          "type": "uint64"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "settle",
+      "args": [
+        {
+          "name": "ticketId",
+          "type": "byte[]"
+        },
+        {
+          "name": "amountCharged",
+          "type": "uint64"
+        },
+        {
+          "name": "receiptDigest",
+          "type": "byte[]"
+        },
+        {
+          "name": "ttftMs",
+          "type": "uint64"
+        },
+        {
+          "name": "decodeMs",
+          "type": "uint64"
+        },
+        {
+          "name": "inputCount",
+          "type": "uint64"
+        },
+        {
+          "name": "outputCount",
+          "type": "uint64"
+        },
+        {
+          "name": "outputUsageType",
+          "type": "uint64"
+        },
+        {
+          "name": "auxOutputUsageType",
+          "type": "uint64"
+        },
+        {
+          "name": "auxOutputCount",
+          "type": "uint64"
+        },
+        {
+          "name": "asOperator",
+          "type": "bool"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "settleLapsed",
+      "args": [
+        {
+          "name": "ticketId",
+          "type": "byte[]"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "refundInactive",
+      "args": [
+        {
+          "name": "ticketId",
+          "type": "byte[]"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "protest",
+      "args": [
+        {
+          "name": "ticketId",
+          "type": "byte[]"
+        },
+        {
+          "name": "amountCharged",
+          "type": "uint64"
+        },
+        {
+          "name": "receiptDigest",
+          "type": "byte[]"
+        },
+        {
+          "name": "receiptSig",
+          "type": "byte[]"
+        },
+        {
+          "name": "disputeExcerpt",
+          "type": "byte[]"
+        },
+        {
+          "name": "reasonCode",
+          "type": "uint64"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "setTombstone",
+      "args": [
+        {
+          "name": "mbrPayment",
+          "type": "pay"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "createGrant",
+      "args": [
+        {
+          "name": "algoPayment",
+          "type": "pay"
+        },
+        {
+          "name": "usdcPayment",
+          "type": "axfer"
+        },
+        {
+          "name": "expiresAt",
+          "type": "uint64"
+        },
+        {
+          "name": "dailyLimit",
+          "type": "uint64"
+        },
+        {
+          "name": "operators",
+          "type": "uint64[8]"
+        }
+      ],
+      "returns": {
+        "type": "uint64"
+      }
+    },
+    {
+      "name": "fundGrant",
+      "args": [
+        {
+          "name": "grantId",
+          "type": "uint64"
+        },
+        {
+          "name": "algoPayment",
+          "type": "pay"
+        },
+        {
+          "name": "usdcPayment",
+          "type": "axfer"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "updateGrant",
+      "args": [
+        {
+          "name": "grantId",
+          "type": "uint64"
+        },
+        {
+          "name": "expiresAt",
+          "type": "uint64"
+        },
+        {
+          "name": "dailyLimit",
+          "type": "uint64"
+        },
+        {
+          "name": "operators",
+          "type": "uint64[8]"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "withdrawGrant",
+      "args": [
+        {
+          "name": "grantId",
+          "type": "uint64"
+        },
+        {
+          "name": "usdcAmount",
+          "type": "uint64"
+        },
+        {
+          "name": "algoAmount",
+          "type": "uint64"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "revokeGrant",
+      "args": [
+        {
+          "name": "grantId",
+          "type": "uint64"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "closeGrant",
+      "args": [
+        {
+          "name": "grantId",
+          "type": "uint64"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "addGrantKey",
+      "args": [
+        {
+          "name": "grantId",
+          "type": "uint64"
+        },
+        {
+          "name": "agent",
+          "type": "address"
+        },
+        {
+          "name": "mbrPayment",
+          "type": "pay"
+        },
+        {
+          "name": "expiresAt",
+          "type": "uint64"
+        },
+        {
+          "name": "maxPerTicket",
+          "type": "uint64"
+        },
+        {
+          "name": "dailyLimit",
+          "type": "uint64"
+        },
+        {
+          "name": "totalLimit",
+          "type": "uint64"
+        },
+        {
+          "name": "maxOpenTickets",
+          "type": "uint64"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "updateGrantKey",
+      "args": [
+        {
+          "name": "grantId",
+          "type": "uint64"
+        },
+        {
+          "name": "agent",
+          "type": "address"
+        },
+        {
+          "name": "expiresAt",
+          "type": "uint64"
+        },
+        {
+          "name": "maxPerTicket",
+          "type": "uint64"
+        },
+        {
+          "name": "dailyLimit",
+          "type": "uint64"
+        },
+        {
+          "name": "totalLimit",
+          "type": "uint64"
+        },
+        {
+          "name": "maxOpenTickets",
+          "type": "uint64"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "revokeGrantKey",
+      "args": [
+        {
+          "name": "grantId",
+          "type": "uint64"
+        },
+        {
+          "name": "agent",
+          "type": "address"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "deleteGrantKey",
+      "args": [
+        {
+          "name": "grantId",
+          "type": "uint64"
+        },
+        {
+          "name": "agent",
+          "type": "address"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "hasTombstone",
+      "args": [
+        {
+          "name": "account",
+          "type": "address"
+        }
+      ],
+      "returns": {
+        "type": "bool"
+      }
+    },
+    {
+      "name": "mbrForTombstone",
+      "args": [],
+      "returns": {
+        "type": "uint64"
+      }
+    },
+    {
+      "name": "nextOperatorIdValue",
+      "args": [],
+      "returns": {
+        "type": "uint64"
+      }
+    },
+    {
+      "name": "ticket",
+      "args": [
+        {
+          "name": "ticketId",
+          "type": "byte[]"
+        }
+      ],
+      "returns": {
+        "type": "(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,uint64,byte[15])"
+      }
+    },
+    {
+      "name": "operator",
+      "args": [
+        {
+          "name": "operatorId",
+          "type": "uint64"
+        }
+      ],
+      "returns": {
+        "type": "(address,uint8,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64[30],uint64,uint64[8],uint64,uint64,uint16,uint64,byte[14],uint64)"
+      }
+    },
+    {
+      "name": "node",
+      "args": [
+        {
+          "name": "operatorId",
+          "type": "uint64"
+        },
+        {
+          "name": "nodeId",
+          "type": "uint64"
+        }
+      ],
+      "returns": {
+        "type": "(uint8,address,uint8,byte[248],uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64[30],uint64,uint64[8],uint64,uint64,uint8,uint16,uint64,byte[14],uint64)"
+      }
+    },
+    {
+      "name": "mbrForOperator",
+      "args": [],
+      "returns": {
+        "type": "uint64"
+      }
+    },
+    {
+      "name": "mbrForNode",
+      "args": [],
+      "returns": {
+        "type": "uint64"
+      }
+    },
+    {
+      "name": "mbrForTicket",
+      "args": [],
+      "returns": {
+        "type": "uint64"
+      }
+    },
+    {
+      "name": "payerDeposit",
+      "args": [
+        {
+          "name": "payer",
+          "type": "address"
+        }
+      ],
+      "returns": {
+        "type": "(uint64,uint64)"
+      }
+    },
+    {
+      "name": "freeTicketAllowance",
+      "args": [
+        {
+          "name": "payer",
+          "type": "address"
+        }
+      ],
+      "returns": {
+        "type": "(uint64,uint64,uint64)"
+      }
+    },
+    {
+      "name": "mbrForFreeQuota",
+      "args": [],
+      "returns": {
+        "type": "uint64"
+      }
+    },
+    {
+      "name": "protocolFeeBpsValue",
+      "args": [],
+      "returns": {
+        "type": "uint64"
+      }
+    },
+    {
+      "name": "operatorStakeUsd6Value",
+      "args": [],
+      "returns": {
+        "type": "uint64"
+      }
+    },
+    {
+      "name": "nodeStakeUsd6Value",
+      "args": [],
+      "returns": {
+        "type": "uint64"
+      }
+    },
+    {
+      "name": "requiredOperatorStakeUsdc",
+      "args": [],
+      "returns": {
+        "type": "uint64"
+      }
+    },
+    {
+      "name": "requiredNodeStakeUsdc",
+      "args": [
+        {
+          "name": "operatorId",
+          "type": "uint64"
+        }
+      ],
+      "returns": {
+        "type": "uint64"
+      }
+    },
+    {
+      "name": "feeAndDiscountFor",
+      "args": [
+        {
+          "name": "account",
+          "type": "address"
+        }
+      ],
+      "returns": {
+        "type": "(uint64,uint64)"
+      }
+    }
+  ],
+  "state": {
+    "maps": {
+      "box": {
+        "tickets": {
+          "keyType": "AVMBytes",
+          "valueType": "TicketRecord",
+          "prefix": "dDo="
+        },
+        "operators": {
+          "keyType": "uint64",
+          "valueType": "OperatorRecord",
+          "prefix": "bzo="
+        },
+        "nodes": {
+          "keyType": "NodeKey",
+          "valueType": "NodeRecord",
+          "prefix": "bjo="
+        },
+        "freeQuotas": {
+          "keyType": "address",
+          "valueType": "FreeQuotaRecord",
+          "prefix": "cTo="
+        },
+        "tombstones": {
+          "keyType": "TombstoneKey",
+          "valueType": "AVMBytes",
+          "prefix": "cg=="
+        },
+        "grants": {
+          "keyType": "uint64",
+          "valueType": "GrantRecord",
+          "prefix": "Zzo="
+        },
+        "grantKeys": {
+          "keyType": "GrantKeyId",
+          "valueType": "GrantKeyRecord",
+          "prefix": "azo="
+        }
+      }
+    }
+  }
+}

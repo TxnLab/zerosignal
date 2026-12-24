@@ -20,6 +20,7 @@ import (
 
 	"github.com/algorand/go-algorand-sdk/v2/types"
 
+	"github.com/TxnLab/zerosignal/go/grant"
 	"github.com/TxnLab/zerosignal/go/selection"
 	"github.com/TxnLab/zerosignal/go/solana"
 	"github.com/TxnLab/zerosignal/go/solana/zsescrow"
@@ -162,6 +163,28 @@ func TestDoctorVectors(t *testing.T) {
 				{Reachable: true, ProtoVersion: wire.ProtoVersion, Staging: true, SignerSpendable: new(uint64(0))},
 			}
 		}},
+		{"a node too old for grants serves a payer's own funds", func(r *DoctorReadings) {
+			r.Nodes = []DoctorNode{{Reachable: true, ProtoVersion: "9.15"}}
+		}},
+	}
+	for _, v := range grantDoctorVariants {
+		variants = append(variants, variant{v.name, func(r *DoctorReadings) {
+			// An agent key as it usually is: a throwaway that holds nothing.
+			r.Amount, r.MinBalance, r.UsdcOptedIn, r.UsdcBalance, r.PoolOptedIn = 0, 0, false, 0, false
+			r.AlgoBalance, r.OpenTickets = 0, 0
+			r.Grant = &DoctorGrant{ID: "42", Balance: 2_500_000, FreeSlots: 12, KeySlots: 3}
+			v.edit(r.Grant)
+			if v.coin {
+				r.Amount, r.MinBalance = 300_000, 100_000
+			}
+			if v.noEscrow {
+				r.EscrowErr = "escrow: get application 765860477: not found"
+				r.TicketMbr, r.UsdcAssetID = 0, 0
+			}
+			if v.nodes != nil {
+				r.Nodes = append([]DoctorNode{}, v.nodes...)
+			}
+		}})
 	}
 
 	cases := make([]doctorCase, len(variants))
@@ -201,6 +224,37 @@ func TestDoctorVectors(t *testing.T) {
 	if !bytes.Equal(want, out) {
 		t.Fatal("doctor_vectors.json is stale; regenerate with -update")
 	}
+}
+
+// grantDoctorVariants is a payer on a spending grant, judged on both rails.
+var grantDoctorVariants = []struct {
+	name     string
+	edit     func(*DoctorGrant)
+	coin     bool // the agent key holds some of the fee coin
+	noEscrow bool // the escrow, or the program's Config, can't be read
+	nodes    []DoctorNode
+}{
+	{name: "grant healthy", edit: func(*DoctorGrant) {}},
+	{name: "grant healthy, with a fee payer", edit: func(g *DoctorGrant) { g.FeePayer = true }},
+	{name: "grant healthy, the agent holding its own fees", edit: func(*DoctorGrant) {}, coin: true},
+	{name: "grant unreadable", edit: func(g *DoctorGrant) { *g = DoctorGrant{ID: g.ID, Err: "HTTP 503"} }},
+	{name: "grant without the escrow", edit: func(g *DoctorGrant) { *g = DoctorGrant{ID: g.ID} }, noEscrow: true},
+	{name: "grant not found", edit: func(g *DoctorGrant) { *g = DoctorGrant{ID: g.ID, Refusal: grant.ReasonGrantNotFound} }},
+	{name: "grant key revoked", edit: func(g *DoctorGrant) { g.Refusal = grant.ReasonKeyRevoked }},
+	{name: "grant out of USDC", edit: func(g *DoctorGrant) { g.Refusal, g.Balance = grant.ReasonBalanceTooLow, 0 }},
+	// These two clear as open tickets settle.
+	{name: "grant key at its open tickets", edit: func(g *DoctorGrant) { g.Refusal, g.KeySlots = grant.ReasonTooManyOpenTickets, 0 }},
+	{name: "grant deposit in use", edit: func(g *DoctorGrant) { g.Refusal, g.FreeSlots = grant.ReasonDepositTooLow, 0 }},
+	{name: "grant no node can take", edit: func(*DoctorGrant) {}, nodes: []DoctorNode{
+		{Reachable: true, ProtoVersion: "1.0", Unapproved: true},
+		{Reachable: true, ProtoVersion: "9.15", Unapproved: true},
+		{Reachable: true, ProtoVersion: "9.15"},
+		{Reachable: true, ProtoVersion: wire.ProtoVersion, Unapproved: true, Staging: true},
+	}},
+	{name: "grant one node can take", edit: func(*DoctorGrant) {}, nodes: []DoctorNode{
+		{Reachable: true, ProtoVersion: "9.16"},
+		{Reachable: true, ProtoVersion: wire.ProtoVersion, Unapproved: true},
+	}},
 }
 
 // ownNodes gives a node with no owner one of its own, so relay privacy has a
@@ -339,6 +393,24 @@ func solanaDoctorCases() []solanaDoctorCase {
 				{Owner: "OWNER-A", Reachable: false, ProtoVersion: wire.ProtoVersion},
 			}
 		}},
+	}
+	for _, v := range grantDoctorVariants {
+		variants = append(variants, variant{v.name, func(r *SolanaDoctorReadings) {
+			r.Lamports, r.UsdcAccount, r.UsdcBalance = 0, false, 0
+			r.PoolExists, r.PoolLamports, r.OpenTickets = false, 0, 0
+			r.Grant = &DoctorGrant{ID: "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN", Balance: 2_500_000, FreeSlots: 12, KeySlots: 3}
+			v.edit(r.Grant)
+			if v.coin {
+				r.Lamports = 50_000_000
+			}
+			if v.noEscrow {
+				r.ConfigErr = "program " + zsescrow.DevnetProgramID.String() + " has no Config"
+				noConfig(r)
+			}
+			if v.nodes != nil {
+				r.Nodes = append([]DoctorNode{}, v.nodes...)
+			}
+		}})
 	}
 	cases := make([]solanaDoctorCase, len(variants))
 	for i, v := range variants {

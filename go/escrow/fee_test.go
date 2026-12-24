@@ -68,18 +68,21 @@ func TestSettleInnerCount(t *testing.T) {
 	for _, tc := range []struct {
 		name                    string
 		amountCharged, maxPrice uint64
+		grantID                 uint64
 		want                    uint64
 	}{
-		{"free model: nothing escrowed, nothing charged", 0, 0, 0},
-		{"zero charge (failed request): refund only", 0, 1_000, 1},
-		{"paid, unspent headroom: payout + fee + refund", 400, 1_000, 3},
-		{"paid, ticket spent exactly: payout + fee", 1_000, 1_000, 2},
-		{"paid, charged above ceiling (corrupt): payout + fee", 1_000, 400, 2},
+		{"free model: nothing escrowed, nothing charged", 0, 0, 0, 0},
+		{"zero charge (failed request): refund only", 0, 1_000, 0, 1},
+		{"paid, unspent headroom: payout + fee + refund", 400, 1_000, 0, 3},
+		{"paid, ticket spent exactly: payout + fee", 1_000, 1_000, 0, 2},
+		{"paid, charged above ceiling (corrupt): payout + fee", 1_000, 400, 0, 2},
+		{"grant, zero charge: the refund stays in the app", 0, 1_000, 5, 0},
+		{"grant, unspent headroom: payout + fee", 400, 1_000, 5, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := SettleInnerCount(tc.amountCharged, tc.maxPrice); got != tc.want {
-				t.Fatalf("SettleInnerCount(%d, %d) = %d, want %d",
-					tc.amountCharged, tc.maxPrice, got, tc.want)
+			if got := SettleInnerCount(tc.amountCharged, tc.maxPrice, tc.grantID); got != tc.want {
+				t.Fatalf("SettleInnerCount(%d, %d, %d) = %d, want %d",
+					tc.amountCharged, tc.maxPrice, tc.grantID, got, tc.want)
 			}
 		})
 	}
@@ -114,7 +117,7 @@ func TestSettleInnerCountNeverUnderCounts(t *testing.T) {
 				if b.Refund > 0 {
 					actual++ // payer refund
 				}
-				if got := SettleInnerCount(charged, maxPrice); got < actual {
+				if got := SettleInnerCount(charged, maxPrice, 0); got < actual {
 					t.Fatalf("under-count: SettleInnerCount(%d, %d) = %d < actual %d (feeBps=%d)",
 						charged, maxPrice, got, actual, feeBps)
 				}

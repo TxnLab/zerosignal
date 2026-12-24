@@ -29,6 +29,8 @@ export const VAULT_SEED = 'vault'
 export const STAKE_VAULT_SEED = 'stake'
 export const TICKET_SEED = 't'
 export const RENT_POOL_SEED = 'rent'
+export const GRANT_SEED = 'grant'
+export const GRANT_KEY_SEED = 'gkey'
 export const EVENT_AUTHORITY_SEED = '__event_authority'
 
 /** The version every account this program creates carries. */
@@ -45,6 +47,10 @@ export const BASE_URL_MAX = 248
  * move. Go's ErrPastDeadline.
  */
 export const ERR_PAST_DEADLINE = 6011
+
+/** A ticket stops the grant's close, or its key's deletion. Go's ErrGrantHasOpenTickets and ErrKeyHasOpenTickets. */
+export const ERR_GRANT_HAS_OPEN_TICKETS = 6073
+export const ERR_KEY_HAS_OPEN_TICKETS = 6075
 
 export function u64le(v: bigint): Uint8Array {
     if (v < 0n || v >= 1n << 64n) throw new RangeError(`zsescrow: ${v} is not a u64`)
@@ -112,6 +118,14 @@ export class Addresses {
     /** The payer's rent pool, which funds its tickets' rent as Algorand's prepaid MBR pool funds their boxes. */
     rentPool(payer: PublicKey): PublicKey {
         return this.pda(utf8(RENT_POOL_SEED), publicKeyBytes(payer))[0]
+    }
+    /** The owner's spending grant with the id the owner chose for it. */
+    grant(owner: PublicKey, id: bigint): PublicKey {
+        return this.pda(utf8(GRANT_SEED), publicKeyBytes(owner), u64le(id))[0]
+    }
+    /** The agent's key on a grant, where its limits are kept. */
+    grantKey(grant: PublicKey, agent: PublicKey): PublicKey {
+        return this.pda(utf8(GRANT_KEY_SEED), publicKeyBytes(grant), publicKeyBytes(agent))[0]
     }
     /** owner's associated USDC account. */
     tokenAccount(owner: PublicKey): PublicKey {

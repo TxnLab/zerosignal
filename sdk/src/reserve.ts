@@ -8,6 +8,7 @@
 // to open escrow against, short of the ticket's signature and price. Retrying
 // a refusal is the caller's: Go's lives in its dispatcher, not in Reserve.
 
+import { type GrantReason, isGrantReason } from '@txnlab/zs-proto/grant'
 import { RelayErrorCode } from '@txnlab/zs-proto/relay'
 import { retryableBusyCode } from '@txnlab/zs-proto/transient'
 import {
@@ -269,6 +270,21 @@ export class PayerRefusalError extends Error {
         this.code = code
         this.nodeMessage = nodeMessage
         this.retryAfterMs = retryAfterMs
+    }
+}
+
+/**
+ * GrantRefusalError is a node's answer that the spending grant won't pay for
+ * its ticket. reason is undefined from a node that opens no ticket from any
+ * grant: its protocol has them, but the escrow had none when it started. No
+ * reason ends the search by itself. Another node may not give it, and where
+ * every node would (everyNodeRefuses) it is still one node's word, which
+ * dispatch holds against its own read of the grant.
+ */
+export class GrantRefusalError extends Error {
+    constructor(readonly reason: GrantReason | undefined) {
+        super(reason ? `operator refused the spending grant: ${reason}` : 'operator opens no ticket from a spending grant')
+        this.name = 'GrantRefusalError'
     }
 }
 
@@ -552,6 +568,7 @@ export async function reserve(call: ReserveCall): Promise<Reservation> {
                 hop,
                 resp,
                 body,
+                !!request.grant_id,
             ),
         }
     }
@@ -623,7 +640,7 @@ class PayerSigSkew extends Error {
 // about it. One a relay brought without the node's signature is only the
 // relay's claim: it keeps the code judgeError gives it, and drops the
 // Retry-After, which would let a relay hold up the retry through another.
-function refusal(sent: SentRequest, hop: RelayHop | null, resp: Response, body: Uint8Array): Error {
+function refusal(sent: SentRequest, hop: RelayHop | null, resp: Response, body: Uint8Array, namedGrant: boolean): Error {
     const text = new TextDecoder().decode(body)
     const { code, believed } = judgeError(sent, hop, resp, body)
     const shared = { status: resp.status, code, body: truncate(text, 256), relayHopMarked: hopMarked(resp) }
@@ -633,6 +650,7 @@ function refusal(sent: SentRequest, hop: RelayHop | null, resp: Response, body: 
         ...shared,
         nodeMessage,
         retryAfterMs: parseRetryAfter(resp.headers.get('Retry-After')),
+        namedGrant,
     })
     if (err instanceof ReserveHTTPError && err.status === 401 && code === 'invalid_payer_sig') {
         const nodeTime = parseNodeTime(nodeMessage)
@@ -640,6 +658,9 @@ function refusal(sent: SentRequest, hop: RelayHop | null, resp: Response, body: 
     }
     return err
 }
+
+/** A node's 400 when the escrow it runs against had no spending grants at startup. */
+const GRANTS_UNSUPPORTED = 'grants_unsupported'
 
 /** The facts of a non-200 reserve answer, as reserveRefusal reads them. */
 export interface ReserveRefusalFields {
@@ -650,12 +671,19 @@ export interface ReserveRefusalFields {
     body?: string
     retryAfterMs?: number
     relayHopMarked?: boolean
+    /**
+     * The reserve named a spending grant. Only then is a grant's reason read as
+     * its refusal: to any other payer the code means nothing, and a node could
+     * end its search with one.
+     */
+    namedGrant?: boolean
 }
 
 /**
  * reserveRefusal is the typed error a non-200 reserve answer means, as reserve
  * throws it (short of its clock-skew resync): BusyError, SizeError,
- * BadReserveEnvelopeError, PayerRefusalError or ReserveHTTPError. Exported for
+ * BadReserveEnvelopeError, PayerRefusalError, GrantRefusalError or
+ * ReserveHTTPError. Exported for
  * a caller that holds a refusal's facts in some other shape and wants the
  * SDK's verdict on it (classifyReserveFailure).
  */
@@ -670,6 +698,10 @@ export function reserveRefusal(f: ReserveRefusalFields): Error {
     }
     if (status === 403 && payerRefusalCodes.has(code)) {
         return new PayerRefusalError(code, nodeMessage, retryAfterMs)
+    }
+    if (f.namedGrant === true) {
+        if (status === 400 && code === GRANTS_UNSUPPORTED) return new GrantRefusalError(undefined)
+        if (status === 403 && isGrantReason(code)) return new GrantRefusalError(code)
     }
     return new ReserveHTTPError({
         status,

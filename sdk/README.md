@@ -25,7 +25,7 @@ with algosdk `Transaction` objects, so the SDK and your wallet must share one co
 The protocol primitives (`@txnlab/zs-proto`) come with it, at exactly the version this release
 was built with, under `@txnlab/zerosignal/proto` and `@txnlab/zerosignal/proto/<name>`
 (`wire`, `ticket`, `selection`, `steering`, `relay`, `transient`, `inject`, `pricing`,
-`tokenize`, `imageprice`, `escrow`, `settle`, `attest`, `tools`).
+`tokenize`, `imageprice`, `escrow`, `settle`, `grant`, `attest`, `tools`).
 
 ## Ports
 
@@ -34,8 +34,8 @@ through `Config`:
 
 | Port | Default | Purpose |
 |---|---|---|
-| `signer` | required on Algorand | The payer's key: raw Ed25519 `signBytes` and algosdk `signTransactions`, for one address. |
-| `solanaSigner` | required on Solana | The payer's Solana key: raw Ed25519 `signBytes` and `signTransactionMessage`, for one base58 address (`solanaSigner` in `@txnlab/zerosignal/accounts/solana` is the in-memory one). |
+| `signer` | required on Algorand, without a `grantToken` | The payer's key: raw Ed25519 `signBytes` and algosdk `signTransactions`, for one address. |
+| `solanaSigner` | required on Solana, without a `grantToken` | The payer's Solana key: raw Ed25519 `signBytes` and `signTransactionMessage`, for one base58 address (`solanaSigner` in `@txnlab/zerosignal/accounts/solana` is the in-memory one). |
 | `storage` | `memoryStorage()` | Durable key-value storage for state that should survive a reload: the operator catalog a built registry saves. |
 | `cache` | `memoryCache()` | Shared, single-flight fetch cache. Adapt TanStack Query or similar here. |
 | `logger` | discards | slog-style `debug` / `info` / `warn` / `error`. Never receives prompt or response content. |
@@ -145,6 +145,92 @@ const config = resolveConfig({ solanaSigner: solanaSigner(key), network: solanaD
 The `devnet` and `localnet` presets each embed their own `zs_escrow` program id and an RPC endpoint.
 `rpcEndpoint` overrides the endpoint, verbatim. An endpoint with no preset must set `program`.
 The USDC mint is read from the program's Config.
+
+### Paying from a spending grant
+
+An agent can pay from a spending grant instead of its own funds. `grantToken` is all it needs: the
+one string the grant's owner gave it, which holds the network, the grant and the agent's own key.
+The agent has no wallet, no funds and no account on chain.
+
+```ts
+const client = await Client.create({ grantToken: process.env.ZS_GRANT_TOKEN })
+```
+
+Treat the token as a private key. If it leaks, whoever has it can spend within that key's limits
+until the owner revokes it. Set `network` as well only to use an endpoint of your own, which has to
+serve the token's network: `{ algodEndpoint }` or `{ rpcEndpoint }` is enough. One that names another
+network than the token's is refused.
+
+A turn the grant won't pay for ends with one of the `grant_…` codes, such as `grant_key_daily_limit`.
+
+An agent that made its own key sets `signer`, `network` and `grantId` instead, once the owner has
+listed its address: the grant's number on Algorand, its account's address on Solana. A `wallet` you
+build yourself takes the grant in its own options (`WalletOptions.grantId`,
+`SolanaWalletOptions.grant`).
+
+An agent key that holds nothing can't send a transaction of its own, so it can't dispute a charge or
+refund a ticket whose node never answered. The SDK leaves that ticket to the node or the grant's
+owner, either of whom can end it, and its money returns to the grant.
+
+`feePayer` (`solanaFeePayer` on Solana) lets it send them: an account that pays their network fee and
+nothing else. It takes an address and a signer, so any `Signer` or `SolanaSigner` will do. It signs
+whatever this process asks, so give it a small balance, or a signer that checks the transactions it
+is handed.
+
+### Owning a spending grant
+
+A `GrantOwner` makes grants and manages the agent keys on them. `algorandGrantOwner` builds one for
+Algorand and `solanaGrantOwner` one for Solana; from there every call is the same on both. Without a
+`signer` it only reads.
+
+```ts
+import { algorandGrantOwner, mainnet, newGrantToken } from '@txnlab/zerosignal'
+
+const owner = await algorandGrantOwner({ algod, appId, owner: wallet.address, signer: wallet })
+const costs = await owner.costs()
+const nextMonth = BigInt(Math.floor(Date.now() / 1000) + 30 * 86_400)
+
+// 20 USDC to spend, and storage for 4 tickets open at once.
+const { id } = await owner.create(
+    { expiresAt: nextMonth, dailyLimit: 5_000_000n, operators: [] },
+    { usdc: 20_000_000n, deposit: 4n * costs.ticket },
+)
+
+// A key for one agent. Give the agent the token; only its address goes on chain.
+const { token, agent } = newGrantToken(mainnet(), id)
+await owner.addKey(id, agent, {
+    expiresAt: nextMonth,
+    maxPerTicket: 500_000n,
+    dailyLimit: 2_000_000n,
+    totalLimit: 10_000_000n,
+    maxOpenTickets: 4n,
+})
+```
+
+`token` looks like `zsg1:mainnet:3628061142:42:…` and is the only copy of the agent's key, so save it
+or hand it over before you call `addKey`. The agent runs with it as `grantToken`. A limit can't be 0;
+`2n ** 64n - 1n` is no limit. `grants()` and `grant(id)` read back the balance, the keys and what each has spent, and
+`grantSpentToday` from `@txnlab/zerosignal/proto/grant` is what counts against a daily limit now.
+
+To take the money back:
+
+```ts
+await owner.revoke(id) // no new tickets, for good
+const { balance } = await owner.grant(id)
+if (balance > 0n) await owner.withdraw(id, { usdc: balance })
+for (const t of await owner.tickets(id)) {
+    if (t.verdict === 'refundInactive' || t.verdict === 'settleLapsed') await owner.endTicket(t)
+}
+await owner.close(id) // GrantHasTicketsError while a ticket is still open
+```
+
+With no ticket open, `close` is all it takes, revoked or not: it deletes the keys and the grant in one
+transaction and returns everything left, or changes nothing. Only a grant with more than 15 keys takes
+several, and `close` can then be called again if it stops partway. A ticket can
+end once its `deadline` has passed, at most 24 hours after it opened, unless a dispute froze it: that
+one waits for the protocol's admin. Each call resolves once the chain has confirmed it. A
+`GrantCallSentError` is one that was sent, or may have been, and then failed or was never seen to
+confirm. Look its `txid` up before calling again: a second `create` or `fund` would pay twice.
 
 ## Client
 
@@ -562,9 +648,11 @@ evidence.
 To put an escrow call in an atomic group of your own, beside legs with other signers, use
 `addDepositMbr`, `addCloseDeposit` and `addSetTombstone` from the main entry. Each adds the call,
 and the payment to the app it takes, to your `AtomicTransactionComposer` with the right method,
-box references and on-complete; the fee is yours to set. Every escrow call needs a box
-reference for the app's read budget, even one that reads no box, and `withReadBudget` supplies
-it. `simulateEscrowReads` runs up to 16 readonly calls as one simulated group and returns their
+box references and on-complete; the fee is yours to set. Every escrow call needs box references
+for the app's read budget, even one that reads no box, and `withReadBudget` supplies them: the
+boxes you name, then empty references up to five. A call that also names accounts, assets or
+apps passes how many as the second argument, since the AVM takes eight references in all.
+`simulateEscrowReads` runs up to 16 readonly calls as one simulated group and returns their
 values and the round, and `readTombstones` uses it to read whether accounts have a tombstone.
 
 ## ZeroSignal Connect
@@ -649,8 +737,17 @@ place of the algod flags; each rail refuses the other's) the doctor takes a base
 checks that rail instead: the RPC, the program's Config (that its genesis hash is the
 cluster's the RPC serves, and that the program isn't paused), the account's SOL, its USDC
 token account and balance, the ticket rent pool, and the fleet against the lamports floor;
-`solanaDoctorChecks(readings)` is that judgment. Go's
-`zs.Diagnose`, `zs.DoctorChecks` and `zs.SolanaDoctorChecks` are the twins, and
+`solanaDoctorChecks(readings)` is that judgment.
+
+For an agent on a spending grant, set `ZS_GRANT_TOKEN` to its grant token and leave `--address` and
+`--network` out, or pass `grantToken` in the config and `''` as the address. For an agent key you
+have no token for, pass the grant with its address: `--grant <id>`, or `grantId` in the config.
+On either rail the doctor then checks the grant and the key's place on it instead of the account's
+USDC and ticket pool. An agent that holds no ALGO or SOL gets a warning, or passes when the config
+has a fee payer. Nodes too old to take a grant, and operators it doesn't approve, don't count as
+able to serve.
+
+Go's `zs.Diagnose`, `zs.DoctorChecks` and `zs.SolanaDoctorChecks` are the twins, and
 `testdata/doctor_vectors.json` pins the checks' statuses and wording across the two.
 
 ## Errors and events

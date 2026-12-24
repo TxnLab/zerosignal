@@ -361,6 +361,14 @@ export interface AlgodTransportOptions {
 
 /** An HTTP failure in the shape algosdk's clients throw and read back. */
 export class AlgodHTTPError extends Error {
+    /**
+     * Whether every attempt was refused, so nothing the request carried took
+     * effect: a 4xx, but for a gateway's 408, which it answers when it gave up
+     * waiting. No answer or a 5xx can hide a request that got through, whatever
+     * a later attempt is told. Go's Attempts.Refused.
+     */
+    refused = false
+
     constructor(
         message: string,
         readonly response: algosdk.BaseHTTPClientResponse,
@@ -439,6 +447,7 @@ export class RetryingAlgodClient implements algosdk.BaseHTTPClient {
         if (this.#token !== '') headers['X-Algo-API-Token'] = this.#token
         const signal = customOptions?.signal as AbortSignal | undefined
         const fetch = this.#fetch ?? globalThis.fetch
+        let refused = true
         for (let attempt = 0; ; attempt++) {
             let res: Response | undefined
             let err: unknown
@@ -447,12 +456,13 @@ export class RetryingAlgodClient implements algosdk.BaseHTTPClient {
             } catch (e) {
                 err = e
             }
+            refused &&= res !== undefined && res.status >= 400 && res.status < 500 && res.status !== 408
             const last = attempt >= this.#maxRetries
             if (res === undefined) {
                 // A request the caller ended is not a transient failure.
                 if (signal?.aborted || last) throw err
             } else if (!algodShouldRetry(res.status) || last) {
-                return finish(res)
+                return finish(res, refused)
             }
 
             const wait = algodBackoffMs(attempt, res?.headers.get('retry-after'), Date.now(), this.#waitMin, this.#waitMax)
@@ -480,7 +490,7 @@ export class RetryingAlgodClient implements algosdk.BaseHTTPClient {
     }
 }
 
-async function finish(res: Response): Promise<algosdk.BaseHTTPClientResponse> {
+async function finish(res: Response, refused: boolean): Promise<algosdk.BaseHTTPClientResponse> {
     const headers: Record<string, string> = {}
     res.headers.forEach((value, name) => {
         headers[name] = value
@@ -492,7 +502,9 @@ async function finish(res: Response): Promise<algosdk.BaseHTTPClientResponse> {
         const parsed = JSON.parse(new TextDecoder().decode(body)) as { message?: unknown }
         if (parsed.message) detail = `: ${String(parsed.message)}`
     } catch {}
-    throw new AlgodHTTPError(`Network request error. Received status ${res.status} (${res.statusText})${detail}`, { body, status: res.status, headers })
+    const err = new AlgodHTTPError(`Network request error. Received status ${res.status} (${res.statusText})${detail}`, { body, status: res.status, headers })
+    err.refused = refused
+    throw err
 }
 
 /**

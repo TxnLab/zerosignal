@@ -32,6 +32,7 @@ vi.mock('../src/escrow/settle.js', async (importOriginal) => {
 })
 
 const {
+    AgentUnfundedError,
     BelowTargetError,
     DEPOSIT_OPT_IN_MBR,
     MbrDepositUnaffordableError,
@@ -65,6 +66,19 @@ interface GroupVectors {
             usdc_asset_id: number
             node_signing_addr: string
             payer_addr: string
+            expires_at: number
+        }
+        cases: { name: string; group_b64: string }[]
+    }
+    grant_open: {
+        spec: {
+            ticket_id_b64: string
+            operator_id: number
+            node_id: number
+            max_price: number
+            node_signing_addr: string
+            payer_addr: string
+            grant_id: number
             expires_at: number
         }
         cases: { name: string; group_b64: string }[]
@@ -134,8 +148,10 @@ class FakeChain implements EscrowChain {
             usdcAssetId: BigInt(s.usdc_asset_id),
             settlementGraceDefault: this.grace,
             resolvesFrozen: this.resolvesFrozen,
+            hasGrants: this.hasGrants,
         }
     }
+    hasGrants = true
     grace = 300n
     resolvesFrozen = true
     protocolFeeBps = async (signal?: AbortSignal) => {
@@ -211,6 +227,8 @@ class FakeChain implements EscrowChain {
     closeDeposit = (payer: string, signal?: AbortSignal) => this.#record('closeDeposit', payer, 'CLOSE', signal)
     readTicketBox = (ticketIdRaw: Uint8Array, signal?: AbortSignal) =>
         this.#record<TicketRecord | null>('readTicketBox', ticketIdRaw, null, signal)
+    readGrant = (grantId: bigint, agent: string, signal?: AbortSignal) =>
+        this.#record('readGrant', [grantId, agent], { grant: null, key: null }, signal)
 }
 
 class SendRevert extends Error {}
@@ -239,6 +257,131 @@ const causes = (err: unknown): unknown[] => {
     for (let e: unknown = err; e !== undefined; e = e instanceof Error ? e.cause : undefined) out.push(e)
     return out
 }
+
+// The wallet cases of go/zs grant_test.go, over the vectors' own grant open.
+describe('Wallet on a spending grant', () => {
+    const g = vectors.grant_open.spec
+    const group = vectors.grant_open.cases.find((c) => c.name === 'valid')!.group_b64
+    const grantTicket = {
+        ticket_id: g.ticket_id_b64,
+        operator_id: g.operator_id,
+        node_id: g.node_id,
+        max_price: g.max_price,
+        expires_at: g.expires_at,
+    } as Ticket
+    const grantOp = testOperator({ id: g.operator_id, nodeId: g.node_id, ownerAddr: OWNER, signingAddr: g.node_signing_addr })
+    const grantId = BigInt(g.grant_id)
+
+    function agentWallet(id = grantId) {
+        const signer = { ...payerSigner(), address: g.payer_addr }
+        const c = new FakeChain()
+        c.spendable = 1n
+        c.optedIn = false
+        c.deposit = { algoBalance: 0n, openTickets: 0n }
+        return { chain: c, signer, wallet: new Wallet({ chain: c, signer, grantId: id }) }
+    }
+
+    // It deposits nothing, having no pool of its own; its endings name the
+    // same grant.
+    it('opens and ends from its grant', async () => {
+        const { chain, signer, wallet } = agentWallet()
+        expect(wallet.grantId()).toBe(String(grantId))
+        await wallet.prepareDeposit()
+        await expect(wallet.open(grantTicket, grantOp, group)).rejects.toThrow('opened by the node')
+        expect(chain.sent).toEqual([])
+        expect(signer.calls).toEqual([])
+        const h = await wallet.openForNode(grantTicket, grantOp, group)
+        expect(signer.calls).toEqual([[0]])
+        expect(chain.deposits).toEqual([])
+        expect(chain.reads).toBe(0)
+
+        await h.ackSettle({ ...receipt, ticket_id: g.ticket_id_b64 }, '')
+        await h.refundInactive()
+        await h.settleLapsed()
+        for (const name of ['settleStandalone', 'refundInactive', 'settleLapsed']) {
+            expect(chain.calls[name], name).toEqual([expect.objectContaining({ grantId, payer: g.payer_addr })])
+        }
+    })
+
+    // The node would be choosing whose money to spend.
+    it("refuses another grant's open unsigned", async () => {
+        const { signer, wallet } = agentWallet(grantId + 1n)
+        await expect(wallet.openForNode(grantTicket, grantOp, group)).rejects.toThrow()
+        expect(signer.calls).toEqual([])
+        const own = new Wallet({ chain: new FakeChain(), signer })
+        expect(own.grantId()).toBe('')
+        await expect(own.openForNode(grantTicket, grantOp, group)).rejects.toThrow()
+        expect(signer.calls).toEqual([])
+    })
+
+    it('needs an escrow that has grants', async () => {
+        const { chain, signer, wallet } = agentWallet()
+        chain.hasGrants = false
+        await expect(wallet.openForNode(grantTicket, grantOp, group)).rejects.toThrow(`has no spending grants, so it can't pay from grant ${grantId}`)
+        expect(signer.calls).toEqual([])
+        const { readGrant: _r, ...without } = chain
+        expect(() => new Wallet({ chain: without as unknown as EscrowChain, signer, grantId })).toThrow('no readGrant')
+        expect(() => new Wallet({ chain: without as unknown as EscrowChain, signer })).not.toThrow()
+    })
+
+    it('reads its own key on the grant', async () => {
+        const { chain, wallet } = agentWallet()
+        const signal = new AbortController().signal
+        expect(await wallet.readGrant(signal)).toEqual({ grant: null, key: null })
+        expect(chain.calls.readGrant).toEqual([[grantId, g.payer_addr]])
+        expect(chain.signals.readGrant).toBe(signal)
+    })
+
+    // Every call of its own carries the fee payer, and its empty balance is
+    // never read.
+    it('hands each call its fee payer', async () => {
+        const { chain, signer } = agentWallet()
+        const feePayer = { address: OWNER, signTransactions: async () => [] }
+        const wallet = new Wallet({ chain, signer, grantId, feePayer })
+        chain.spendableMicroAlgos = async () => Promise.reject(new Error('not read'))
+        const h = await wallet.openForNode(grantTicket, grantOp, group)
+        const signed = { ...receipt, ticket_id: g.ticket_id_b64 }
+        expect((await h.ackSettle(signed, '')).err).toBeUndefined()
+        await h.protest(signed, ProtestReason.bodyHash)
+        await h.refundInactive()
+        await h.settleLapsed()
+        for (const name of ['settleStandalone', 'protest', 'refundInactive', 'settleLapsed']) {
+            expect((chain.calls[name]![0] as { feePayer?: unknown }).feePayer, name).toBe(feePayer)
+        }
+    })
+
+    // An agent with nothing to pay a fee sends nothing, and says so in a way a
+    // caller can tell from a failed send. A payer with its own funds is never
+    // asked for its balance first.
+    it('sends nothing with nothing to pay a fee', async () => {
+        const { chain, wallet } = agentWallet()
+        const h = await wallet.openForNode(grantTicket, grantOp, group)
+        chain.spendable = 0n
+        const signed = { ...receipt, ticket_id: g.ticket_id_b64 }
+        const calls: [string, () => Promise<unknown>][] = [
+            // The ack reports its failure rather than reject.
+            ['ack', async () => (await h.ackSettle(signed, '')).err],
+            ['protest', () => h.protest(signed, ProtestReason.bodyHash)],
+            ['refund', () => h.refundInactive()],
+            ['lapse', () => h.settleLapsed()],
+        ]
+        for (const [name, call] of calls) {
+            const err = await call().catch((e: unknown) => e)
+            expect(findError(err, AgentUnfundedError), name).toBeDefined()
+        }
+        for (const name of ['settleStandalone', 'protest', 'refundInactive', 'settleLapsed']) expect(chain.calls[name], name).toBeUndefined()
+
+        chain.spendableMicroAlgos = async () => Promise.reject(new Error('algod is down'))
+        const err = await h.refundInactive().catch((e: unknown) => e)
+        expect(String(err)).toContain('algod is down')
+        expect(findError(err, AgentUnfundedError)).toBeUndefined()
+
+        const own = new FakeChain()
+        own.spendableMicroAlgos = chain.spendableMicroAlgos
+        const mine = await new Wallet({ chain: own, signer: payerSigner() }).openForNode(ticket, op, openGroup('valid'))
+        expect(await mine.refundInactive()).toBe('REFUND')
+    })
+})
 
 describe('Wallet.openForNode', () => {
     const openSpec = () => ({

@@ -20,6 +20,7 @@ const GENESIS = new Uint8Array(32).fill(7)
 const h = vi.hoisted(() => ({
     built: [] as { opts: AlgodEscrowChainOptions; signal: AbortSignal | undefined }[],
     refresh: (_signal: AbortSignal | undefined): Promise<void> => Promise.resolve(),
+    hasGrants: true,
     // The genesis read Client.create makes after the wallet's; a stand-in so
     // no test reaches a real algod.
     params: (): Promise<unknown> => Promise.resolve({ genesisHash: new Uint8Array(32).fill(7) }),
@@ -49,6 +50,8 @@ vi.mock('../src/escrow/algod.js', async (importOriginal) => {
         protocolFeeBps(): Promise<number> {
             return Promise.resolve(30)
         }
+        config = async () => ({ hasGrants: h.hasGrants })
+        readGrant = async () => ({ grant: null, key: null })
     }
     return { ...real, AlgodEscrowChain: StandInChain, suggestedParams: () => h.params() }
 })
@@ -59,11 +62,13 @@ const {
     NoPayerDeploymentError,
     Wallet,
     isMemoryJournal,
+    newGrantToken,
     resolveNetwork,
     solanaDevnet,
     testnet,
 } = await import('../src/index.js')
 const { dispatchDepsOf, partsOf } = await import('../src/client-parts.js')
+const { walletParts } = await import('../src/wallet-parts.js')
 const { testOperator } = await import('./fixtures.js')
 type Config = import('../src/index.js').Config
 
@@ -101,6 +106,7 @@ const stalls = (signal: AbortSignal | undefined) =>
 afterEach(() => {
     h.built.length = 0
     h.refresh = () => Promise.resolve()
+    h.hasGrants = true
     h.params = () => Promise.resolve({ genesisHash: GENESIS })
     h.reserveCalls.length = 0
     vi.restoreAllMocks()
@@ -122,6 +128,47 @@ describe('Client.create building the wallet', () => {
         await flush()
         expect(c.feeRate()).toBe(30)
         c.close()
+    })
+
+    // The grant reaches the wallet, dispatch and the sealed phase, and an
+    // escrow deployed before grants refuses it here rather than at the first
+    // request.
+    it('pays from the configured grant, on an escrow that has them', async () => {
+        const c = await Client.create({ ...base, grantId: '7' })
+        expect(c.config.wallet!.grantId!()).toBe('7')
+        expect(partsOf.get(c)!.grant!.id).toBe('7')
+        expect(dispatchDepsOf(c, async () => {}).grant).toBe(partsOf.get(c)!.grant)
+        c.close()
+
+        const own = await Client.create(base)
+        expect(partsOf.get(own)!.grant).toBeUndefined()
+        own.close()
+
+        const feePayer = { address: 'A'.repeat(52) + 'Y5HFKQ', signTransactions: async () => [] }
+        const sponsored = await Client.create({ ...base, grantId: '7', feePayer })
+        expect(walletParts.get(sponsored.config.wallet!)!.sponsored.feePayer).toBe(feePayer)
+        sponsored.close()
+
+        h.hasGrants = false
+        await expect(Client.create({ ...base, grantId: '7' })).rejects.toThrow("has no spending grants, so it can't pay from grant 7")
+        const without = await Client.create(base)
+        without.close()
+    })
+
+    // An endpoint alone beside the token is the token's network, not one with
+    // no name.
+    it('runs on a grant token alone, and with an endpoint of its own', async () => {
+        const { token, agent } = newGrantToken(testnet(), '42')
+        const own = { algodEndpoint: 'https://algod.test' }
+        for (const network of [undefined, own]) {
+            h.built.length = 0
+            const c = await Client.create({ grantToken: token, registry, ...(network && { network }) })
+            expect(c.config.wallet!.grantId!()).toBe('42')
+            expect(c.config.wallet!.payerAddr()).toBe(agent)
+            expect(c.config.network).toMatchObject({ network: 'testnet', escrowAppId: resolveNetwork(testnet()).escrowAppId, ...network })
+            expect(h.built[0]!.opts.signer.address).toBe(agent)
+            c.close()
+        }
     })
 
     it('bounds the escrow config read at ESCROW_CONFIG_TIMEOUT_MS, with or without a live caller signal', async () => {

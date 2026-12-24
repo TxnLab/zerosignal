@@ -169,6 +169,22 @@ describe('Client.create on Solana', () => {
         }
     })
 
+    it('pays from the configured grant', async () => {
+        stubRpc()
+        const grantId = '7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN'
+        const solanaFeePayer = { address: MINT, signTransactionMessage: async () => new Uint8Array(64) }
+        const create = vi.spyOn(SolanaWallet, 'create')
+        const c = await Client.create({ solanaSigner: signer, network, disableTee: true, grantId, solanaFeePayer })
+        try {
+            expect(partsOf.get(c)!.cfg.wallet!.grantId!()).toBe(grantId)
+            expect(partsOf.get(c)!.grant!.id).toBe(grantId)
+            expect(create.mock.calls[0]![0].feePayer).toBe(solanaFeePayer)
+        } finally {
+            create.mockRestore()
+            c.close()
+        }
+    })
+
     // As an unreadable escrow app does on Algorand: the wallet cannot check
     // an offer without the mint.
     it('fails without a Config', async () => {

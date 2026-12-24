@@ -42,6 +42,12 @@ type OpenOfferSpec struct {
 	OperatorID  uint64
 	NodeID      uint64
 	Payer       solana.PublicKey
+	// Grant is the spending grant the payer agreed to pay from, zero for its
+	// own USDC. It comes from the payer's config, never from the node: a node
+	// that named another grant this key is on would spend that one's money.
+	// Set, the offer is an open_from_grant with no transfer and no fold, and
+	// PayerUSDC, Decimals and Fold are not read.
+	Grant solana.PublicKey
 	// PayerUSDC is the payer's token account the transfer draws from.
 	PayerUSDC solana.PublicKey
 	// Decimals is the mint's, Config.usdc_decimals.
@@ -95,6 +101,11 @@ type FoldSpec struct {
 //  7. A folded settle_cooperative is allowed only with spec.Fold, and must
 //     settle the payer's ticket for exactly the receipt's claim, the
 //     receipt naming that ticket.
+//
+// With spec.Grant set, 4 to 7 are instead one open_from_grant and nothing
+// else, naming the grant, the node, the ticket, the payer as its agent,
+// MaxPrice and ExpiresAt, with grace 0. An agent key can hold money of its
+// own, so any instruction beside it is refused as in a wallet's offer.
 func VerifyOpenOffer(d Deployment, message []byte, spec OpenOfferSpec) error {
 	if r := verifyOpenOffer(d, message, spec); r != nil {
 		return &OfferRejectedError{Field: r.field, Detail: "zsescrow: open offer: " + r.detail}
@@ -108,6 +119,10 @@ func verifyOpenOffer(d Deployment, message []byte, spec OpenOfferSpec) *refusal 
 			return refuse("header.feePayer", "fee payer %s, want the node's signing key %s", k, spec.NodeSigning)
 		}
 		return nil
+	}
+	args := OpenArgs{TicketID: spec.TicketID, Payer: spec.Payer, MaxPrice: spec.MaxPrice, ExpiresAt: spec.ExpiresAt}
+	if !spec.Grant.IsZero() {
+		return verifyGrantOffer(d, message, spec, feePayer, args)
 	}
 	kind := func(i int, ix solana.Instruction) (string, *refusal) {
 		switch ix.ProgramID {
@@ -145,14 +160,33 @@ func verifyOpenOffer(d Deployment, message []byte, spec OpenOfferSpec) *refusal 
 	if r := sameInstruction(transfer, solana.TransferChecked(spec.PayerUSDC, d.Mint, d.Vault(node), spec.Payer, spec.MaxPrice, spec.Decimals), "transfer"); r != nil {
 		return r
 	}
-	want := d.Open(spec.NodeSigning, spec.OperatorID, spec.NodeID, OpenArgs{TicketID: spec.TicketID, Payer: spec.Payer, MaxPrice: spec.MaxPrice, ExpiresAt: spec.ExpiresAt})
-	if r := sameInstruction(open, want, "open"); r != nil {
+	if r := sameInstruction(open, d.Open(spec.NodeSigning, spec.OperatorID, spec.NodeID, args), "open"); r != nil {
 		return r
 	}
 	if fold != nil {
 		return verifyFold(d, *fold, spec)
 	}
 	return nil
+}
+
+func verifyGrantOffer(d Deployment, message []byte, spec OpenOfferSpec, feePayer func(solana.PublicKey) *refusal, args OpenArgs) *refusal {
+	kind := func(i int, ix solana.Instruction) (string, *refusal) {
+		if ix.ProgramID != d.Program {
+			return "", refuse("instruction.program", "instruction %d: program %s, outside compute budget and the escrow", i, ix.ProgramID)
+		}
+		if !hasDiscriminator(ix.Data, "open_from_grant") {
+			return "", refuse("escrow.instruction", "instruction %d: an escrow instruction other than open_from_grant", i)
+		}
+		return "open", nil
+	}
+	ixs, rest, r := payerMessage(message, spec.Payer, feePayer, kind)
+	if r != nil {
+		return r
+	}
+	if len(rest) != 1 {
+		return refuse("instructions.shape", "%d opens after compute budget, want one", len(rest))
+	}
+	return sameInstruction(ixs[len(ixs)-1], d.OpenFromGrant(spec.NodeSigning, spec.OperatorID, spec.NodeID, spec.Grant, args), "open")
 }
 
 func verifyFold(d Deployment, ix solana.Instruction, spec OpenOfferSpec) *refusal {

@@ -54,12 +54,15 @@ func NetFee(amountCharged, feeBps, discountBps uint64) uint64 {
 // the group fee and reverts the settle. The bound above has no such failure
 // mode: it is exact whenever amountCharged == 0, and over-counts by at most one
 // slot (feeBps == 0, or a ticket spent exactly to its ceiling).
-func SettleInnerCount(amountCharged, maxPrice uint64) uint64 {
+//
+// A grant ticket (grantID != 0) sends no refund: the USDC never leaves the app,
+// and the grant's balance is raised instead.
+func SettleInnerCount(amountCharged, maxPrice, grantID uint64) uint64 {
 	var inners uint64
 	if amountCharged > 0 {
 		inners += 2 // operator payout + treasury fee
 	}
-	if maxPrice > amountCharged {
+	if grantID == 0 && maxPrice > amountCharged {
 		inners++ // payer refund
 	}
 	return inners

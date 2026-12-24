@@ -7,6 +7,7 @@ package rpc
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"time"
 )
@@ -84,6 +85,47 @@ func shouldRetry(method string, status int, rpcErr *Error) bool {
 	}
 	return false
 }
+
+// SendRefused is whether a failed SendTransaction was refused on every attempt,
+// so the transaction isn't on chain and won't be. After any other failure it may
+// have landed, and is looked for by its signature.
+func SendRefused(err error) bool {
+	if e, ok := errors.AsType[*HTTPError](err); ok && e.AnswerLost {
+		return false
+	}
+	if e, ok := errors.AsType[*Error](err); ok && e.AnswerLost {
+		return false
+	}
+	return attemptRefused(err)
+}
+
+// attemptRefused is whether err is the RPC's refusal of one attempt to send, made
+// before it passed the transaction on. A node behind the cluster and one that
+// finds no blockhash are, though both are worth another try. A 5xx and a 408
+// aren't, nor is a code not known to come before the send: a provider can answer
+// with its own for a failure behind it, and any of them can hide a transaction
+// that went through. "AlreadyProcessed" says that the cluster has it.
+func attemptRefused(err error) bool {
+	if e, ok := errors.AsType[*HTTPError](err); ok {
+		return e.Status < 500 && e.Status != http.StatusRequestTimeout
+	}
+	if e, ok := errors.AsType[*Error](err); ok {
+		switch e.Code {
+		case CodePreflightFailure:
+			return e.TxErrName() != "AlreadyProcessed"
+		case CodeNodeUnhealthy, codeSignatureFailure, codeInvalidRequest, codeMethodNotFound, codeInvalidParams, http.StatusTooManyRequests:
+			return true
+		}
+	}
+	return false
+}
+
+const (
+	codeSignatureFailure = -32003
+	codeInvalidRequest   = -32600
+	codeMethodNotFound   = -32601
+	codeInvalidParams    = -32602
+)
 
 // TxErrName is the variant of a TransactionError as the RPC spells it: serde's
 // external tagging writes a unit variant as its name ("BlockhashNotFound") and

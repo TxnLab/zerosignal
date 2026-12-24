@@ -49,6 +49,30 @@ export interface Signer extends PayerSigner {
  */
 export interface SolanaSigner extends PayerSigner, SolanaTransactionSigner {}
 
+/**
+ * FeePayer is an account that pays the network fee of another account's
+ * Algorand call, such as one a spending grant's agent sends while holding
+ * nothing. Its payment of 0 to itself joins the call's group and carries the
+ * fee of the whole group. `signTransactions` is handed the whole group and the
+ * index of that payment alone, so one that lives elsewhere can check what it is
+ * paying for. A Signer is one. Go's escrow.FeePayer.
+ */
+export interface FeePayer {
+    readonly address: string
+    signTransactions: TransactionSigner
+}
+
+/**
+ * SolanaFeePayer is an account that pays for another key's Solana transaction:
+ * it is the transaction's fee payer, and signs it beside that key.
+ * `signTransactionMessage` is handed the whole message, so one that lives
+ * elsewhere can check what it is paying for. A SolanaSigner is one. Go's
+ * SolanaFeePayer.
+ */
+export interface SolanaFeePayer extends SolanaTransactionSigner {
+    readonly address: string
+}
+
 /** Thrown when the SDK is asked to sign for an address other than the payer's. */
 export class SignerAddressError extends Error {
     constructor(

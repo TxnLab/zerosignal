@@ -22,6 +22,8 @@ import (
 	"os"
 	"testing"
 	"time"
+
+	"github.com/TxnLab/zerosignal/go/grant"
 )
 
 const dispatchVerdictVectorsPath = "../../testdata/dispatch_verdict_vectors.json"
@@ -33,7 +35,7 @@ type verdictVectorFile struct {
 }
 
 // verdictError describes a reserve failure. Kind is one of busy, size,
-// payer_refusal, no_ephemeral, bad_reserve_envelope, http (a ReserveHTTPError;
+// payer_refusal, grant, no_ephemeral, bad_reserve_envelope, http (a ReserveHTTPError;
 // status 0 is a transport failure) and other (an error of no known type).
 type verdictError struct {
 	Kind           string `json:"kind"`
@@ -103,6 +105,8 @@ func verdictErr(e verdictError) error {
 		return &SizeError{Code: e.Code, Message: "too big"}
 	case "payer_refusal":
 		return &PayerRefusalError{Code: e.Code, Message: "spent", RetryAfter: retryAfter}
+	case "grant":
+		return &GrantRefusalError{Reason: grant.Reason(e.Code)}
 	case "no_ephemeral":
 		return errNoEphemeral
 	case "bad_reserve_envelope":
@@ -158,6 +162,9 @@ func verdictFailureInputs() []verdictFailureCase {
 		{Name: "a spent free budget is its own refusal", Error: verdictError{Kind: "busy", Code: "free_budget_exhausted", RetryAfterMs: 3_600_000}, Route: direct},
 		{Name: "a sizing refusal", Error: verdictError{Kind: "size", Code: "context_length_exceeded"}, Route: direct},
 		{Name: "a payer-scoped refusal stops", Error: verdictError{Kind: "payer_refusal", Code: "free_quota_exhausted", RetryAfterMs: 3_600_000}, Route: direct},
+		{Name: "a grant that won't pay this price goes on to the next", Error: verdictError{Kind: "grant", Code: "grant_key_ticket_limit"}, Route: direct},
+		// The loop stops on it only when its own read of the grant agrees.
+		{Name: "a grant's reason every node would give is still one node's word", Error: verdictError{Kind: "grant", Code: "grant_revoked"}, Route: direct},
 		{Name: "no ephemeral to seal to", Error: verdictError{Kind: "no_ephemeral"}, Route: direct},
 		{Name: "a bad_reserve_envelope the heal didn't fix", Error: verdictError{Kind: "bad_reserve_envelope"}, Route: direct},
 		{Name: "an error of no known type", Error: verdictError{Kind: "other"}, Route: direct},

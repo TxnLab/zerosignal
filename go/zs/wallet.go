@@ -38,6 +38,9 @@ type Wallet struct {
 	keystore  algo.MultipleWalletSigner
 	payerAddr string
 	log       *slog.Logger // nil: slog.Default()
+	// grantID and feePayer are WalletConfig's.
+	grantID  uint64
+	feePayer *escrow.FeePayer
 
 	// depositSlots is the prepaid-MBR-pool working set (concurrent ticket
 	// boxes the auto-deposit backs), from zs.concurrent_slots; 0 falls
@@ -98,6 +101,14 @@ type WalletConfig struct {
 	// DepositSlots is the prepaid-MBR-pool working set (zs.concurrent_slots);
 	// 0 falls back to DefaultDepositSlots.
 	DepositSlots uint64
+	// GrantID is the spending grant every ticket is opened from, 0 for the
+	// payer's own funds. PayerAddr is then an agent key on it, and the wallet
+	// keeps no prepaid pool: the grant's deposit holds its tickets' boxes.
+	GrantID uint64
+	// FeePayer pays the fee of each ack, protest, refund and lapse the wallet
+	// sends of its own; nil has the payer pay. Config.FeePayer says when an
+	// agent needs one.
+	FeePayer *escrow.FeePayer
 	// Logger receives the wallet's warnings; nil uses slog.Default().
 	Logger *slog.Logger
 }
@@ -118,10 +129,15 @@ func NewWallet(cfg WalletConfig) (*Wallet, error) {
 	if !cfg.Keystore.HasAccount(cfg.PayerAddr) {
 		return nil, fmt.Errorf("wallet: keystore has no private key for payer address %s", cfg.PayerAddr)
 	}
+	if cfg.GrantID != 0 && !cfg.Escrow.HasGrants {
+		return nil, fmt.Errorf("wallet: escrow app %d has no spending grants, so it can't pay from grant %d", cfg.Escrow.AppID, cfg.GrantID)
+	}
 	return &Wallet{
 		chain:        NewEscrowChain(cfg.Escrow),
 		keystore:     cfg.Keystore,
 		payerAddr:    cfg.PayerAddr,
+		grantID:      cfg.GrantID,
+		feePayer:     cfg.FeePayer,
 		depositSlots: cfg.DepositSlots,
 		log:          cfg.Logger,
 	}, nil
@@ -211,6 +227,11 @@ type OpenHandle struct {
 	// dispatch, which owns the transport.
 	deliverAck func(ctx context.Context, ack wire.SettleAck) error
 
+	// grantID is the Algorand grant the ticket was opened from, 0 for the
+	// payer's own funds. Its endings pay the payer's share back to the grant
+	// and name its boxes. A Solana ticket names its own.
+	grantID uint64
+
 	wallet *Wallet
 	// solana is the wallet that signed a Solana open, whose settle paths the
 	// handle's methods take; nil on Algorand.
@@ -271,6 +292,10 @@ func (w *Wallet) open(ctx context.Context, tk *ticket.Ticket, op Operator, presi
 	if presignedOpen == "" {
 		return nil, errors.New("wallet: open: presignedOpenGroup is empty (operator did not return a pre-signed open group on reserve)")
 	}
+	if submit && w.grantID != 0 {
+		// Every node that opens from grants submits the open itself.
+		return nil, errors.New("wallet: open: a spending grant's ticket is opened by the node (OpenForNode)")
+	}
 	presignedOpenGroup, err := escrow.DecodeOpenGroup(presignedOpen)
 	if err != nil {
 		return nil, fmt.Errorf("wallet: open: decode presigned open group: %w", err)
@@ -315,6 +340,7 @@ func (w *Wallet) open(ctx context.Context, tk *ticket.Ticket, op Operator, presi
 		PayerAddr:              payerAddr,
 		ExpiresAt:              uint64(tk.ExpiresAt),
 		SettlementGraceSeconds: 0,
+		GrantID:                w.grantID,
 	}
 
 	// Establish the payer's prepaid ticket-MBR pool before drawing a slot —
@@ -351,8 +377,8 @@ func (w *Wallet) open(ctx context.Context, tk *ticket.Ticket, op Operator, presi
 	if err != nil {
 		// An open() that reverts on a prepaid-pool guard ('payer has no MBR
 		// deposit' / 'insufficient MBR deposit') is identifiable — the escrow
-		// client resolves algod's 'assert failed pc=…' through the ARC-56
-		// source map into an *escrow.ApprovalError — but self-healing beats
+		// client resolves algod's 'assert failed pc=…' by the program the app
+		// runs into an *escrow.ApprovalError — but self-healing beats
 		// classifying here, because the guard may already be satisfiable.
 		// So: re-check the pool regardless of which revert it was. Drop the
 		// ready cache
@@ -412,6 +438,7 @@ func (w *Wallet) handleFor(tk *ticket.Ticket, op Operator, result escrow.OpenRes
 		MaxPrice:           tk.MaxPrice,
 		OpenFeesMicroalgos: result.PayerFeeMicroalgos,
 		SignedGroup:        result.SignedGroup,
+		grantID:            w.grantID,
 		wallet:             w,
 	}
 }
@@ -541,8 +568,8 @@ func (w *Wallet) resolvesFrozen() bool {
 // AckResult is what one AckSettle did.
 type AckResult struct {
 	// TxID is the payer's settle, or the node's group on Algorand. A payer's
-	// settle that failed has one when it was sent: on Solana it may have
-	// landed, or may still.
+	// settle that failed has one when it was sent, and on Solana when it may
+	// have been: there it may have landed, or may still.
 	TxID string
 	// FeeMicroalgos is the network fee the payer's own transactions paid, in
 	// base units of the deployment's FeeUnit (lamports on Solana): 0 on the
@@ -822,6 +849,9 @@ func (h *OpenHandle) settleAlone(ctx context.Context, a SettleArgs, outerFeeOnly
 	if err != nil {
 		return escrow.CallResult{}, fmt.Errorf("decode ticket id: %w", err)
 	}
+	if err := h.wallet.canPayFee(ctx); err != nil {
+		return escrow.CallResult{}, err
+	}
 	signer := algo.SignWithAccountForATC(h.wallet.keystore, h.wallet.payerAddr)
 	args := h.payerSettleArgs(ticketIDRaw, a)
 	args.OuterFeeOnly = outerFeeOnly
@@ -848,6 +878,8 @@ func (h *OpenHandle) payerSettleArgs(ticketIDRaw []byte, a SettleArgs) escrow.Se
 		OperatorOwnerAddr:  h.Operator.OwnerAddr,
 		OperatorID:         h.Operator.ID,
 		NodeID:             h.Operator.NodeID,
+		GrantID:            h.grantID,
+		FeePayer:           h.wallet.feePayer,
 	}
 }
 
@@ -864,17 +896,21 @@ func (c walletChain) readBox(ctx context.Context, ticketID string) (*escrow.Tick
 }
 
 // handle is an OpenHandle for rec. The box's operator owner is the one the
-// contract pays, so it is preferred over none.
+// contract pays, so it is preferred over none. The grant is the box's, not the
+// wallet's: the journal keeps a key's rows from before it changed grants.
 func (c walletChain) handle(rec TicketRecord, box *escrow.TicketRecord) *OpenHandle {
-	op := Operator{ID: rec.Target.Op, NodeID: rec.Target.Node}
-	if box != nil {
-		op.OwnerAddr = box.OperatorOwnerAddr
+	h := &OpenHandle{
+		TicketID: rec.TicketID, Operator: Operator{ID: rec.Target.Op, NodeID: rec.Target.Node},
+		MaxPrice: rec.MaxPrice, grantID: c.w.grantID, wallet: c.w,
 	}
-	return &OpenHandle{TicketID: rec.TicketID, Operator: op, MaxPrice: rec.MaxPrice, wallet: c.w}
+	if box != nil {
+		h.Operator.OwnerAddr, h.grantID = box.OperatorOwnerAddr, box.GrantID
+	}
+	return h
 }
 
-func (c walletChain) refund(ctx context.Context, rec TicketRecord) (string, error) {
-	return c.handle(rec, nil).RefundInactive(ctx)
+func (c walletChain) refund(ctx context.Context, rec TicketRecord, box *escrow.TicketRecord) (string, error) {
+	return c.handle(rec, box).RefundInactive(ctx)
 }
 
 func (c walletChain) lapse(ctx context.Context, rec TicketRecord, box *escrow.TicketRecord) (string, error) {
@@ -978,6 +1014,9 @@ func (h *OpenHandle) Protest(ctx context.Context, receipt *ticket.UsageReceipt, 
 		return "", 0, fmt.Errorf("wallet: protest decode receipt sig: %w", err)
 	}
 	receiptDigest := ticket.ReceiptSigDigest(receipt)
+	if err := h.wallet.canPayFee(ctx); err != nil {
+		return "", 0, fmt.Errorf("wallet: protest: %w", err)
+	}
 
 	signer := algo.SignWithAccountForATC(h.wallet.keystore, h.wallet.payerAddr)
 	res, err := h.wallet.chain.ComposeProtest(ctx, escrow.ProtestArgs{
@@ -988,6 +1027,7 @@ func (h *OpenHandle) Protest(ctx context.Context, receipt *ticket.UsageReceipt, 
 		ReasonCode:    reason,
 		OperatorID:    h.Operator.ID,
 		NodeID:        h.Operator.NodeID,
+		FeePayer:      h.wallet.feePayer,
 	}, signer, h.wallet.payerAddr)
 	if err != nil {
 		return "", 0, fmt.Errorf("wallet: protest: %w", err)
@@ -1010,12 +1050,17 @@ func (h *OpenHandle) RefundInactive(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("wallet: refund-inactive decode ticket id: %w", err)
 	}
+	if err := h.wallet.canPayFee(ctx); err != nil {
+		return "", fmt.Errorf("wallet: refund-inactive: %w", err)
+	}
 	signer := algo.SignWithAccountForATC(h.wallet.keystore, h.wallet.payerAddr)
 	res, err := h.wallet.chain.ComposeRefundInactive(ctx, escrow.RefundInactiveArgs{
 		TicketIDRaw: ticketIDRaw,
 		OperatorID:  h.Operator.ID,
 		NodeID:      h.Operator.NodeID,
 		PayerAddr:   h.wallet.payerAddr,
+		GrantID:     h.grantID,
+		FeePayer:    h.wallet.feePayer,
 	}, signer, h.wallet.payerAddr)
 	if err != nil {
 		return "", fmt.Errorf("wallet: refund-inactive: %w", err)
@@ -1058,6 +1103,9 @@ func (h *OpenHandle) SettleLapsed(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("wallet: settle-lapsed decode ticket id: %w", err)
 	}
+	if err := h.wallet.canPayFee(ctx); err != nil {
+		return "", fmt.Errorf("wallet: settle-lapsed: %w", err)
+	}
 	signer := algo.SignWithAccountForATC(h.wallet.keystore, h.wallet.payerAddr)
 	res, err := h.wallet.chain.ComposeSettleLapsed(ctx, escrow.SettleLapsedArgs{
 		TicketIDRaw:       ticketIDRaw,
@@ -1065,6 +1113,8 @@ func (h *OpenHandle) SettleLapsed(ctx context.Context) (string, error) {
 		NodeID:            h.Operator.NodeID,
 		OperatorOwnerAddr: h.Operator.OwnerAddr,
 		PayerAddr:         h.wallet.payerAddr,
+		GrantID:           h.grantID,
+		FeePayer:          h.wallet.feePayer,
 	}, signer, h.wallet.payerAddr)
 	if err != nil {
 		return "", fmt.Errorf("wallet: settle-lapsed: %w", err)
@@ -1123,6 +1173,9 @@ var ErrDepositBelowTarget = errors.New("wallet: prepaid MBR pool funded below th
 // payer) is returned and classified as an underfunded-open error by the
 // dispatch (402 wallet_unfunded), same as the USDC/ALGO legs.
 func (w *Wallet) ensureDepositForServe(ctx context.Context) error {
+	if w.grantID != 0 {
+		return nil // the grant's own deposit holds the ticket's box
+	}
 	w.depositMu.Lock()
 	defer w.depositMu.Unlock()
 	if w.depositReady || w.optInPending() {
@@ -1178,6 +1231,9 @@ func (w *Wallet) ensureDepositForServe(ctx context.Context) error {
 // reads nothing. While a deposit that opts the payer in is unconfirmed, this
 // request's or another's, it waits for the opt-in to show (awaitOptIn).
 func (w *Wallet) PrepareDeposit(ctx context.Context) error {
+	if w.grantID != 0 {
+		return nil
+	}
 	w.depositMu.Lock()
 	ready := w.depositReady
 	w.depositMu.Unlock()

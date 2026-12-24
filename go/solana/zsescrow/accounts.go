@@ -320,6 +320,18 @@ type Ticket struct {
 // tickets.
 const TicketPayerOffset = 131
 
+// TicketRentPayerOffset is where its rent payer sits, after the payer, the node
+// and the node's signing key. A ticket a grant paid for has the grant there.
+const TicketRentPayerOffset = TicketPayerOffset + 3*32
+
+// GrantOwnerOffset is where a Grant account's owner sits, after the
+// discriminator, version, bump and status, and GrantKeyGrantOffset where a
+// GrantKey's grant does.
+const (
+	GrantOwnerOffset    = 11
+	GrantKeyGrantOffset = 11
+)
+
 // Deadline is the last moment either half, a cooperative settle or a protest
 // is accepted; settle_lapsed and refund_inactive open after it.
 func (t *Ticket) Deadline() int64 {

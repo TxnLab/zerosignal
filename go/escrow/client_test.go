@@ -6,7 +6,6 @@
 package escrow
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/hex"
@@ -119,23 +118,8 @@ func TestComposeOpen_BuildsExpectedGroup(t *testing.T) {
 	// referenced — the contract touches freeQuotas[payer] only when
 	// MaxPrice == 0. See TestComposeOpen_FreeOpenReferencesQuotaBox for the
 	// free-open case where it IS present.
-	wantBoxes := []types.BoxReference{
-		{ForeignAppIdx: 0, Name: OperatorBoxKey(operatorID)},
-		{ForeignAppIdx: 0, Name: NodeBoxKey(operatorID, nodeID)},
-		{ForeignAppIdx: 0, Name: TicketBoxKey(ticketIDRaw)},
-	}
-	gotBoxes := appCall.Txn.BoxReferences
-	if len(gotBoxes) != len(wantBoxes) {
-		t.Fatalf("BoxReferences = %d entries, want %d (%+v)", len(gotBoxes), len(wantBoxes), gotBoxes)
-	}
-	for i, want := range wantBoxes {
-		if gotBoxes[i].ForeignAppIdx != want.ForeignAppIdx {
-			t.Errorf("BoxReferences[%d].ForeignAppIdx = %d, want %d", i, gotBoxes[i].ForeignAppIdx, want.ForeignAppIdx)
-		}
-		if !bytes.Equal(gotBoxes[i].Name, want.Name) {
-			t.Errorf("BoxReferences[%d].Name = %x, want %x", i, gotBoxes[i].Name, want.Name)
-		}
-	}
+	checkBoxRefs(t, "paid open", appCall.Txn, 5,
+		OperatorBoxKey(operatorID), NodeBoxKey(operatorID, nodeID), TicketBoxKey(ticketIDRaw))
 
 	// Sanity-check the gtxn[1] sender is the operator and fee = 2000
 	// (covers both outer txns via Algorand fee pooling).
@@ -214,21 +198,8 @@ func TestComposeOpen_FreeOpenReferencesQuotaBox(t *testing.T) {
 	if err := msgpack.Decode(res.SignedGroup[1], &appCall); err != nil {
 		t.Fatalf("decode app call: %v", err)
 	}
-	wantBoxes := [][]byte{
-		OperatorBoxKey(operatorID),
-		NodeBoxKey(operatorID, nodeID),
-		TicketBoxKey(ticketIDRaw),
-		FreeQuotaBoxKey(payer.Address),
-	}
-	got := appCall.Txn.BoxReferences
-	if len(got) != len(wantBoxes) {
-		t.Fatalf("BoxReferences = %d, want %d (operator + node + ticket + free-quota) (%+v)", len(got), len(wantBoxes), got)
-	}
-	for i, want := range wantBoxes {
-		if !bytes.Equal(got[i].Name, want) {
-			t.Errorf("BoxReferences[%d].Name = %x, want %x", i, got[i].Name, want)
-		}
-	}
+	checkBoxRefs(t, "free open", appCall.Txn, 5,
+		OperatorBoxKey(operatorID), NodeBoxKey(operatorID, nodeID), TicketBoxKey(ticketIDRaw), FreeQuotaBoxKey(payer.Address))
 }
 
 // TestComposeOpen_NoDiscountRefs pins that the HAY fee discount is retired: even
@@ -325,20 +296,8 @@ func TestComposeOpen_NoDiscountRefs(t *testing.T) {
 	// by KEY, not count: a missing/wrong box name is rejected by algod at admit
 	// time with an opaque "invalid Box reference", so the names are the part
 	// worth pinning.
-	wantBoxes := [][]byte{
-		OperatorBoxKey(operatorID),
-		NodeBoxKey(operatorID, 1),
-		TicketBoxKey(ticketIDRaw),
-	}
-	if len(appCall.Txn.BoxReferences) != len(wantBoxes) {
-		t.Fatalf("BoxReferences = %d, want %d (operator + node + ticket, no staking or free-quota box)",
-			len(appCall.Txn.BoxReferences), len(wantBoxes))
-	}
-	for i, want := range wantBoxes {
-		if got := appCall.Txn.BoxReferences[i].Name; !bytes.Equal(got, want) {
-			t.Errorf("BoxReferences[%d].Name = %q, want %q", i, got, want)
-		}
-	}
+	checkBoxRefs(t, "paid open", appCall.Txn, 5,
+		OperatorBoxKey(operatorID), NodeBoxKey(operatorID, 1), TicketBoxKey(ticketIDRaw))
 }
 
 func equalUint64Slice(a, b []uint64) bool {
@@ -351,6 +310,20 @@ func equalUint64Slice(a, b []uint64) bool {
 		}
 	}
 	return true
+}
+
+func TestComposeDepositMbr_RevertIsTyped(t *testing.T) {
+	payer := crypto.GenerateAccount()
+	pc := pcsForApprovalMessage(t, MustSpec(), AssertPayerHasNoMbrDeposit)[0]
+	client, err := NewClient(fakeAppID, newFakeAlgodRejectingSubmit(t, pc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = client.ComposeDepositMbr(t.Context(), 922_400, true, transaction.BasicAccountTransactionSigner{Account: payer}, payer.Address.String())
+	revert, ok := errors.AsType[*ApprovalError](err)
+	if !ok || revert.Method != "depositMbr" || revert.Message != AssertPayerHasNoMbrDeposit {
+		t.Errorf("err = %v, want a depositMbr revert named %q", err, AssertPayerHasNoMbrDeposit)
+	}
 }
 
 // TestComposeDepositMbr_BuildsOptInGroup drives the 2-tx deposit group
@@ -553,12 +526,31 @@ func TestIsPayerOptedIn(t *testing.T) {
 // a protoalgod.Client pointed at it plus a bool pointer that flips
 // true when the submit endpoint is hit.
 // newFakeAlgod serves suggested-params and hands the submit POST to onSubmit,
-// so a test can choose between a committed group and a contract revert.
+// so a test can choose between a committed group and a contract revert. Its app
+// runs the embedded ARC-56's program.
 func newFakeAlgod(t *testing.T, onSubmit http.HandlerFunc) protoalgod.Client {
+	t.Helper()
+	return newFakeAlgodRunning(t, &fakeApp{program: MustSpec().ApprovalProgram}, onSubmit)
+}
+
+const fakeAppID = 1234
+
+// fakeApp is the app a fake algod holds, under fakeAppID.
+type fakeApp struct {
+	program []byte // nil: the app can't be read
+	reads   int
+}
+
+func newFakeAlgodRunning(t *testing.T, app *fakeApp, onSubmit http.HandlerFunc) protoalgod.Client {
 	t.Helper()
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, fmt.Sprintf("/v2/applications/%d", fakeAppID)) && app.program != nil:
+			app.reads++
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprintf(w, `{"id":%d,"params":{"creator":"","approval-program":%q,"clear-state-program":""}}`,
+				fakeAppID, base64.StdEncoding.EncodeToString(app.program))
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/v2/transactions/params"):
 			w.Header().Set("Content-Type", "application/json")
 			// GenesisHash is arbitrary but must base64-decode to 32 bytes
@@ -606,11 +598,15 @@ func newFakeAlgodForCompose(t *testing.T) (protoalgod.Client, *bool) {
 // than cosmetic.
 func newFakeAlgodRejectingSubmit(t *testing.T, pc uint64) protoalgod.Client {
 	t.Helper()
-	return newFakeAlgod(t, func(w http.ResponseWriter, _ *http.Request) {
+	return newFakeAlgod(t, rejectWithPC(pc))
+}
+
+func rejectWithPC(pc uint64) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
 		_, _ = fmt.Fprintf(w, `{"message":"TransactionPool.Remember: transaction ABC: logic eval error: assert failed pc=%d. Details: pc=%d, opcodes=..."}`, pc, pc)
-	})
+	}
 }
 
 // TestComposeOpen_ValidatesInputs covers the early-return guards in
@@ -1498,7 +1494,7 @@ func TestComposeSettleStandalone_FreezePaysTheOuterCallOnly(t *testing.T) {
 	}
 	// The fake algod serves no node or operator box, so the settle funds no
 	// ring catch-up: its disbursements and finalize's op-up on top of itself.
-	if want := freeze.FeeMicroalgos * (2 + SettleInnerCount(args.AmountCharged, args.MaxPrice)); settle.FeeMicroalgos != want || freeze.FeeMicroalgos == 0 {
+	if want := freeze.FeeMicroalgos * (2 + SettleInnerCount(args.AmountCharged, args.MaxPrice, 0)); settle.FeeMicroalgos != want || freeze.FeeMicroalgos == 0 {
 		t.Errorf("fees: settle %d, freeze %d; want the settle at %d", settle.FeeMicroalgos, freeze.FeeMicroalgos, want)
 	}
 }
@@ -1774,10 +1770,10 @@ func TestProgramHasMethod_EmbeddedApprovalRoutesResolveFrozen(t *testing.T) {
 	}
 }
 
-// The globals read reports resolveFrozen from the approval program the same
-// fetch returns: present when the program carries its selector, absent when
-// it carries other selectors only, or no program came back.
-func TestReadGlobals_ProbesResolveFrozen(t *testing.T) {
+// The globals read reports resolveFrozen and the grants from the approval
+// program the same fetch returns: present when the program carries the method's
+// selector, absent when it carries others only, or no program came back.
+func TestReadGlobals_ProbesMethods(t *testing.T) {
 	treasury := crypto.GenerateAccount()
 	sel := func(sig string) []byte {
 		m, err := abi.MethodFromSignature(sig)
@@ -1795,13 +1791,15 @@ func TestReadGlobals_ProbesResolveFrozen(t *testing.T) {
 		return p
 	}
 	for _, tc := range []struct {
-		name    string
-		program []byte
-		want    bool
+		name       string
+		program    []byte
+		want       bool
+		wantGrants bool
 	}{
-		{"routes resolveFrozen", program(settle, sel(ResolveFrozenSignature)), true},
-		{"routes other methods only", program(settle), false},
-		{"no program", nil, false},
+		{"routes resolveFrozen", program(settle, sel(ResolveFrozenSignature)), true, false},
+		{"routes openFromGrant", program(settle, sel(OpenFromGrantSignature)), false, true},
+		{"routes other methods only", program(settle), false, false},
+		{"no program", nil, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1834,6 +1832,9 @@ func TestReadGlobals_ProbesResolveFrozen(t *testing.T) {
 			}
 			if g.resolvesFrozen != tc.want {
 				t.Errorf("resolvesFrozen = %v, want %v", g.resolvesFrozen, tc.want)
+			}
+			if g.hasGrants != tc.wantGrants {
+				t.Errorf("hasGrants = %v, want %v", g.hasGrants, tc.wantGrants)
 			}
 		})
 	}
@@ -1885,16 +1886,8 @@ func TestComposeUpdateOperatorURL_BuildsExpectedTxn(t *testing.T) {
 		t.Errorf("Fee = %d, want 1000 (one min-fee for one outer txn)", stx.Txn.Fee)
 	}
 	// updateNodeUrl references the operator box (owner/status check) and the
-	// node box (the field it rewrites) — two entries, no others.
-	if len(stx.Txn.BoxReferences) != 2 {
-		t.Fatalf("BoxReferences len = %d, want 2 (operator + node box): %+v", len(stx.Txn.BoxReferences), stx.Txn.BoxReferences)
-	}
-	if !bytes.Equal(stx.Txn.BoxReferences[0].Name, OperatorBoxKey(7)) {
-		t.Errorf("BoxReferences[0].Name = %x, want %x (OperatorBoxKey(7))", stx.Txn.BoxReferences[0].Name, OperatorBoxKey(7))
-	}
-	if !bytes.Equal(stx.Txn.BoxReferences[1].Name, NodeBoxKey(7, 3)) {
-		t.Errorf("BoxReferences[1].Name = %x, want %x (NodeBoxKey(7,3))", stx.Txn.BoxReferences[1].Name, NodeBoxKey(7, 3))
-	}
+	// node box (the field it rewrites), no others.
+	checkBoxRefs(t, "updateNodeUrl", stx.Txn, 5, OperatorBoxKey(7), NodeBoxKey(7, 3))
 	if len(stx.Txn.Accounts) != 0 {
 		t.Errorf("Accounts should be empty for updateNodeUrl (no inner payments), got %v", stx.Txn.Accounts)
 	}

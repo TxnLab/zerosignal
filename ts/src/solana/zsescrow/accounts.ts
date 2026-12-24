@@ -8,11 +8,12 @@
 // which is not in the data: a caller must check the owner is the program (the
 // token program for a TokenAccount) before it trusts anything decoded here.
 
+import { type Grant as RailGrant, type GrantKey as RailGrantKey, MAX_GRANT_OPERATORS } from '../../grant/index.js'
 import { equalBytes } from '../../util/bytes.js'
 import { type Hash, type PublicKey, encodeBase58 } from '../key.js'
 import { DecodeError, Reader, decodeUtf8 } from './borsh.js'
 import type { ClaimFields } from './instructions.js'
-import { ACCOUNT_VERSION, BASE_URL_MAX, discriminator } from './program.js'
+import { ACCOUNT_VERSION, type Addresses, BASE_URL_MAX, discriminator } from './program.js'
 
 export class DiscriminatorError extends Error {
     constructor(want: string) {
@@ -34,6 +35,8 @@ export const OPERATOR_SIZE = 171
 export const NODE_SIZE = 880
 export const TICKET_SIZE = 291
 export const RENT_POOL_SIZE = 82
+export const GRANT_SIZE = 227
+export const GRANT_KEY_SIZE = 179
 export const TOKEN_ACCOUNT_SIZE = 165
 
 export const OUTPUT_UNITS_LEN = 8
@@ -297,6 +300,16 @@ export interface Ticket {
  */
 export const TICKET_PAYER_OFFSET = 131
 
+/**
+ * Where a Ticket account's rent payer sits, which is the grant on a grant's
+ * ticket: what lists one grant's tickets. Go's TicketRentPayerOffset.
+ */
+export const TICKET_RENT_PAYER_OFFSET = 227
+
+/** Where a Grant account's owner sits, and a GrantKey account's grant. Go's GrantOwnerOffset and GrantKeyGrantOffset. */
+export const GRANT_OWNER_OFFSET = 11
+export const GRANT_KEY_GRANT_OFFSET = 11
+
 const I64_MAX = (1n << 63n) - 1n
 
 /** The last moment either half, a cooperative settle or a protest is accepted; settle_lapsed and refund_inactive open after it. */
@@ -355,6 +368,142 @@ export interface RentPool {
 export function decodeRentPool(data: Uint8Array): RentPool {
     const r = accountReader('RentPool', data, RENT_POOL_SIZE)
     return { version: r.u8(), bump: r.u8(), openTickets: r.u64(), payer: r.key(), reserve: r.array(32) }
+}
+
+/** A grant's status, and an agent key's on one, by variant name; an unknown byte reads as `GrantStatus(n)`, never as Active. */
+export function grantStatusName(s: number): string {
+    return ['Active', 'Revoked'][s] ?? `GrantStatus(${s})`
+}
+export const GRANT_STATUS_ACTIVE = 0
+export const GRANT_STATUS_REVOKED = 1
+
+/**
+ * A spending grant: Algorand's GrantRecord, without its two balances, which
+ * are its accounts' own. The USDC is in the grant's associated token account,
+ * and the ticket rent is the lamports the grant holds above its own rent.
+ */
+export interface Grant {
+    version: number
+    bump: number
+    status: number
+    owner: PublicKey
+    /** The owner's choice, which with the owner gives the address. */
+    id: bigint
+    openTickets: bigint
+    keyCount: bigint
+    expiresAt: bigint
+    dailyLimit: bigint
+    windowStart: bigint
+    windowSpent: bigint
+    /** The approved operator ids, 0 for an empty slot; all zeros approves every operator. */
+    operators: bigint[]
+    reserve: Uint8Array
+}
+
+export function decodeGrant(data: Uint8Array): Grant {
+    const r = accountReader('Grant', data, GRANT_SIZE)
+    return {
+        version: r.u8(),
+        bump: r.u8(),
+        status: r.u8(),
+        owner: r.key(),
+        id: r.u64(),
+        openTickets: r.u64(),
+        keyCount: r.u64(),
+        expiresAt: r.i64(),
+        dailyLimit: r.u64(),
+        windowStart: r.i64(),
+        windowSpent: r.u64(),
+        operators: Array.from({ length: MAX_GRANT_OPERATORS }, () => r.u64()),
+        reserve: r.array(64),
+    }
+}
+
+/** One agent's limits on one grant: Algorand's GrantKeyRecord. */
+export interface GrantKey {
+    version: number
+    bump: number
+    status: number
+    grant: PublicKey
+    agent: PublicKey
+    expiresAt: bigint
+    maxPerTicket: bigint
+    dailyLimit: bigint
+    windowStart: bigint
+    windowSpent: bigint
+    totalLimit: bigint
+    totalSpent: bigint
+    maxOpenTickets: bigint
+    openTickets: bigint
+    reserve: Uint8Array
+}
+
+export function decodeGrantKey(data: Uint8Array): GrantKey {
+    const r = accountReader('GrantKey', data, GRANT_KEY_SIZE)
+    return {
+        version: r.u8(),
+        bump: r.u8(),
+        status: r.u8(),
+        grant: r.key(),
+        agent: r.key(),
+        expiresAt: r.i64(),
+        maxPerTicket: r.u64(),
+        dailyLimit: r.u64(),
+        windowStart: r.i64(),
+        windowSpent: r.u64(),
+        totalLimit: r.u64(),
+        totalSpent: r.u64(),
+        maxOpenTickets: r.u64(),
+        openTickets: r.u64(),
+        reserve: r.array(32),
+    }
+}
+
+/**
+ * The grant as checkGrant reads it (Grant.View in Go). usdc is its token
+ * account's balance, 0 for one that doesn't exist; freeTickets is how many
+ * tickets' rent its lamports above its own rent cover, which is what the open
+ * draws on.
+ */
+export function grantView(g: Grant, usdc: bigint, freeTickets: bigint): RailGrant {
+    return {
+        active: g.status === GRANT_STATUS_ACTIVE,
+        expiresAt: unixSeconds(g.expiresAt),
+        dailyLimit: g.dailyLimit,
+        windowStart: unixSeconds(g.windowStart),
+        windowSpent: g.windowSpent,
+        operators: g.operators,
+        balance: usdc,
+        freeSlots: freeTickets,
+    }
+}
+
+/** The key as checkGrant reads it (GrantKey.View in Go). */
+export function grantKeyView(k: GrantKey): RailGrantKey {
+    return {
+        active: k.status === GRANT_STATUS_ACTIVE,
+        expiresAt: unixSeconds(k.expiresAt),
+        maxPerTicket: k.maxPerTicket,
+        dailyLimit: k.dailyLimit,
+        windowStart: unixSeconds(k.windowStart),
+        windowSpent: k.windowSpent,
+        totalLimit: k.totalLimit,
+        totalSpent: k.totalSpent,
+        maxOpenTickets: k.maxOpenTickets,
+        openTickets: k.openTickets,
+    }
+}
+
+// A time before 1970 reads as 0, as in Go, whose rules take unsigned seconds.
+const unixSeconds = (v: bigint): bigint => (v > 0n ? v : 0n)
+
+/**
+ * The grant that paid for the ticket, or undefined for one a wallet paid for.
+ * The program records it only as the rent payer, which is otherwise the
+ * payer's rent pool or, from before pools, the node's key. Go's Ticket.Grant.
+ */
+export function ticketGrant(d: Addresses, t: Pick<Ticket, 'payer' | 'nodeSigning' | 'rentPayer'>): PublicKey | undefined {
+    return t.rentPayer === d.rentPool(t.payer) || t.rentPayer === t.nodeSigning ? undefined : t.rentPayer
 }
 
 export function tokenAccountStateName(s: number): string {

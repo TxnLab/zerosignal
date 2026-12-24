@@ -24,10 +24,12 @@ import {
     ZsError,
     diagnose,
     doctorChecks,
+    newGrantToken,
     resolveConfig,
 } from '../src/index.js'
 import { main } from '../src/node/cli.js'
 import { NoOperatorsError } from '../src/registry/chain.js'
+import { doctorGrantOf } from './fixtures.js'
 
 type Raw = Record<string, unknown> & { nodes: (Record<string, unknown> | null)[] | null }
 
@@ -58,6 +60,7 @@ function readings(raw: Raw): DoctorReadings {
         const { signerSpendable, ...rest } = n as Record<string, unknown>
         return signerSpendable === undefined ? rest : { ...rest, signerSpendable: BigInt(signerSpendable as string) }
     })
+    if (raw.grant !== undefined) r.grant = doctorGrantOf(raw.grant as Record<string, unknown>)
     return r as unknown as DoctorReadings
 }
 
@@ -138,6 +141,7 @@ describe('gatherDoctorReadings', () => {
             escrowConfig: () => (calls.push('escrow'), fail(o.escrow, { ticketMbr: 115_000n, usdcAssetId: 777n, quotaDue: 22_500n, paused: true })),
             account: () => (calls.push('account'), fail(o.account, { amount: 1n } as unknown as algosdk.modelsv2.Account)),
             payerDeposit: () => (calls.push('deposit'), fail(o.pool, { algoBalance: 345_000n, openTickets: 1n })),
+            grant: () => (calls.push('grant'), Promise.reject(new Error('unused'))),
             nodes: () => fail(o.nodes, []),
         }
         return { chain, calls }
@@ -364,6 +368,15 @@ describe('diagnose on a paused escrow', () => {
         const rep = await diagnose({ network: { algodEndpoint: url, escrowAppId: 1n } }, ADDR)
         expect(check(rep, 'escrow')?.status).toBe('pass')
     })
+
+    // An app without grants has no box to look for, which is not the same as a
+    // grant that was never created.
+    it('says when the app has no grants', async () => {
+        paus = 0
+        const rep = await diagnose({ network: { algodEndpoint: url, escrowAppId: 1n }, grantId: '7' }, ADDR)
+        expect(check(rep, 'grant')).toMatchObject({ status: 'fail', message: "can't read spending grant 7: escrow app 1 has no spending grants" })
+        expect(rep.checks.map((c) => c.id)).toEqual(['algod', 'escrow', 'algo', 'grant', 'operators'])
+    })
 })
 
 describe('zerosignal doctor', () => {
@@ -390,6 +403,8 @@ describe('zerosignal doctor', () => {
         [['doctor', '--address', ADDR, '--rail', '']],
         [['doctor', '--address', ADDR, '--rail', 'solana', '--rpc-url', '']],
         [['doctor', '--address', ADDR, '--rail', 'solana', '--program', '']],
+        [['doctor', '--address', ADDR, '--grant', '']],
+        [['doctor', '--address', ADDR, '--network', 'testnet', '--grant', 'mine']],
         [['doctor', '--bogus']],
     ])(
         'refuses %j',
@@ -430,7 +445,7 @@ describe('zerosignal doctor', () => {
     it('leaves the network defaults unset and probes directly with --direct', async () => {
         const [config] = await configFor([])
         expect(config).toMatchObject({ allowStaging: false })
-        expect('privacy' in config || 'allowPrivateHosts' in config, JSON.stringify(config)).toBe(false)
+        expect('privacy' in config || 'allowPrivateHosts' in config || 'grantId' in config, JSON.stringify(config)).toBe(false)
         expect((await configFor(['--direct']))[0].privacy).toBe('direct')
     })
 
@@ -446,10 +461,52 @@ describe('zerosignal doctor', () => {
             '42',
             '--allow-staging',
             '--allow-private-hosts',
+            '--grant',
+            '7',
         ])
         expect(address).toBe(ADDR)
+        expect(config.grantId).toBe('7')
         expect(config.network).toEqual({ network: 'localnet', algodEndpoint: 'http://algod.test', algodToken: 'tok', escrowAppId: 42n })
         expect(config).toMatchObject({ allowStaging: true, allowPrivateHosts: true })
+    })
+
+    it('checks the grant token in ZS_GRANT_TOKEN when no address is given', async () => {
+        const { token, agent } = newGrantToken({ network: 'testnet' }, '42')
+        let got: [Omit<Config, 'signer'>, string] | undefined
+        const run = async (config: Omit<Config, 'signer'>, address: string): Promise<DoctorReport> => {
+            got = [config, address]
+            return { network: '', address: agent, checks: [], failed: false, warnings: [] }
+        }
+        const env = { ZS_GRANT_TOKEN: ` ${token}\n` }
+        expect(await main(['doctor', '--algod-url', 'http://algod.test'], sink(), sink(), run, env)).toBe(0)
+        expect(got).toEqual([{ grantToken: token, network: { algodEndpoint: 'http://algod.test' }, allowStaging: false }, ''])
+
+        // An address asks about that account instead.
+        expect(await main(['doctor', '--address', ADDR], sink(), sink(), run, env)).toBe(0)
+        expect(got![1]).toBe(ADDR)
+        expect('grantToken' in got![0]).toBe(false)
+
+        const err = sink()
+        expect(await main(['doctor'], sink(), err, run, { ZS_GRANT_TOKEN: ' ' })).toBe(2)
+        expect(err.text).toContain('--address is required, or a grant token in ZS_GRANT_TOKEN')
+
+        // Through the real diagnose: no rail hint for a token, which names its own.
+        const cut = sink()
+        expect(await main(['doctor'], sink(), cut, undefined, { ZS_GRANT_TOKEN: token.slice(0, -5) })).toBe(2)
+        expect(cut.text).toContain("the grant token's secret is cut short")
+        expect(cut.text).not.toContain('--rail solana')
+        expect(cut.text).not.toContain(token.slice(-43, -30))
+
+        // Given to a flag instead, which would quote it.
+        for (const argv of [
+            ['--address', token],
+            ['--address', ADDR, '--grant', `"${token}"`],
+        ]) {
+            const wrong = sink()
+            expect(await main(['doctor', ...argv], sink(), wrong)).toBe(2)
+            expect(wrong.text).toContain('holds a whole grant token')
+            expect(wrong.text).not.toContain(token.slice(-43, -30))
+        }
     })
 
     it('passes the Solana flags to the network', async () => {

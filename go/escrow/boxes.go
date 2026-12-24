@@ -25,12 +25,16 @@ import (
 // key (an Algorand address decodes to exactly that).
 // `r` (one byte, no colon) is the tombstone map, keyed by the 32-byte public
 // key of the account whose tombstone it is.
+// `g:` is the spending-grant map, keyed by the 8-byte big-endian grant id, and
+// `k:` the agent keys on them, keyed by grant id ‖ 32-byte agent public key.
 var (
 	ticketBoxPrefix    = []byte("t:")
 	operatorBoxPrefix  = []byte("o:")
 	nodeBoxPrefix      = []byte("n:")
 	freeQuotaBoxPrefix = []byte("q:")
 	tombstoneBoxPrefix = []byte("r")
+	grantBoxPrefix     = []byte("g:")
+	grantKeyBoxPrefix  = []byte("k:")
 )
 
 // TicketBoxKey returns the full box key for a ticket: `"t:" +
@@ -98,31 +102,108 @@ func TombstoneBoxKey(key types.Address) []byte {
 	return append(k, key[:]...)
 }
 
-// WithReadBudget returns refs, or one empty box reference when refs is empty.
-// The escrow's programs exceed the 8,192 bytes an app had before consensus
-// v42 let an update add pages, and algod charges every byte past that against
-// the read budget of each group that can reach the app. That budget is 2,048
-// bytes per box reference in the group (empty-named ones included) and zero
-// without one, so a call naming no box is refused with "read budget
-// exceeded", simulated or not. Every escrow box is far smaller than one
-// reference's share, so a call that already names a box needs nothing more.
-func WithReadBudget(refs []types.AppBoxReference) []types.AppBoxReference {
-	if len(refs) > 0 {
-		return refs
-	}
-	return []types.AppBoxReference{{}}
+// GrantBoxKey returns the full box key for a spending grant: `"g:" +
+// grant_id_be8` (10 bytes).
+func GrantBoxKey(grantID uint64) []byte {
+	k := make([]byte, 0, len(grantBoxPrefix)+8)
+	k = append(k, grantBoxPrefix...)
+	return binary.BigEndian.AppendUint64(k, grantID)
 }
 
-// OpenBoxReferences returns the foreign-box array for an open() app call.
-// operators[operatorID], nodes[operatorID,nodeID] and tickets[ticketIDRaw] are
-// always present — open() reads or writes all three, and a missing one is a
-// hard admission failure. The free-quota box is added ONLY on a free
-// (maxPrice == 0) open, because the contract touches freeQuotas[payer]
-// exclusively inside its `maxPrice == 0` guard: on a paid open the reference is
-// unused, and omitting it keeps the payer-derived `q:` box name (a stable
-// payer pseudonym) off the chain. Conditioning is safe because
-// VerifyOpenAppCall / VerifyOpenGroup validate ABI args only, never box
-// references.
+// GrantKeyBoxKey returns the full box key for an agent's key on a grant:
+// `"k:" + grant_id_be8 + agent_pubkey_32` (42 bytes). The grant id comes first
+// so GrantKeyBoxPrefixForGrant can prefix-scan one grant's keys.
+func GrantKeyBoxKey(grantID uint64, agent types.Address) []byte {
+	return append(GrantKeyBoxPrefixForGrant(grantID), agent[:]...)
+}
+
+// GrantKeyBoxPrefixForGrant returns `"k:" + grant_id_be8`, the box-name prefix
+// every agent key on grantID shares.
+func GrantKeyBoxPrefixForGrant(grantID uint64) []byte {
+	k := make([]byte, 0, len(grantKeyBoxPrefix)+8+len(types.Address{}))
+	k = append(k, grantKeyBoxPrefix...)
+	return binary.BigEndian.AppendUint64(k, grantID)
+}
+
+// boxRefs names boxes of the called app.
+func boxRefs(names ...[]byte) []types.AppBoxReference {
+	refs := make([]types.AppBoxReference, len(names))
+	for i, n := range names {
+		refs[i].Name = n
+	}
+	return refs
+}
+
+// endingBoxReferences returns the boxes a call that ends a ticket names: the
+// ticket, and the operator and node records it writes metrics on. A grant
+// ticket's ending also returns the payer's share to the grant and releases the
+// agent key's slot, so it names those two. payer is the ticket's, the agent on
+// a grant ticket; grantID is 0 for a ticket a wallet paid for.
+func endingBoxReferences(ticketIDRaw []byte, operatorID, nodeID, grantID uint64, payer types.Address) []types.AppBoxReference {
+	refs := boxRefs(TicketBoxKey(ticketIDRaw), OperatorBoxKey(operatorID), NodeBoxKey(operatorID, nodeID))
+	if grantID != 0 {
+		refs = append(refs, boxRefs(GrantBoxKey(grantID), GrantKeyBoxKey(grantID, payer))...)
+	}
+	return refs
+}
+
+// endingAccounts returns the accounts a settle names: those its USDC transfers
+// go to, and on a wallet ticket the payer, whose pool slot it releases. A grant
+// ticket sends the agent nothing, and leaving it out is what fits the call's
+// five boxes: 2 accounts, USDC and 5 boxes are the 8 references an app call
+// can hold.
+func endingAccounts(payer, operatorOwner, treasury string, grantID uint64) []string {
+	if grantID != 0 {
+		return []string{operatorOwner, treasury}
+	}
+	return []string{payer, operatorOwner, treasury}
+}
+
+const (
+	// readBudgetRefs is the box references every escrow call carries: four
+	// cover a program at the AVM's 16 KB cap, and the fifth the boxes a call
+	// reads, which together fit in one reference's share.
+	readBudgetRefs = 5
+	// maxAppCallRefs is the AVM's limit on one app call's references of every
+	// kind: accounts, assets, apps and boxes together.
+	maxAppCallRefs = 8
+)
+
+// WithReadBudget returns refs followed by enough empty box references to make
+// readBudgetRefs, or as many as fit beside otherRefs, the call's account, asset
+// and app references.
+//
+// The escrow's programs exceed the 8,192 bytes an app had before consensus v42
+// let an update add pages, and algod charges every byte past that, and every
+// byte of the boxes read, against the read budget of each group that can reach
+// the app. That budget is 2,048 bytes per box reference in the group,
+// empty-named ones included, so a call with too few is refused with "read
+// budget exceeded", simulated or not. The count is fixed at what the largest
+// program needs rather than sized to today's: the contract then grows without
+// breaking payers and nodes that haven't upgraded.
+//
+// An unused reference costs nothing. A settle that names three accounts and
+// USDC has room for only four, which cover a program of 14,836 bytes.
+func WithReadBudget(refs []types.AppBoxReference, otherRefs int) []types.AppBoxReference {
+	want := min(readBudgetRefs, maxAppCallRefs-otherRefs)
+	if len(refs) >= want {
+		return refs
+	}
+	out := make([]types.AppBoxReference, want)
+	copy(out, refs)
+	return out
+}
+
+// OpenBoxReferences returns the boxes an open() app call names; the composers
+// pad them with WithReadBudget. operators[operatorID], nodes[operatorID,nodeID]
+// and tickets[ticketIDRaw] are always present — open() reads or writes all
+// three, and a missing one is a hard admission failure. The free-quota box is
+// added ONLY on a free (maxPrice == 0) open, because the contract touches
+// freeQuotas[payer] exclusively inside its `maxPrice == 0` guard: on a paid
+// open the reference is unused, and omitting it keeps the payer-derived `q:`
+// box name (a stable payer pseudonym) off the chain. Conditioning is safe
+// because VerifyOpenAppCall / VerifyOpenGroup validate ABI args only, never
+// box references.
 func OpenBoxReferences(operatorID, nodeID uint64, ticketIDRaw []byte, payer types.Address, maxPrice uint64) []types.AppBoxReference {
 	refs := []types.AppBoxReference{
 		{AppID: 0, Name: OperatorBoxKey(operatorID)},

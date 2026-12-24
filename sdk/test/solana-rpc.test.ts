@@ -28,6 +28,7 @@ import {
     SolanaRpcError,
     solanaRpcBackoffMs,
     solanaRpcShouldRetry,
+    solanaSendRefused,
     txCustomError,
     txErrorName,
 } from '../src/solana/rpc.js'
@@ -50,8 +51,17 @@ const vectors = JSON.parse(readFileSync(new URL('../../testdata/solana_rpc_vecto
     max_retries: number
     wait_min_ms: number
     wait_max_ms: number
-    statuses: { status: number; retry: boolean }[]
-    rpc_errors: { method: string; status: number; code: number; data: unknown; retry: boolean; tx_err_name: string; tx_custom: number | null }[]
+    statuses: { status: number; retry: boolean; send_refused: boolean | null }[]
+    rpc_errors: {
+        method: string
+        status: number
+        code: number
+        data: unknown
+        retry: boolean
+        send_refused: boolean | null
+        tx_err_name: string
+        tx_custom: number | null
+    }[]
     tx_error_names: { err: unknown; name: string; custom: number | null }[]
     schedule_ms: number[]
     now_unix_ms: number
@@ -185,6 +195,18 @@ describe('solana_rpc vectors', () => {
 
     it.each(vectors.statuses.map((c) => [c.status, c.retry] as const))('status %i: retried %s', (s, retry) => {
         expect(solanaRpcShouldRetry('getAccountInfo', s === 0 ? undefined : s, undefined)).toBe(retry)
+    })
+
+    it('knows a refused send from one whose answer was lost', () => {
+        const sends = [
+            ...vectors.statuses.map((c) => ({
+                ...c,
+                err: c.status === 0 ? new Error('connection reset') : new SolanaHttpError('sendTransaction', c.status, ''),
+            })),
+            ...vectors.rpc_errors.map((c) => ({ ...c, err: new SolanaRpcError(c.method, c.code, 'm', c.data === null ? undefined : c.data) })),
+        ].filter((c) => c.send_refused !== null)
+        expect(new Set(sends.map((c) => c.send_refused)).size).toBe(2)
+        for (const c of sends) expect([c, solanaSendRefused(c.err)]).toEqual([c, c.send_refused])
     })
 
     it('has rpc error cases', () => expect(vectors.rpc_errors.length).toBeGreaterThan(40))
@@ -412,6 +434,42 @@ describe('SolanaRpcClient', () => {
         expect(err).toBeInstanceOf(SolanaRpcError)
         expect(err).toMatchObject({ code: -32002, txErrName: name, method: 'sendTransaction' })
         expect(f.seen).toHaveLength(1)
+    })
+
+    // A send is refused only if every attempt was: an answer lost on the way
+    // hides what became of the transaction, whatever a later attempt is told.
+    const behind = rpcError(-32005)
+    const program = rpcError(-32002, { err: { InstructionError: [0, { Custom: 1 }] } })
+    it.each<[string, Reply[], boolean]>([
+        ['refused at once', [program], true],
+        ['a node behind, every time', [behind], true],
+        ['rate limited, then refused', [status(429), status(403)], true],
+        ['a node behind, then refused', [behind, program], true],
+        ["a gateway's 502, then a 403", [status(502), status(403)], false],
+        ["no answer, then the program's", [noAnswer, program], false],
+        ['lost first, then a node behind', [cutOff, behind], false],
+        ["a gateway's 503, every time", [status(503)], false],
+    ])('reads every attempt of a send: %s', async (_name, replies, want) => {
+        const err = await client(fakeRpc(...replies))
+            .sendTransaction(new Uint8Array([1]))
+            .catch((e: unknown) => e)
+        expect(err).toBeInstanceOf(Error)
+        expect(solanaSendRefused(err)).toBe(want)
+    })
+
+    it("reads every attempt of a send whose caller's time runs out as the refusal arrives", async () => {
+        const ac = new AbortController()
+        let attempts = 0
+        const fetch = (async () => {
+            if (++attempts === 1) return status(502)()
+            ac.abort(new Error('caller left'))
+            return status(403)()
+        }) as typeof globalThis.fetch
+        const err = await client({ fetch })
+            .sendTransaction(new Uint8Array([1]), { signal: ac.signal })
+            .catch((e: unknown) => e)
+        expect(err).toMatchObject({ status: 403 })
+        expect(solanaSendRefused(err)).toBe(false)
     })
 
     it('gives up after maxRetries, with the last failure', async () => {

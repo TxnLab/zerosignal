@@ -6,18 +6,23 @@
 package escrow
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
+	"time"
+
+	protoalgod "github.com/TxnLab/zerosignal/go/algod"
 )
 
 // The assert/err strings ZeroSignalEscrow.algo.ts compiles into its approval
 // program, exported so a caller classifies a revert against a named constant
 // instead of a string literal copied out of the contract. Every one of them is
-// pinned to the embedded ARC-56 by TestApprovalAssertConstants_ExistInARC56, so
-// a contract reword turns into a red test here rather than a classifier that
-// silently stops matching in production.
+// pinned to every known approval program by
+// TestApprovalAssertConstants_ExistInARC56, so a contract reword turns into a
+// red test here rather than a classifier that silently stops matching in
+// production.
 //
 // Not every assert needs a constant — only the ones an off-chain caller acts
 // on. Add one when a caller starts caring, and add the sentinel below too if
@@ -145,9 +150,9 @@ var sentinelByApprovalMessage = map[string]error{
 // against a sentinel), "was this a revert we could not name" (Message == ""),
 // and "was this a revert at all" (errors.As succeeding).
 //
-// That last distinction is the load-bearing one. A PC the embedded ARC-56 does
-// not know is NOT exotic: the compiled-in spec is always the newest contract
-// while the deployed app may be older, which is exactly when PCs shift. In that
+// That last distinction is the load-bearing one. A revert these bindings can't
+// name is NOT exotic: the app can run a program newer or older than any they
+// carry the messages of, and reading which one it runs can fail. In that
 // state every message comparison misses at once, and a caller matching on
 // strings cannot tell "this revert is not one I handle" from "I could not
 // determine the reason" — so a permanent failure reads as a transient one.
@@ -157,8 +162,8 @@ type ApprovalError struct {
 	Method string
 	// PC is the program counter algod reported the assert failing at.
 	PC uint64
-	// Message is the assert string recovered from the ARC-56 approval
-	// sourceInfo, or "" when the PC could not be resolved to one.
+	// Message is the assert string the app's program raises at PC, or "" when
+	// it could not be resolved to one.
 	Message string
 	// Err is the wrapped cause: the sentinel when Message maps to one,
 	// otherwise algod's original error. Unwrap returns it, which is what
@@ -226,15 +231,15 @@ func extractPC(msg string) (uint64, bool) {
 //     eval failure at all (network, signing, a ledger-eval balance failure) —
 //     there is nothing to classify, so it comes back as a plain wrap and NOT
 //     as an ApprovalError.
-//  2. Look up that PC in the embedded ARC-56 approval sourceInfo to recover
-//     the assert message the contract was compiled from. A miss leaves
-//     Message == "": a revert we could not name, which is not the same fact
-//     as a revert whose name we do not handle.
+//  2. Look up that PC in the assert messages of program, the approval
+//     bytecode the app runs. A miss leaves Message == "": a revert we could
+//     not name, which is not the same fact as a revert whose name we do not
+//     handle.
 //  3. If the message has a matching sentinel, that becomes the wrapped cause
 //     so callers can errors.Is.
 //
 // Never returns nil for a non-nil err.
-func enrichSubmitError(methodName string, err error) error {
+func enrichSubmitError(methodName string, err error, program []byte) error {
 	if err == nil {
 		return nil
 	}
@@ -250,7 +255,7 @@ func enrichSubmitError(methodName string, err error) error {
 	// artifact behind a sync.Once, so it parses always or never) whose only
 	// possible drift is to stop returning the typed error.
 	spec, _ := GetSpec()
-	msg, found := spec.ApprovalErrorMessage(pc)
+	msg, found := spec.ApprovalErrorMessage(program, pc)
 	if !found {
 		return revert
 	}
@@ -259,4 +264,29 @@ func enrichSubmitError(methodName string, err error) error {
 		revert.Err = sentinel
 	}
 	return revert
+}
+
+// programReadTimeout bounds submitError's read of the app: only a revert's name
+// rests on it, and a node holds its answer to the payer until it is back.
+const programReadTimeout = 5 * time.Second
+
+// submitError is enrichSubmitError over the program appID runs now. It is read
+// at each revert, not once at startup, because an app's update moves every
+// assert under processes that go on running. If it can't be read, the revert
+// stays unnamed: another version's table can hold a different assert at the same
+// PC, and a settlement given up on a wrong name is money lost.
+func submitError(ctx context.Context, algod protoalgod.Client, appID uint64, methodName string, err error) error {
+	var program []byte
+	if _, reverted := extractPC(err.Error()); reverted {
+		ctx, cancel := context.WithTimeout(ctx, programReadTimeout)
+		defer cancel()
+		if app, rerr := algod.SDKClient().GetApplicationByID(appID).Do(ctx); rerr == nil {
+			program = app.Params.ApprovalProgram
+		}
+	}
+	return enrichSubmitError(methodName, err, program)
+}
+
+func (c *Client) submitError(ctx context.Context, methodName string, err error) error {
+	return submitError(ctx, c.Algod, c.AppID, methodName, err)
 }

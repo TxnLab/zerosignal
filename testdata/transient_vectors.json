@@ -1534,6 +1534,177 @@
       "retryable_after_payment": false
     },
     {
+      "code": "invalid_grant_id",
+      "classify": {
+        "retryable": false,
+        "attribution": ""
+      },
+      "retryable_busy": false,
+      "retryable_after_payment": false
+    },
+    {
+      "code": "grants_unsupported",
+      "classify": {
+        "retryable": false,
+        "attribution": ""
+      },
+      "retryable_busy": false,
+      "retryable_after_payment": false
+    },
+    {
+      "code": "grant_unavailable",
+      "classify": {
+        "retryable": false,
+        "attribution": ""
+      },
+      "retryable_busy": false,
+      "retryable_after_payment": false
+    },
+    {
+      "code": "grant_ticket_too_long",
+      "classify": {
+        "retryable": false,
+        "attribution": ""
+      },
+      "retryable_busy": false,
+      "retryable_after_payment": false
+    },
+    {
+      "code": "grant_free_ticket",
+      "classify": {
+        "retryable": false,
+        "attribution": ""
+      },
+      "retryable_busy": false,
+      "retryable_after_payment": false
+    },
+    {
+      "code": "grant_not_found",
+      "classify": {
+        "retryable": false,
+        "attribution": ""
+      },
+      "retryable_busy": false,
+      "retryable_after_payment": false
+    },
+    {
+      "code": "grant_revoked",
+      "classify": {
+        "retryable": false,
+        "attribution": ""
+      },
+      "retryable_busy": false,
+      "retryable_after_payment": false
+    },
+    {
+      "code": "grant_expired",
+      "classify": {
+        "retryable": false,
+        "attribution": ""
+      },
+      "retryable_busy": false,
+      "retryable_after_payment": false
+    },
+    {
+      "code": "grant_key_not_found",
+      "classify": {
+        "retryable": false,
+        "attribution": ""
+      },
+      "retryable_busy": false,
+      "retryable_after_payment": false
+    },
+    {
+      "code": "grant_key_revoked",
+      "classify": {
+        "retryable": false,
+        "attribution": ""
+      },
+      "retryable_busy": false,
+      "retryable_after_payment": false
+    },
+    {
+      "code": "grant_key_expired",
+      "classify": {
+        "retryable": false,
+        "attribution": ""
+      },
+      "retryable_busy": false,
+      "retryable_after_payment": false
+    },
+    {
+      "code": "grant_key_ticket_limit",
+      "classify": {
+        "retryable": false,
+        "attribution": ""
+      },
+      "retryable_busy": false,
+      "retryable_after_payment": false
+    },
+    {
+      "code": "grant_operator_not_approved",
+      "classify": {
+        "retryable": false,
+        "attribution": ""
+      },
+      "retryable_busy": false,
+      "retryable_after_payment": false
+    },
+    {
+      "code": "grant_daily_limit",
+      "classify": {
+        "retryable": false,
+        "attribution": ""
+      },
+      "retryable_busy": false,
+      "retryable_after_payment": false
+    },
+    {
+      "code": "grant_key_daily_limit",
+      "classify": {
+        "retryable": false,
+        "attribution": ""
+      },
+      "retryable_busy": false,
+      "retryable_after_payment": false
+    },
+    {
+      "code": "grant_key_total_limit",
+      "classify": {
+        "retryable": false,
+        "attribution": ""
+      },
+      "retryable_busy": false,
+      "retryable_after_payment": false
+    },
+    {
+      "code": "grant_key_too_many_tickets",
+      "classify": {
+        "retryable": false,
+        "attribution": ""
+      },
+      "retryable_busy": false,
+      "retryable_after_payment": false
+    },
+    {
+      "code": "grant_balance_too_low",
+      "classify": {
+        "retryable": false,
+        "attribution": ""
+      },
+      "retryable_busy": false,
+      "retryable_after_payment": false
+    },
+    {
+      "code": "grant_deposit_too_low",
+      "classify": {
+        "retryable": false,
+        "attribution": ""
+      },
+      "retryable_busy": false,
+      "retryable_after_payment": false
+    },
+    {
       "code": "context_length_exceeded",
       "classify": {
         "retryable": false,

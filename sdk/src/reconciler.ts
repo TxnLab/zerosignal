@@ -13,6 +13,7 @@ import type { Ticket, UsageReceipt } from '@txnlab/zs-proto/ticket'
 
 import { settleArgsOf } from './ack.js'
 import type { SpendGuard } from './config.js'
+import { isAgentUnfunded } from './grant.js'
 import type { ResolvedNetwork } from './network.js'
 import { refOf } from './operator.js'
 import type { OpenHandle, TicketJournal } from './parts.js'
@@ -61,7 +62,7 @@ export type SweptTicket = { box: TicketBox } | { solana: SolanaTicket }
 export interface SweepChain {
     /** The ticket as it stands, or null once it is gone. */
     read(rec: TicketRecord, signal: AbortSignal): Promise<SweptTicket | null>
-    refund(rec: TicketRecord, signal: AbortSignal): Promise<string>
+    refund(rec: TicketRecord, t: SweptTicket | null, signal: AbortSignal): Promise<string>
     lapse(rec: TicketRecord, t: SweptTicket | null, signal: AbortSignal): Promise<string>
     resettle(rec: TicketRecord, t: SweptTicket | null, signal: AbortSignal): Promise<string>
     freeze(rec: TicketRecord, t: SweptTicket | null, args: SettleArgs, signal: AbortSignal): Promise<string>
@@ -83,7 +84,7 @@ export function boxSweep(chain: TicketChain): SweepChain {
             const box = await chain.readBox(rec.ticketId, signal)
             return box === null ? null : { box }
         },
-        refund: (rec, signal) => chain.refund(rec, signal),
+        refund: (rec, t, signal) => chain.refund(rec, boxOf(t), signal),
         lapse: (rec, t, signal) => chain.lapse(rec, boxOf(t), signal),
         resettle: (rec, t, signal) => chain.resettle(rec, boxOf(t), signal),
         freeze: (rec, t, args, signal) => chain.freeze(rec, boxOf(t), args, signal),
@@ -116,7 +117,7 @@ function pendingAmountOf(t: SweptTicket | null): bigint {
 export interface TicketChain {
     /** The ticket's box, or null once it is gone. */
     readBox(ticketId: string, signal: AbortSignal): Promise<TicketBox | null>
-    refund(rec: TicketRecord, signal: AbortSignal): Promise<string>
+    refund(rec: TicketRecord, box: TicketBox | null, signal: AbortSignal): Promise<string>
     lapse(rec: TicketRecord, box: TicketBox | null, signal: AbortSignal): Promise<string>
     resettle(rec: TicketRecord, box: TicketBox | null, signal: AbortSignal): Promise<string>
     /** Sends the payer's settle at args, against an operator claim on box that takes more. */
@@ -135,25 +136,36 @@ export interface TicketChain {
  * walletChain is the sweep's TicketChain over the SDK's Wallet: each call acts
  * as the payer on a ticket known only from its journal row and, where it has
  * one, its box. The box's operator owner is the one the contract pays, so it
- * is preferred over none. Undefined for any other wallet.
+ * is preferred over none. The grant is the box's, not the wallet's: the journal
+ * keeps a key's rows from before it changed grants. Undefined for any other
+ * wallet.
  */
 export function walletChain(wallet: object): TicketChain | undefined {
     const parts = walletParts.get(wallet)
     if (parts === undefined) return undefined
     const { chain, payer } = parts
-    const ids = (rec: TicketRecord) => ({
-        ticketIdRaw: decodeTicketId(rec.ticketId),
-        operatorId: BigInt(rec.target.op),
-        nodeId: BigInt(rec.target.node),
-    })
+    // The ticket each call names, once the payer is known to have something to
+    // pay for it.
+    const ticketOf = async (rec: TicketRecord, box: TicketBox | null) => {
+        const grantId = box === null ? parts.grantId : box.grantId
+        const ticket = {
+            ticketIdRaw: decodeTicketId(rec.ticketId),
+            operatorId: BigInt(rec.target.op),
+            nodeId: BigInt(rec.target.node),
+            payer,
+            ...(grantId === 0n ? {} : { grantId }),
+            ...parts.sponsored,
+        }
+        await parts.canPayFee()
+        return ticket
+    }
     const settleAt = async (what: string, rec: TicketRecord, box: TicketBox | null, args: SettleArgs, outerFeeOnly: boolean, signal: AbortSignal) => {
         const r = await wrap(what, async () =>
             chain.settleStandalone(
                 {
-                    ...ids(rec),
+                    ...(await ticketOf(rec, box)),
                     args,
                     maxPrice: rec.maxPrice,
-                    payer,
                     operatorOwnerAddr: box?.operatorOwnerAddr ?? '',
                     ...(outerFeeOnly ? { outerFeeOnly } : {}),
                 },
@@ -164,10 +176,11 @@ export function walletChain(wallet: object): TicketChain | undefined {
     }
     return {
         readBox: async (ticketId, signal) => chain.readTicketBox(decodeTicketId(ticketId), signal),
-        refund: (rec, signal) => wrap('refund-inactive', async () => chain.refundInactive({ ...ids(rec), payer }, signal)),
+        refund: (rec, box, signal) =>
+            wrap('refund-inactive', async () => chain.refundInactive(await ticketOf(rec, box), signal)),
         lapse: (rec, box, signal) =>
             wrap('settle-lapsed', async () =>
-                chain.settleLapsed({ ...ids(rec), operatorOwnerAddr: box?.operatorOwnerAddr ?? '', payer }, signal),
+                chain.settleLapsed({ ...(await ticketOf(rec, box)), operatorOwnerAddr: box?.operatorOwnerAddr ?? '' }, signal),
             ),
         resettle: async (rec, box, signal) => {
             const settle = rec.settle
@@ -364,7 +377,7 @@ export class Reconciler {
                 await this.#forget(rec, t)
                 return
             case 'refundInactive':
-                submit = (signal) => this.#chain.refund(rec, signal)
+                submit = (signal) => this.#chain.refund(rec, t, signal)
                 break
             case 'settleLapsed':
                 submit = (signal) => this.#chain.lapse(rec, t, signal)
@@ -391,6 +404,13 @@ export class Reconciler {
             txid = await this.#bounded(submit, this.#chain.submitTimeoutMs)
         } catch (err) {
             if (this.#stopped()) return // cut off by close, not refused
+            if (isAgentUnfunded(err)) {
+                // Not counted as a failure: the node or the grant's owner ends
+                // the ticket, and the row is finished on the sweep that finds
+                // it gone.
+                this.#log.debug(`ticket reconciler: the agent key can't pay for ${action}`, { ticket_id: rec.ticketId })
+                return
+            }
             this.#failed(rec, action, err)
             return
         }

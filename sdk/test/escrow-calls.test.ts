@@ -31,6 +31,8 @@ const CARD = addr(2)
 const TOMB = addr(3)
 const RETURN_PREFIX = new Uint8Array([0x15, 0x1f, 0x7c, 0x75])
 const utf8 = (s: string) => new TextEncoder().encode(s)
+/** The box names of a call that reads no box: withReadBudget's padding. */
+const EMPTY_REFS = Array.from({ length: 5 }, () => new Uint8Array())
 const signer = algosdk.makeEmptyTransactionSigner()
 const params: algosdk.SuggestedParams = {
     fee: 0n,
@@ -61,10 +63,18 @@ describe('escrow call builders', () => {
         expect(() => escrowMethod('noSuchMethod')).toThrow(/unknown method/)
     })
 
-    it('gives a call naming no box the empty reference, and one naming boxes only those', () => {
-        expect(withReadBudget()).toEqual([{ appIndex: 0, name: new Uint8Array() }])
-        const name = utf8('t:x')
-        expect(withReadBudget([name])).toEqual([{ appIndex: 0, name }])
+    // The rows of Go's TestWithReadBudget.
+    it.each<[string, string[], number, string[]]>([
+        ['no box', [], 0, ['', '', '', '', '']],
+        ['no box beside three references', [], 3, ['', '', '', '', '']],
+        ['one box', ['a'], 1, ['a', '', '', '', '']],
+        ['three boxes beside four references: only one more fits', ['a', 'b', 'c'], 4, ['a', 'b', 'c', '']],
+        ['three boxes beside five references: none fits', ['a', 'b', 'c'], 5, ['a', 'b', 'c']],
+        ['already five', ['a', 'b', 'c', 'd', 'e'], 0, ['a', 'b', 'c', 'd', 'e']],
+        ['already more', ['a', 'b', 'c', 'd', 'e', 'f'], 0, ['a', 'b', 'c', 'd', 'e', 'f']],
+        ['more references than the AVM takes: left for algod to refuse', ['a'], 9, ['a']],
+    ])('withReadBudget: %s', (_name, names, otherRefs, want) => {
+        expect(withReadBudget(names.map(utf8), otherRefs)).toEqual(want.map((n) => ({ appIndex: 0, name: utf8(n) })))
     })
 
     it('adds depositMbr: the payment to the app, then the call, opting in on request', () => {
@@ -85,8 +95,7 @@ describe('escrow call builders', () => {
             expect(call!.applicationCall!.appIndex).toBe(APP)
             expect(call!.applicationCall!.appArgs[0]).toEqual(selectorOf('depositMbr(pay)void'))
             expect(call!.applicationCall!.onComplete).toBe(optIn ? OnApplicationComplete.OptInOC : OnApplicationComplete.NoOpOC)
-            expect(call!.applicationCall!.boxes).toHaveLength(1)
-            expect(call!.applicationCall!.boxes[0]!.name).toEqual(new Uint8Array())
+            expect(call!.applicationCall!.boxes.map((b) => b.name)).toEqual(EMPTY_REFS)
             expect(call!.fee).toBe(2000n)
         }
         expect(() =>
@@ -108,7 +117,7 @@ describe('escrow call builders', () => {
         expect(call!.sender.toString()).toBe(CARD)
         expect(call!.applicationCall!.appArgs[0]).toEqual(selectorOf('closeDeposit()void'))
         expect(call!.applicationCall!.onComplete).toBe(OnApplicationComplete.CloseOutOC)
-        expect(call!.applicationCall!.boxes.map((b) => b.name)).toEqual([new Uint8Array()])
+        expect(call!.applicationCall!.boxes.map((b) => b.name)).toEqual(EMPTY_REFS)
     })
 
     it('adds setTombstone: main pays the app, the tombstone key calls, naming its own box and nothing else', () => {
@@ -130,7 +139,9 @@ describe('escrow call builders', () => {
         const ac = call!.applicationCall!
         expect(ac.appArgs[0]).toEqual(selectorOf('setTombstone(pay)void'))
         expect(ac.onComplete).toBe(OnApplicationComplete.NoOpOC)
-        expect(ac.boxes.map((b) => [b.appIndex, b.name])).toEqual([[0n, tombstoneBoxKey(TOMB)]])
+        expect(ac.boxes.map((b) => [b.appIndex, b.name])).toEqual(
+            [tombstoneBoxKey(TOMB), ...EMPTY_REFS.slice(1)].map((name) => [0n, name]),
+        )
         // The box is 'r' + the sender's own public key: the only box the
         // contract lets this sender write.
         expect(ac.boxes[0]!.name[0]).toBe(0x72)
@@ -252,9 +263,9 @@ describe('readTombstones', () => {
             expect(t.sender.toString()).toBe(APP_ADDR)
             expect(t.firstValid).toBe(500n)
         }
-        expect(txns[0]!.applicationCall!.boxes.map((b) => b.name)).toEqual([tombstoneBoxKey(addr(10))])
-        expect(txns[1]!.applicationCall!.boxes.map((b) => b.name)).toEqual([tombstoneBoxKey(addr(11))])
-        expect(txns[2]!.applicationCall!.boxes.map((b) => b.name)).toEqual([new Uint8Array()])
+        expect(txns[0]!.applicationCall!.boxes.map((b) => b.name)).toEqual([tombstoneBoxKey(addr(10)), ...EMPTY_REFS.slice(1)])
+        expect(txns[1]!.applicationCall!.boxes.map((b) => b.name)).toEqual([tombstoneBoxKey(addr(11)), ...EMPTY_REFS.slice(1)])
+        expect(txns[2]!.applicationCall!.boxes.map((b) => b.name)).toEqual(EMPTY_REFS)
     })
 
     it('reads the cost alone, and fetches params when given none', async () => {
