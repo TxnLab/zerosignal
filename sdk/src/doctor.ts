@@ -20,6 +20,7 @@ import { type Config, type ResolvedConfig, resolveConfig } from './config.js'
 import { configError, findError } from './errors.js'
 import { AlgodEscrowChain, requestOptions, requestTimeoutOrDefault, spendableOf } from './escrow/algod.js'
 import { type DoctorGrant, agentWithoutCoin, doctorGrant, grantVerdict, readDoctorGrant } from './grant-doctor.js'
+import { refuseMisplacedToken, withGrantToken } from './grant-token.js'
 import { algodGenesis, checkLocalChain } from './local.js'
 import { type PayerDeposit, planMbrDeposit } from './mbr.js'
 import type { Operator } from './operator.js'
@@ -276,10 +277,19 @@ const DISCOVERY_TIMEOUT_MS = 60_000
  * of the USDC and the pool. On a Solana network it
  * reads that rail's counterparts instead (see solanaDoctorChecks), for a
  * base58 address. config is read as Client.create reads it, its signers
- * ignored. It throws a ZsError for a config it can't run on; every failed
+ * ignored. With Config.grantToken set, address is the token's, and may be ''.
+ * It throws a ZsError for a config it can't run on; every failed
  * read is a check in the report instead.
  */
 export async function diagnose(config: Omit<Config, 'signer'>, address: string, signal?: AbortSignal): Promise<DoctorReport> {
+    refuseMisplacedToken('address', address)
+    if (config.grantToken) {
+        const c = withGrantToken({ ...config, signer: undefined, solanaSigner: undefined })
+        const agent = (c.signer ?? c.solanaSigner)!.address
+        if (address !== '' && address !== agent) throw configError(`address ${address} is not the grant token's, ${agent}`)
+        config = c
+        address = agent
+    }
     if (config.network?.rail === 'solana') return diagnoseSolana(config, address, signal)
     if (!algosdk.isValidAddress(address)) {
         throw configError(`address ${JSON.stringify(address)} is not an Algorand address`)

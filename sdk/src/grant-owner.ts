@@ -278,7 +278,7 @@ export class GrantOwner {
             throw new Error(`agent address: ${err instanceof Error ? err.message : String(err)}`, { cause: err })
         }
         const g = activeGrant(await this.#toChange(id, signal))
-        if (g.keys.some((k) => k.agent === agent)) throw new Error(`spending grant ${id} already lists ${agent}`)
+        if (g.keys.some((k) => k.agent === agent)) throw new Error(`spending grant ${id} already has agent key ${agent}`)
         return this.#chain.addKey(id, agent, l, signal)
     }
 
@@ -333,7 +333,7 @@ export class GrantOwner {
 
     async #keyToChange(id: string, agent: string, signal?: AbortSignal): Promise<OwnedGrantKey> {
         const k = (await this.#toChange(id, signal)).keys.find((x) => x.agent === agent)
-        if (k === undefined) throw new Error(`spending grant ${id} doesn't list ${agent}`)
+        if (k === undefined) throw new Error(`spending grant ${id} has no agent key ${agent}`)
         return k
     }
 

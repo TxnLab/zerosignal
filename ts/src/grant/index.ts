@@ -130,7 +130,7 @@ const REASONS: ReadonlyMap<string, { everyNode: boolean; text: string }> = new M
     ['grant_not_found', everyNode('there is no such grant, or its owner closed it')],
     ['grant_revoked', everyNode('its owner revoked it')],
     ['grant_expired', everyNode('it has expired')],
-    ['grant_key_not_found', everyNode("its owner hasn't listed this agent key on it")],
+    ['grant_key_not_found', everyNode("its owner hasn't added this agent key to it")],
     ['grant_key_revoked', everyNode('its owner revoked this agent key')],
     ['grant_key_expired', everyNode('this agent key has expired')],
     ['grant_key_ticket_limit', thisNode("the price is over this agent key's limit for one ticket")],

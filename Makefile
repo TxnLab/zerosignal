@@ -189,6 +189,7 @@ update-vectors:
 	cd go && $(GO) test ./zs         -run TestReconcileVectors      -update
 	cd go && $(GO) test ./zs         -run TestOpenRefusalVectors    -update
 	cd go && $(GO) test ./zs         -run TestVocabularyVectors     -update
+	cd go && $(GO) test ./zs         -run TestGrantTokenVectors     -update
 	cd go && $(GO) test ./zs         -run TestBandingVectors        -update
 	cd go && $(GO) test ./zs         -run TestDispatchVerdictVectors -update
 	cd go && $(GO) test ./zs         -run TestRelayAttributionVectors -update

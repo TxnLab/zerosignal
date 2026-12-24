@@ -333,10 +333,26 @@ const doctorReadTimeout = 30 * time.Second
 // address is the agent key, and the grant and its key on it are read in place
 // of the USDC and the pool. On a Solana network it
 // reads that rail's counterparts instead (see SolanaDoctorChecks), for a
-// base58 address. cfg is read as New reads it, its signers ignored. An error
+// base58 address. cfg is read as New reads it, its signers ignored. With
+// Config.GrantToken set, address is the token's, and may be left empty. An error
 // is a config Diagnose can't run on; every failed read is a check in the
 // report instead.
 func Diagnose(ctx context.Context, cfg Config, address string) (DoctorReport, error) {
+	if err := misplacedGrantToken("address", address); err != nil {
+		return DoctorReport{}, err
+	}
+	if cfg.GrantToken != "" {
+		cfg.Signer, cfg.SolanaSigner = nil, nil
+		var err error
+		if cfg, err = cfg.withGrantToken(ctx); err != nil {
+			return DoctorReport{}, err
+		}
+		agent := cfg.payerSigner().Address()
+		if address != "" && address != agent {
+			return DoctorReport{}, configError(fmt.Sprintf("address %s is not the grant token's, %s", address, agent))
+		}
+		address = agent
+	}
 	if cfg.Network.Rail == ticket.RailSolana {
 		return diagnoseSolana(ctx, cfg, address)
 	}

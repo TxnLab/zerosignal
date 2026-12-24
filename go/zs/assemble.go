@@ -11,6 +11,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/algorand/go-algorand-sdk/v2/crypto"
+
 	"github.com/TxnLab/zerosignal/go/algod"
 	"github.com/TxnLab/zerosignal/go/escrow"
 	"github.com/TxnLab/zerosignal/go/solana"
@@ -213,7 +215,7 @@ func buildWallet(ctx context.Context, cfg Config, ac algod.Config, appID uint64,
 	}
 	rctx, cancel := context.WithTimeout(ctx, escrowConfigTimeout)
 	defer cancel()
-	if err := ec.RefreshConfig(rctx, simulateSender(ac, cfg.Signer.Address())); err != nil {
+	if err := ec.RefreshConfig(rctx, simulateSender(ac, appID)); err != nil {
 		return nil, fmt.Errorf("zs: read escrow config: %w", err)
 	}
 	var grantID uint64
@@ -237,13 +239,14 @@ func buildWallet(ctx context.Context, cfg Config, ac algod.Config, appID uint64,
 // sink, where there is one, so the read works before the payer holds any
 // ALGO: an unfunded payer is not in the ledger, and a simulate from it
 // fails. The MBR the read returns does not depend on the sender, and nothing
-// signs for it. Localnet has no fixed fee sink; a dev localnet funds the
-// payer.
-func simulateSender(ac algod.Config, payer string) string {
+// signs for it. A localnet, or an endpoint with no network name, has no fee
+// sink known here, so there it is the app's own account, which always holds
+// its minimum balance; an agent on a grant holds nothing on any network.
+func simulateSender(ac algod.Config, appID uint64) string {
 	if fs := algod.FeeSink(string(ac.ResolvedNetwork)); fs != "" {
 		return fs
 	}
-	return payer
+	return crypto.GetApplicationAddress(appID).String()
 }
 
 // readDeploymentID derives the payer's deployment id from the network's

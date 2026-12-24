@@ -2752,7 +2752,7 @@
       "code": "grant_key_not_found",
       "known": true,
       "every_node": true,
-      "text": "its owner hasn't listed this agent key on it"
+      "text": "its owner hasn't added this agent key to it"
     },
     {
       "code": "grant_key_revoked",

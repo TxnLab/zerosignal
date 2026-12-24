@@ -34,8 +34,8 @@ through `Config`:
 
 | Port | Default | Purpose |
 |---|---|---|
-| `signer` | required on Algorand | The payer's key: raw Ed25519 `signBytes` and algosdk `signTransactions`, for one address. |
-| `solanaSigner` | required on Solana | The payer's Solana key: raw Ed25519 `signBytes` and `signTransactionMessage`, for one base58 address (`solanaSigner` in `@txnlab/zerosignal/accounts/solana` is the in-memory one). |
+| `signer` | required on Algorand, without a `grantToken` | The payer's key: raw Ed25519 `signBytes` and algosdk `signTransactions`, for one address. |
+| `solanaSigner` | required on Solana, without a `grantToken` | The payer's Solana key: raw Ed25519 `signBytes` and `signTransactionMessage`, for one base58 address (`solanaSigner` in `@txnlab/zerosignal/accounts/solana` is the in-memory one). |
 | `storage` | `memoryStorage()` | Durable key-value storage for state that should survive a reload: the operator catalog a built registry saves. |
 | `cache` | `memoryCache()` | Shared, single-flight fetch cache. Adapt TanStack Query or similar here. |
 | `logger` | discards | slog-style `debug` / `info` / `warn` / `error`. Never receives prompt or response content. |
@@ -146,15 +146,27 @@ The `devnet` and `localnet` presets each embed their own `zs_escrow` program id 
 `rpcEndpoint` overrides the endpoint, verbatim. An endpoint with no preset must set `program`.
 The USDC mint is read from the program's Config.
 
-`grantId` pays from a spending grant instead of the payer's own funds: the grant's number on
-Algorand, its account's address on Solana. The signer is then an agent key the grant's owner
-listed on it, which needs no funds and no account on chain. A turn the grant won't pay for ends
-with one of the `grant_…` codes, such as `grant_key_daily_limit`. A `wallet` you build yourself
-takes the grant in its own options (`WalletOptions.grantId`, `SolanaWalletOptions.grant`).
+### Paying from a spending grant
+
+An agent can pay from a spending grant instead of its own funds. `grantToken` is all it needs: the
+one string the grant's owner gave it, which holds the network, the grant and the agent's own key.
+The agent has no wallet, no funds and no account on chain.
 
 ```ts
-const config = resolveConfig({ signer: agentKey, network: testnet(), grantId: '42' })
+const client = await Client.create({ grantToken: process.env.ZS_GRANT_TOKEN })
 ```
+
+Treat the token as a private key. If it leaks, whoever has it can spend within that key's limits
+until the owner revokes it. Set `network` as well only to use an endpoint of your own, which has to
+serve the token's network: `{ algodEndpoint }` or `{ rpcEndpoint }` is enough. One that names another
+network than the token's is refused.
+
+A turn the grant won't pay for ends with one of the `grant_…` codes, such as `grant_key_daily_limit`.
+
+An agent that made its own key sets `signer`, `network` and `grantId` instead, once the owner has
+listed its address: the grant's number on Algorand, its account's address on Solana. A `wallet` you
+build yourself takes the grant in its own options (`WalletOptions.grantId`,
+`SolanaWalletOptions.grant`).
 
 An agent key that holds nothing can't send a transaction of its own, so it can't dispute a charge or
 refund a ticket whose node never answered. The SDK leaves that ticket to the node or the grant's
@@ -172,7 +184,7 @@ Algorand and `solanaGrantOwner` one for Solana; from there every call is the sam
 `signer` it only reads.
 
 ```ts
-import { algorandGrantOwner } from '@txnlab/zerosignal'
+import { algorandGrantOwner, mainnet, newGrantToken } from '@txnlab/zerosignal'
 
 const owner = await algorandGrantOwner({ algod, appId, owner: wallet.address, signer: wallet })
 const costs = await owner.costs()
@@ -183,7 +195,10 @@ const { id } = await owner.create(
     { expiresAt: nextMonth, dailyLimit: 5_000_000n, operators: [] },
     { usdc: 20_000_000n, deposit: 4n * costs.ticket },
 )
-await owner.addKey(id, agentAddress, {
+
+// A key for one agent. Give the agent the token; only its address goes on chain.
+const { token, agent } = newGrantToken(mainnet(), id)
+await owner.addKey(id, agent, {
     expiresAt: nextMonth,
     maxPerTicket: 500_000n,
     dailyLimit: 2_000_000n,
@@ -192,8 +207,9 @@ await owner.addKey(id, agentAddress, {
 })
 ```
 
-The agent then runs with `grantId: id` and its own key. A limit can't be 0; `2n ** 64n - 1n` is no
-limit. `grants()` and `grant(id)` read back the balance, the keys and what each has spent, and
+`token` looks like `zsg1:mainnet:3628061142:42:…` and is the only copy of the agent's key, so save it
+or hand it over before you call `addKey`. The agent runs with it as `grantToken`. A limit can't be 0;
+`2n ** 64n - 1n` is no limit. `grants()` and `grant(id)` read back the balance, the keys and what each has spent, and
 `grantSpentToday` from `@txnlab/zerosignal/proto/grant` is what counts against a daily limit now.
 
 To take the money back:
@@ -721,7 +737,9 @@ cluster's the RPC serves, and that the program isn't paused), the account's SOL,
 token account and balance, the ticket rent pool, and the fleet against the lamports floor;
 `solanaDoctorChecks(readings)` is that judgment.
 
-For an agent key on a spending grant, pass the grant: `--grant <id>`, or `grantId` in the config.
+For an agent on a spending grant, set `ZS_GRANT_TOKEN` to its grant token and leave `--address` and
+`--network` out, or pass `grantToken` in the config and `''` as the address. For an agent key you
+have no token for, pass the grant with its address: `--grant <id>`, or `grantId` in the config.
 On either rail the doctor then checks the grant and the key's place on it instead of the account's
 USDC and ticket pool. An agent that holds no ALGO or SOL gets a warning, or passes when the config
 has a fee payer. Nodes too old to take a grant, and operators it doesn't approve, don't count as

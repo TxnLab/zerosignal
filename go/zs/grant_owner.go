@@ -274,7 +274,7 @@ func (o *GrantOwner) AddKey(ctx context.Context, id, agent string, l grant.Limit
 	case !g.Active:
 		return "", errRevokedGrant(id)
 	case g.Key(agent) != nil:
-		return "", fmt.Errorf("zs: spending grant %s already lists %s", id, agent)
+		return "", fmt.Errorf("zs: spending grant %s already has agent key %s", id, agent)
 	}
 	return o.chain.addKey(ctx, id, agent, l)
 }
@@ -375,7 +375,7 @@ func (o *GrantOwner) keyToChange(ctx context.Context, id, agent string) (*OwnedG
 	}
 	k := g.Key(agent)
 	if k == nil {
-		return nil, fmt.Errorf("zs: spending grant %s doesn't list %s", id, agent)
+		return nil, fmt.Errorf("zs: spending grant %s has no agent key %s", id, agent)
 	}
 	return k, nil
 }

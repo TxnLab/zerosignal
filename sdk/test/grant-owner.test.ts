@@ -218,7 +218,7 @@ describe('GrantOwner', () => {
         },
 
         { name: 'add a key', call: (o) => o.addKey('9', 'C', limits), want: ['addKey 9 C 3'] },
-        { name: 'add a listed key', call: (o) => o.addKey('9', 'A', limits), err: 'already lists A' },
+        { name: 'add a listed key', call: (o) => o.addKey('9', 'A', limits), err: 'already has agent key A' },
         { name: 'add a bad address', call: (o) => o.addKey('9', 'bad', limits), err: 'bad address' },
         { name: 'add a key to a revoked grant', call: (o) => o.addKey('9', 'C', limits), edit: revoked, err: 'is revoked' },
         { name: 'add a key with no limit per ticket', call: (o) => o.addKey('9', 'C', { ...limits, maxPerTicket: 0n }), err: "can't be 0" },
@@ -229,7 +229,7 @@ describe('GrantOwner', () => {
 
         { name: 'update a key', call: (o) => o.updateKey('9', 'A', limits), want: ['updateKey 9 A 3'] },
         { name: 'update a revoked key', call: (o) => o.updateKey('9', 'A', limits), edit: (f) => void (f.grant.keys[0]!.active = false), err: 'agent key A is revoked' },
-        { name: 'update an unlisted key', call: (o) => o.updateKey('9', 'C', limits), err: "doesn't list C" },
+        { name: 'update an unlisted key', call: (o) => o.updateKey('9', 'C', limits), err: 'has no agent key C' },
 
         { name: 'revoke a key', call: (o) => o.revokeKey('9', 'A'), want: ['revokeKey 9 A'] },
         { name: 'revoke a key twice', call: (o) => o.revokeKey('9', 'A'), edit: (f) => void (f.grant.keys[0]!.active = false) },

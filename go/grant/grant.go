@@ -136,7 +136,7 @@ var reasons = map[Reason]struct {
 	ReasonGrantNotFound:       {true, "there is no such grant, or its owner closed it"},
 	ReasonGrantRevoked:        {true, "its owner revoked it"},
 	ReasonGrantExpired:        {true, "it has expired"},
-	ReasonKeyNotFound:         {true, "its owner hasn't listed this agent key on it"},
+	ReasonKeyNotFound:         {true, "its owner hasn't added this agent key to it"},
 	ReasonKeyRevoked:          {true, "its owner revoked this agent key"},
 	ReasonKeyExpired:          {true, "this agent key has expired"},
 	ReasonOverTicketLimit:     {false, "the price is over this agent key's limit for one ticket"},

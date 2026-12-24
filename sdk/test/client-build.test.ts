@@ -62,6 +62,7 @@ const {
     NoPayerDeploymentError,
     Wallet,
     isMemoryJournal,
+    newGrantToken,
     resolveNetwork,
     solanaDevnet,
     testnet,
@@ -152,6 +153,22 @@ describe('Client.create building the wallet', () => {
         await expect(Client.create({ ...base, grantId: '7' })).rejects.toThrow("has no spending grants, so it can't pay from grant 7")
         const without = await Client.create(base)
         without.close()
+    })
+
+    // An endpoint alone beside the token is the token's network, not one with
+    // no name.
+    it('runs on a grant token alone, and with an endpoint of its own', async () => {
+        const { token, agent } = newGrantToken(testnet(), '42')
+        const own = { algodEndpoint: 'https://algod.test' }
+        for (const network of [undefined, own]) {
+            h.built.length = 0
+            const c = await Client.create({ grantToken: token, registry, ...(network && { network }) })
+            expect(c.config.wallet!.grantId!()).toBe('42')
+            expect(c.config.wallet!.payerAddr()).toBe(agent)
+            expect(c.config.network).toMatchObject({ network: 'testnet', escrowAppId: resolveNetwork(testnet()).escrowAppId, ...network })
+            expect(h.built[0]!.opts.signer.address).toBe(agent)
+            c.close()
+        }
     })
 
     it('bounds the escrow config read at ESCROW_CONFIG_TIMEOUT_MS, with or without a live caller signal', async () => {

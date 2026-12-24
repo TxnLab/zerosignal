@@ -237,6 +237,11 @@ type Config struct {
 	SolanaSigner SolanaSigner
 	Network      Network
 
+	// GrantToken, when set, is the one string a grant's owner gives an agent
+	// (SPEC.md § 3a "The grant token"). It stands for GrantID and the payer's
+	// key, which are then left unset, and for Network, which need name only an
+	// endpoint of the agent's own.
+	GrantToken string
 	// GrantID, when set, is the spending grant that pays for every ticket and
 	// takes every refund (SPEC.md § 3a "Spending grants"): its number on
 	// Algorand, its account's address on Solana. The payer's key is then an
@@ -575,6 +580,9 @@ func (c Config) validate() (d Deployment, warnings []string, err error) {
 		return Deployment{}, nil, err
 	}
 	if c.GrantID != "" {
+		if err := misplacedGrantToken("GrantID", c.GrantID); err != nil {
+			return Deployment{}, nil, err
+		}
 		if _, _, err := parseGrantID(d.Rail, c.GrantID); err != nil {
 			return Deployment{}, nil, configError(fmt.Sprintf("GrantID %q names no grant on this rail: %v", c.GrantID, err))
 		}

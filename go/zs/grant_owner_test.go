@@ -184,7 +184,7 @@ func TestGrantOwner_Calls(t *testing.T) {
 			func(f *fakeOwnerChain) { f.g.OpenTickets, f.fail = 0, "deleteKey 9 B" }, "revoke 9|deleteKey 9 A|deleteKey 9 B", "refused", nil},
 
 		{"add a key", func(o *GrantOwner) (string, error) { return o.AddKey(ctx, "9", "C", limits) }, nil, "addKey 9 C 3", "", nil},
-		{"add a listed key", func(o *GrantOwner) (string, error) { return o.AddKey(ctx, "9", "A", limits) }, nil, "", "already lists A", nil},
+		{"add a listed key", func(o *GrantOwner) (string, error) { return o.AddKey(ctx, "9", "A", limits) }, nil, "", "already has agent key A", nil},
 		{"add a bad address", func(o *GrantOwner) (string, error) { return o.AddKey(ctx, "9", "bad", limits) }, nil, "", "bad address", nil},
 		{"add a key to a revoked grant", func(o *GrantOwner) (string, error) { return o.AddKey(ctx, "9", "C", limits) },
 			func(f *fakeOwnerChain) { f.g.Active = false }, "", "is revoked", nil},
@@ -207,7 +207,7 @@ func TestGrantOwner_Calls(t *testing.T) {
 		{"update a key", func(o *GrantOwner) (string, error) { return o.UpdateKey(ctx, "9", "A", limits) }, nil, "updateKey 9 A 3", "", nil},
 		{"update a revoked key", func(o *GrantOwner) (string, error) { return o.UpdateKey(ctx, "9", "A", limits) },
 			func(f *fakeOwnerChain) { f.g.Keys[0].Active = false }, "", "agent key A is revoked", nil},
-		{"update an unlisted key", func(o *GrantOwner) (string, error) { return o.UpdateKey(ctx, "9", "C", limits) }, nil, "", "doesn't list C", nil},
+		{"update an unlisted key", func(o *GrantOwner) (string, error) { return o.UpdateKey(ctx, "9", "C", limits) }, nil, "", "has no agent key C", nil},
 
 		{"revoke a key", func(o *GrantOwner) (string, error) { return o.RevokeKey(ctx, "9", "A") }, nil, "revokeKey 9 A", "", nil},
 		{"revoke a key twice", func(o *GrantOwner) (string, error) { return o.RevokeKey(ctx, "9", "A") },

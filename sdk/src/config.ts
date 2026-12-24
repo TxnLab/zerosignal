@@ -12,6 +12,7 @@ import { publicKeyBytes } from '@txnlab/zs-proto/solana'
 import { isValidAddress } from 'algosdk'
 
 import { configError } from './errors.js'
+import { refuseMisplacedToken, withGrantToken } from './grant-token.js'
 import { checkGrantId } from './grant.js'
 import { withHeaderBackstop } from './header-backstop.js'
 import { DEFAULT_STREAM_IDLE, type StreamIdle } from './idle.js'
@@ -148,6 +149,13 @@ export interface Config {
     solanaSigner?: SolanaSigner | undefined
     /** Mainnet when absent. */
     network?: Network
+    /**
+     * The one string a grant's owner gives an agent (SPEC.md § 3a "The grant
+     * token"). It stands for grantId and the payer's key, which are then left
+     * unset, and for network, which need name only an endpoint of the agent's
+     * own.
+     */
+    grantToken?: string | undefined
     /**
      * The spending grant that pays for every ticket and takes every refund
      * (SPEC.md § 3a "Spending grants"): its number on Algorand, its account's
@@ -477,6 +485,7 @@ function checkFeePayer(c: Config, agent: string): void {
 
 /** resolveConfig applies the defaults and validates, or throws a ZsError. */
 export function resolveConfig(c: Config): ResolvedConfig {
+    c = withGrantToken(c)
     const payerSigner = checkSigner(c)
     // A privacy Go refuses before resolving the network is refused first here too.
     if (c.privacy && c.privacy !== 'relay_required' && c.privacy !== 'direct') {
@@ -490,6 +499,7 @@ export function resolveConfig(c: Config): ResolvedConfig {
     const network = resolveNetwork(c.network)
     const grantId = c.grantId ?? ''
     if (grantId !== '') {
+        refuseMisplacedToken('grantId', grantId)
         try {
             checkGrantId(network.rail, grantId)
         } catch (err) {

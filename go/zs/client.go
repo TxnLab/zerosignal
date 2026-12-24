@@ -194,6 +194,10 @@ type Client struct {
 // the background work.
 func New(ctx context.Context, cfg Config) (*Client, error) {
 	callerLogger := cfg.Logger
+	cfg, err := cfg.withGrantToken(ctx)
+	if err != nil {
+		return nil, err
+	}
 	cfg = cfg.withDefaults()
 	dep, warnings, err := cfg.validate()
 	if err != nil {

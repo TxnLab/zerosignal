@@ -24,6 +24,7 @@ import {
     ZsError,
     diagnose,
     doctorChecks,
+    newGrantToken,
     resolveConfig,
 } from '../src/index.js'
 import { main } from '../src/node/cli.js'
@@ -467,6 +468,45 @@ describe('zerosignal doctor', () => {
         expect(config.grantId).toBe('7')
         expect(config.network).toEqual({ network: 'localnet', algodEndpoint: 'http://algod.test', algodToken: 'tok', escrowAppId: 42n })
         expect(config).toMatchObject({ allowStaging: true, allowPrivateHosts: true })
+    })
+
+    it('checks the grant token in ZS_GRANT_TOKEN when no address is given', async () => {
+        const { token, agent } = newGrantToken({ network: 'testnet' }, '42')
+        let got: [Omit<Config, 'signer'>, string] | undefined
+        const run = async (config: Omit<Config, 'signer'>, address: string): Promise<DoctorReport> => {
+            got = [config, address]
+            return { network: '', address: agent, checks: [], failed: false, warnings: [] }
+        }
+        const env = { ZS_GRANT_TOKEN: ` ${token}\n` }
+        expect(await main(['doctor', '--algod-url', 'http://algod.test'], sink(), sink(), run, env)).toBe(0)
+        expect(got).toEqual([{ grantToken: token, network: { algodEndpoint: 'http://algod.test' }, allowStaging: false }, ''])
+
+        // An address asks about that account instead.
+        expect(await main(['doctor', '--address', ADDR], sink(), sink(), run, env)).toBe(0)
+        expect(got![1]).toBe(ADDR)
+        expect('grantToken' in got![0]).toBe(false)
+
+        const err = sink()
+        expect(await main(['doctor'], sink(), err, run, { ZS_GRANT_TOKEN: ' ' })).toBe(2)
+        expect(err.text).toContain('--address is required, or a grant token in ZS_GRANT_TOKEN')
+
+        // Through the real diagnose: no rail hint for a token, which names its own.
+        const cut = sink()
+        expect(await main(['doctor'], sink(), cut, undefined, { ZS_GRANT_TOKEN: token.slice(0, -5) })).toBe(2)
+        expect(cut.text).toContain("the grant token's secret is cut short")
+        expect(cut.text).not.toContain('--rail solana')
+        expect(cut.text).not.toContain(token.slice(-43, -30))
+
+        // Given to a flag instead, which would quote it.
+        for (const argv of [
+            ['--address', token],
+            ['--address', ADDR, '--grant', `"${token}"`],
+        ]) {
+            const wrong = sink()
+            expect(await main(['doctor', ...argv], sink(), wrong)).toBe(2)
+            expect(wrong.text).toContain('holds a whole grant token')
+            expect(wrong.text).not.toContain(token.slice(-43, -30))
+        }
     })
 
     it('passes the Solana flags to the network', async () => {

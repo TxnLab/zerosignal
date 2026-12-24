@@ -1,0 +1,815 @@
+{
+  "comment": "Grant tokens (SPEC.md § 3a). refused errors and networks errors are the whole message in both languages. Regenerate via: cd proto/go \u0026\u0026 go test ./zs -run TestGrantTokenVectors -update.",
+  "tokens": [
+    {
+      "name": "mainnet",
+      "token": "zsg1:mainnet:3628061142:42:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "network": "mainnet",
+      "escrow": "3628061142",
+      "grant_id": "42",
+      "seed_hex": "fbefffffbe070707070707070707070707070707070707070707070707070707",
+      "address": "OYDV6MXVRPFBOVQF5GODVDBEIS6RP5QPE7757447P4JXGSS66MOCGUJC3Y"
+    },
+    {
+      "name": "testnet, the largest grant id",
+      "token": "zsg1:testnet:765860477:18446744073709551615:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "network": "testnet",
+      "escrow": "765860477",
+      "grant_id": "18446744073709551615",
+      "seed_hex": "fbefffffbe070707070707070707070707070707070707070707070707070707",
+      "address": "OYDV6MXVRPFBOVQF5GODVDBEIS6RP5QPE7757447P4JXGSS66MOCGUJC3Y"
+    },
+    {
+      "name": "localnet",
+      "token": "zsg1:localnet:1006:1:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "network": "localnet",
+      "escrow": "1006",
+      "grant_id": "1",
+      "seed_hex": "fbefffffbe070707070707070707070707070707070707070707070707070707",
+      "address": "OYDV6MXVRPFBOVQF5GODVDBEIS6RP5QPE7757447P4JXGSS66MOCGUJC3Y"
+    },
+    {
+      "name": "an endpoint alone",
+      "token": "zsg1:custom:1006:1:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "network": "custom",
+      "escrow": "1006",
+      "grant_id": "1",
+      "seed_hex": "fbefffffbe070707070707070707070707070707070707070707070707070707",
+      "address": "OYDV6MXVRPFBOVQF5GODVDBEIS6RP5QPE7757447P4JXGSS66MOCGUJC3Y"
+    },
+    {
+      "name": "solana devnet",
+      "token": "zsg1:solana-devnet:EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47:7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "network": "solana-devnet",
+      "escrow": "EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47",
+      "grant_id": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+      "seed_hex": "fbefffffbe070707070707070707070707070707070707070707070707070707",
+      "address": "8wjdRnJTHJXrpKhLbFao6BwJmQD4S2jL6RziBAZPeJwM"
+    },
+    {
+      "name": "a solana endpoint alone",
+      "token": "zsg1:solana-custom:2sXCgAPUVAFvmDhXG1pLGA6mjnWpqR521MZTfMnyc9h1:7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "network": "solana-custom",
+      "escrow": "2sXCgAPUVAFvmDhXG1pLGA6mjnWpqR521MZTfMnyc9h1",
+      "grant_id": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+      "seed_hex": "fbefffffbe070707070707070707070707070707070707070707070707070707",
+      "address": "8wjdRnJTHJXrpKhLbFao6BwJmQD4S2jL6RziBAZPeJwM"
+    },
+    {
+      "name": "white space around it",
+      "token": " \tzsg1:mainnet:3628061142:42:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\r\n",
+      "network": "mainnet",
+      "escrow": "3628061142",
+      "grant_id": "42",
+      "seed_hex": "fbefffffbe070707070707070707070707070707070707070707070707070707",
+      "address": "OYDV6MXVRPFBOVQF5GODVDBEIS6RP5QPE7757447P4JXGSS66MOCGUJC3Y"
+    },
+    {
+      "name": "the largest escrow id",
+      "token": "zsg1:custom:18446744073709551615:42:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "network": "custom",
+      "escrow": "18446744073709551615",
+      "grant_id": "42",
+      "seed_hex": "fbefffffbe070707070707070707070707070707070707070707070707070707",
+      "address": "OYDV6MXVRPFBOVQF5GODVDBEIS6RP5QPE7757447P4JXGSS66MOCGUJC3Y"
+    }
+  ],
+  "refused": [
+    {
+      "name": "empty",
+      "token": "",
+      "error": "not a grant token, which starts with zsg1:"
+    },
+    {
+      "name": "a recovery phrase",
+      "token": "abandon abandon abandon",
+      "error": "not a grant token, which starts with zsg1:"
+    },
+    {
+      "name": "a grant id alone",
+      "token": "42",
+      "error": "not a grant token, which starts with zsg1:"
+    },
+    {
+      "name": "the prefix in capitals",
+      "token": "ZSG1:mainnet:3628061142:42:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "error": "not a grant token, which starts with zsg1:"
+    },
+    {
+      "name": "a later kind",
+      "token": "zsg2:mainnet:3628061142:42:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "error": "this grant token is of a newer kind than this version reads"
+    },
+    {
+      "name": "a kind of two digits",
+      "token": "zsg10:mainnet:3628061142:42:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "error": "this grant token is of a newer kind than this version reads"
+    },
+    {
+      "name": "the prefix alone",
+      "token": "zsg1:",
+      "error": "the grant token is incomplete: copy all of it, from zsg1 to the end"
+    },
+    {
+      "name": "no secret field",
+      "token": "zsg1:mainnet:3628061142:42",
+      "error": "the grant token is incomplete: copy all of it, from zsg1 to the end"
+    },
+    {
+      "name": "an empty secret",
+      "token": "zsg1:mainnet:3628061142:42:",
+      "error": "the grant token's secret is cut short or altered: copy all of it, to the end"
+    },
+    {
+      "name": "one field too many",
+      "token": "zsg1:mainnet:3628061142:42:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc:x",
+      "error": "the grant token is incomplete: copy all of it, from zsg1 to the end"
+    },
+    {
+      "name": "the last character missing",
+      "token": "zsg1:mainnet:3628061142:42:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBw",
+      "error": "the grant token's secret is cut short or altered: copy all of it, to the end"
+    },
+    {
+      "name": "half the secret missing",
+      "token": "zsg1:mainnet:3628061142:42:--___74HBwcHBwcHBwcHBwc",
+      "error": "the grant token's secret is cut short or altered: copy all of it, to the end"
+    },
+    {
+      "name": "one character over",
+      "token": "zsg1:mainnet:3628061142:42:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcA",
+      "error": "the grant token's secret is cut short or altered: copy all of it, to the end"
+    },
+    {
+      "name": "a non-breaking space before it",
+      "token": " zsg1:mainnet:3628061142:42:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "error": "not a grant token, which starts with zsg1:"
+    },
+    {
+      "name": "a padded secret",
+      "token": "zsg1:mainnet:3628061142:42:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=",
+      "error": "the grant token's secret is cut short or altered: copy all of it, to the end"
+    },
+    {
+      "name": "the secret in standard base64",
+      "token": "zsg1:mainnet:3628061142:42:++///74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "error": "the grant token's secret is cut short or altered: copy all of it, to the end"
+    },
+    {
+      "name": "a second spelling of the secret",
+      "token": "zsg1:mainnet:3628061142:42:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwd",
+      "error": "the grant token's secret is cut short or altered: copy all of it, to the end"
+    },
+    {
+      "name": "a line break inside the secret",
+      "token": "zsg1:mainnet:3628061142:42:--___74HBwcHBwcHBwcH\nBwcHBwcHBwcHBwcHBwcHBwc",
+      "error": "the grant token's secret is cut short or altered: copy all of it, to the end"
+    },
+    {
+      "name": "a line break in place of a character",
+      "token": "zsg1:mainnet:3628061142:42:--___74HBwcHBwcHBwcH\nwcHBwcHBwcHBwcHBwcHBwc",
+      "error": "the grant token's secret is cut short or altered: copy all of it, to the end"
+    },
+    {
+      "name": "a line break in place of the last character",
+      "token": "zsg1:mainnet:3628061142:42:--___74HBwcHBwcHBwcH\nBwcHBwcHBwcHBwcHBwcHBw",
+      "error": "the grant token's secret is cut short or altered: copy all of it, to the end"
+    },
+    {
+      "name": "a network this version doesn't know",
+      "token": "zsg1:betanet:1:42:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "error": "the grant token names a network this version doesn't know: betanet"
+    },
+    {
+      "name": "a network as long as one is quoted",
+      "token": "zsg1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:1:42:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "error": "the grant token names a network this version doesn't know: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "name": "a longer network",
+      "token": "zsg1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:1:42:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "error": "the grant token names no network"
+    },
+    {
+      "name": "a network no name is spelled as",
+      "token": "zsg1:test_net:1:42:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "error": "the grant token names no network"
+    },
+    {
+      "name": "a solana cluster it doesn't know",
+      "token": "zsg1:solana-testnet:EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47:7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "error": "the grant token names a network this version doesn't know: solana-testnet"
+    },
+    {
+      "name": "a network in capitals",
+      "token": "zsg1:Mainnet:3628061142:42:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "error": "the grant token names a network this version doesn't know: Mainnet"
+    },
+    {
+      "name": "no network",
+      "token": "zsg1::3628061142:42:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "error": "the grant token names no network"
+    },
+    {
+      "name": "the secret in the network's place",
+      "token": "zsg1:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc:3628061142:42:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "error": "the grant token names no network"
+    },
+    {
+      "name": "no escrow",
+      "token": "zsg1:mainnet::42:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "error": "the grant token names no escrow app"
+    },
+    {
+      "name": "escrow 0",
+      "token": "zsg1:mainnet:0:42:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "error": "the grant token names no escrow app"
+    },
+    {
+      "name": "an escrow with a leading zero",
+      "token": "zsg1:mainnet:03628061142:42:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "error": "the grant token names no escrow app"
+    },
+    {
+      "name": "an escrow past a u64",
+      "token": "zsg1:mainnet:18446744073709551616:42:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "error": "the grant token names no escrow app"
+    },
+    {
+      "name": "a signed escrow",
+      "token": "zsg1:mainnet:+3628061142:42:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "error": "the grant token names no escrow app"
+    },
+    {
+      "name": "a solana program on algorand",
+      "token": "zsg1:mainnet:EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47:42:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "error": "the grant token names no escrow app"
+    },
+    {
+      "name": "an app id on solana",
+      "token": "zsg1:solana-devnet:765860477:7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "error": "the grant token names no escrow program"
+    },
+    {
+      "name": "the zero program",
+      "token": "zsg1:solana-devnet:11111111111111111111111111111111:7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "error": "the grant token names no escrow program"
+    },
+    {
+      "name": "no grant",
+      "token": "zsg1:mainnet:3628061142::--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "error": "the grant token names no grant"
+    },
+    {
+      "name": "grant 0",
+      "token": "zsg1:mainnet:3628061142:0:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "error": "the grant token names no grant"
+    },
+    {
+      "name": "a grant with a leading zero",
+      "token": "zsg1:mainnet:3628061142:042:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "error": "the grant token names no grant"
+    },
+    {
+      "name": "a solana grant on algorand",
+      "token": "zsg1:mainnet:3628061142:7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "error": "the grant token names no grant"
+    },
+    {
+      "name": "an algorand grant on solana",
+      "token": "zsg1:solana-devnet:EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47:42:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "error": "the grant token names no grant"
+    }
+  ],
+  "looks_like": [
+    {
+      "name": "a token",
+      "value": "zsg1:mainnet:3628061142:42:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "looks": true
+    },
+    {
+      "name": "white space before it",
+      "value": " \n\tzsg1:solana-devnet:EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47:7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "looks": true
+    },
+    {
+      "name": "quotes around it",
+      "value": "\"zsg1:mainnet:3628061142:42:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\"",
+      "looks": true
+    },
+    {
+      "name": "its variable's name before it",
+      "value": "ZS_GRANT_TOKEN=zsg1:mainnet:3628061142:42:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "looks": true
+    },
+    {
+      "name": "a byte order mark before it",
+      "value": "﻿zsg1:mainnet:3628061142:42:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "looks": true
+    },
+    {
+      "name": "in capitals",
+      "value": "ZSG1:mainnet:3628061142:42:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "looks": true
+    },
+    {
+      "name": "a later kind",
+      "value": "zsg10:mainnet:3628061142:42:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "looks": true
+    },
+    {
+      "name": "cut short",
+      "value": "zsg1:mainnet:3628061142:42:--___74HBwcHB",
+      "looks": true
+    },
+    {
+      "name": "nothing",
+      "value": "",
+      "looks": false
+    },
+    {
+      "name": "a grant's number",
+      "value": "42",
+      "looks": false
+    },
+    {
+      "name": "a grant's account",
+      "value": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+      "looks": false
+    },
+    {
+      "name": "an address",
+      "value": "VIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP4IYLDM",
+      "looks": false
+    },
+    {
+      "name": "an address with the prefix in it",
+      "value": "zsg1NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+      "looks": false
+    }
+  ],
+  "networks": [
+    {
+      "name": "mainnet, unset",
+      "token": "zsg1:mainnet:3628061142:42:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "configured": null,
+      "want": {
+        "rail": "algorand",
+        "network": "mainnet",
+        "escrow_app_id": 3628061142
+      }
+    },
+    {
+      "name": "testnet, unset",
+      "token": "zsg1:testnet:765860477:18446744073709551615:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "configured": null,
+      "want": {
+        "rail": "algorand",
+        "network": "testnet",
+        "escrow_app_id": 765860477
+      }
+    },
+    {
+      "name": "localnet, unset",
+      "token": "zsg1:localnet:1006:1:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "configured": null,
+      "want": {
+        "rail": "algorand",
+        "network": "localnet",
+        "escrow_app_id": 1006
+      }
+    },
+    {
+      "name": "solana devnet, unset",
+      "token": "zsg1:solana-devnet:EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47:7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "configured": null,
+      "want": {
+        "rail": "solana",
+        "network": "devnet",
+        "program": "EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47"
+      }
+    },
+    {
+      "name": "an endpoint alone, unset",
+      "token": "zsg1:custom:1006:1:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "configured": null,
+      "error": "the grant token's network has no name here: set Network to its endpoint, which the grant's owner has"
+    },
+    {
+      "name": "a solana endpoint alone, unset",
+      "token": "zsg1:solana-custom:2sXCgAPUVAFvmDhXG1pLGA6mjnWpqR521MZTfMnyc9h1:7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "configured": null,
+      "error": "the grant token's network has no name here: set Network to its endpoint, which the grant's owner has"
+    },
+    {
+      "name": "the same network named",
+      "token": "zsg1:testnet:765860477:18446744073709551615:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "configured": {
+        "rail": "algorand",
+        "network": "testnet"
+      },
+      "want": {
+        "rail": "algorand",
+        "network": "testnet",
+        "escrow_app_id": 765860477
+      }
+    },
+    {
+      "name": "the same network in capitals",
+      "token": "zsg1:testnet:765860477:18446744073709551615:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "configured": {
+        "rail": "algorand",
+        "network": "TestNet"
+      },
+      "want": {
+        "rail": "algorand",
+        "network": "testnet",
+        "escrow_app_id": 765860477
+      }
+    },
+    {
+      "name": "the same network and escrow",
+      "token": "zsg1:testnet:765860477:18446744073709551615:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "configured": {
+        "rail": "algorand",
+        "network": "testnet",
+        "escrow_app_id": 765860477
+      },
+      "want": {
+        "rail": "algorand",
+        "network": "testnet",
+        "escrow_app_id": 765860477
+      }
+    },
+    {
+      "name": "another network",
+      "token": "zsg1:testnet:765860477:18446744073709551615:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "configured": {
+        "rail": "algorand",
+        "network": "mainnet"
+      },
+      "error": "the grant token is for testnet, and Network names mainnet"
+    },
+    {
+      "name": "another escrow",
+      "token": "zsg1:testnet:765860477:18446744073709551615:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "configured": {
+        "rail": "algorand",
+        "network": "testnet",
+        "escrow_app_id": 7
+      },
+      "error": "the grant token is for escrow 765860477, and Network names 7"
+    },
+    {
+      "name": "the escrow alone",
+      "token": "zsg1:testnet:765860477:18446744073709551615:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "configured": {
+        "rail": "algorand",
+        "escrow_app_id": 765860477
+      },
+      "want": {
+        "rail": "algorand",
+        "network": "testnet",
+        "escrow_app_id": 765860477
+      }
+    },
+    {
+      "name": "another escrow alone",
+      "token": "zsg1:testnet:765860477:18446744073709551615:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "configured": {
+        "rail": "algorand",
+        "escrow_app_id": 7
+      },
+      "error": "the grant token is for escrow 765860477, and Network names 7"
+    },
+    {
+      "name": "an endpoint of its own",
+      "token": "zsg1:mainnet:3628061142:42:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "configured": {
+        "rail": "algorand",
+        "algod_endpoint": "https://algod.example"
+      },
+      "want": {
+        "rail": "algorand",
+        "network": "mainnet",
+        "algod_endpoint": "https://algod.example",
+        "escrow_app_id": 3628061142
+      }
+    },
+    {
+      "name": "the network at an endpoint of its own",
+      "token": "zsg1:mainnet:3628061142:42:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "configured": {
+        "rail": "algorand",
+        "network": "mainnet",
+        "algod_endpoint": "https://algod.example"
+      },
+      "want": {
+        "rail": "algorand",
+        "network": "mainnet",
+        "algod_endpoint": "https://algod.example",
+        "escrow_app_id": 3628061142
+      }
+    },
+    {
+      "name": "an endpoint for the token's",
+      "token": "zsg1:custom:1006:1:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "configured": {
+        "rail": "algorand",
+        "algod_endpoint": "https://algod.example"
+      },
+      "want": {
+        "rail": "algorand",
+        "algod_endpoint": "https://algod.example",
+        "escrow_app_id": 1006
+      }
+    },
+    {
+      "name": "an endpoint and another escrow",
+      "token": "zsg1:custom:1006:1:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "configured": {
+        "rail": "algorand",
+        "algod_endpoint": "https://algod.example",
+        "escrow_app_id": 7
+      },
+      "error": "the grant token is for escrow 1006, and Network names 7"
+    },
+    {
+      "name": "a name for the token's endpoint",
+      "token": "zsg1:custom:1006:1:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "configured": {
+        "rail": "algorand",
+        "network": "localnet"
+      },
+      "want": {
+        "rail": "algorand",
+        "network": "localnet",
+        "escrow_app_id": 1006
+      }
+    },
+    {
+      "name": "solana for an algorand token",
+      "token": "zsg1:mainnet:3628061142:42:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "configured": {
+        "rail": "solana",
+        "network": "devnet"
+      },
+      "error": "the grant token is for mainnet, and Network is on solana"
+    },
+    {
+      "name": "algorand for a solana token",
+      "token": "zsg1:solana-devnet:EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47:7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "configured": {
+        "rail": "algorand",
+        "network": "mainnet"
+      },
+      "error": "the grant token is for solana-devnet, and Network is on algorand"
+    },
+    {
+      "name": "solana with no cluster",
+      "token": "zsg1:solana-devnet:EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47:7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "configured": {
+        "rail": "solana"
+      },
+      "want": {
+        "rail": "solana",
+        "network": "devnet",
+        "program": "EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47"
+      }
+    },
+    {
+      "name": "the same cluster",
+      "token": "zsg1:solana-devnet:EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47:7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "configured": {
+        "rail": "solana",
+        "network": "devnet"
+      },
+      "want": {
+        "rail": "solana",
+        "network": "devnet",
+        "program": "EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47"
+      }
+    },
+    {
+      "name": "the same cluster in capitals",
+      "token": "zsg1:solana-devnet:EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47:7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "configured": {
+        "rail": "solana",
+        "network": "DevNet"
+      },
+      "want": {
+        "rail": "solana",
+        "network": "devnet",
+        "program": "EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47"
+      }
+    },
+    {
+      "name": "the escrow alone for a token that needs an endpoint",
+      "token": "zsg1:custom:1006:1:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "configured": {
+        "rail": "algorand",
+        "escrow_app_id": 1006
+      },
+      "error": "the grant token's network has no name here: set Network to its endpoint, which the grant's owner has"
+    },
+    {
+      "name": "another cluster",
+      "token": "zsg1:solana-devnet:EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47:7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "configured": {
+        "rail": "solana",
+        "network": "localnet"
+      },
+      "error": "the grant token is for solana-devnet, and Network names localnet"
+    },
+    {
+      "name": "another program",
+      "token": "zsg1:solana-devnet:EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47:7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "configured": {
+        "rail": "solana",
+        "network": "devnet",
+        "program": "2sXCgAPUVAFvmDhXG1pLGA6mjnWpqR521MZTfMnyc9h1"
+      },
+      "error": "the grant token is for escrow EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47, and Network names 2sXCgAPUVAFvmDhXG1pLGA6mjnWpqR521MZTfMnyc9h1"
+    },
+    {
+      "name": "a localnet at an endpoint of its own",
+      "token": "zsg1:localnet:1006:1:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "configured": {
+        "rail": "algorand",
+        "algod_endpoint": "http://127.0.0.1:4002"
+      },
+      "want": {
+        "rail": "algorand",
+        "network": "localnet",
+        "algod_endpoint": "http://127.0.0.1:4002",
+        "escrow_app_id": 1006
+      }
+    },
+    {
+      "name": "a solana endpoint of its own",
+      "token": "zsg1:solana-devnet:EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47:7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "configured": {
+        "rail": "solana",
+        "rpc_endpoint": "https://rpc.example"
+      },
+      "want": {
+        "rail": "solana",
+        "network": "devnet",
+        "rpc_endpoint": "https://rpc.example",
+        "program": "EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47"
+      }
+    },
+    {
+      "name": "a solana endpoint, its rail unsaid",
+      "token": "zsg1:solana-devnet:EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47:7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "configured": {
+        "rail": "",
+        "rpc_endpoint": "https://rpc.example"
+      },
+      "want": {
+        "rail": "solana",
+        "network": "devnet",
+        "rpc_endpoint": "https://rpc.example",
+        "program": "EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47"
+      }
+    },
+    {
+      "name": "a solana endpoint for an algorand token that needs one",
+      "token": "zsg1:custom:1006:1:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "configured": {
+        "rail": "",
+        "rpc_endpoint": "https://rpc.example"
+      },
+      "error": "the grant token's network has no name here: set Network to its endpoint, which the grant's owner has"
+    },
+    {
+      "name": "an app id for a solana token, its rail unsaid",
+      "token": "zsg1:solana-devnet:EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47:7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "configured": {
+        "rail": "",
+        "escrow_app_id": 7
+      },
+      "error": "the grant token is for solana-devnet, and Network is on algorand"
+    },
+    {
+      "name": "an algorand endpoint for a solana token, its rail unsaid",
+      "token": "zsg1:solana-devnet:EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47:7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "configured": {
+        "rail": "",
+        "algod_endpoint": "https://algod.example"
+      },
+      "error": "the grant token is for solana-devnet, and Network is on algorand"
+    },
+    {
+      "name": "a solana endpoint for the token's",
+      "token": "zsg1:solana-custom:2sXCgAPUVAFvmDhXG1pLGA6mjnWpqR521MZTfMnyc9h1:7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN:--___74HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "configured": {
+        "rail": "solana",
+        "rpc_endpoint": "https://rpc.example"
+      },
+      "want": {
+        "rail": "solana",
+        "rpc_endpoint": "https://rpc.example",
+        "program": "2sXCgAPUVAFvmDhXG1pLGA6mjnWpqR521MZTfMnyc9h1"
+      }
+    }
+  ],
+  "made": [
+    {
+      "name": "mainnet",
+      "network": {
+        "rail": "algorand",
+        "network": "mainnet"
+      },
+      "grant_id": "42",
+      "public": "zsg1:mainnet:3628061142:42:"
+    },
+    {
+      "name": "testnet at an endpoint",
+      "network": {
+        "rail": "algorand",
+        "network": "testnet",
+        "algod_endpoint": "https://algod.example"
+      },
+      "grant_id": "42",
+      "public": "zsg1:testnet:765860477:42:"
+    },
+    {
+      "name": "localnet",
+      "network": {
+        "rail": "algorand",
+        "network": "localnet",
+        "escrow_app_id": 1006
+      },
+      "grant_id": "42",
+      "public": "zsg1:localnet:1006:42:"
+    },
+    {
+      "name": "an endpoint with mainnet's escrow",
+      "network": {
+        "rail": "algorand",
+        "algod_endpoint": "https://algod.example",
+        "escrow_app_id": 3628061142
+      },
+      "grant_id": "42",
+      "public": "zsg1:mainnet:3628061142:42:"
+    },
+    {
+      "name": "testnet with mainnet's escrow",
+      "network": {
+        "rail": "algorand",
+        "network": "testnet",
+        "escrow_app_id": 3628061142
+      },
+      "grant_id": "42",
+      "public": "zsg1:testnet:3628061142:42:"
+    },
+    {
+      "name": "an endpoint with an escrow of its own",
+      "network": {
+        "rail": "algorand",
+        "algod_endpoint": "https://algod.example",
+        "escrow_app_id": 7
+      },
+      "grant_id": "42",
+      "public": "zsg1:custom:7:42:"
+    },
+    {
+      "name": "solana devnet",
+      "network": {
+        "rail": "solana",
+        "network": "devnet"
+      },
+      "grant_id": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+      "public": "zsg1:solana-devnet:EnkEN4zvxpPVoSr87qpokZDvV2PLmtmapuJBZDx9vf47:7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN:"
+    },
+    {
+      "name": "a solana endpoint",
+      "network": {
+        "rail": "solana",
+        "rpc_endpoint": "https://rpc.example",
+        "program": "2sXCgAPUVAFvmDhXG1pLGA6mjnWpqR521MZTfMnyc9h1"
+      },
+      "grant_id": "7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN",
+      "public": "zsg1:solana-custom:2sXCgAPUVAFvmDhXG1pLGA6mjnWpqR521MZTfMnyc9h1:7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN:"
+    },
+    {
+      "name": "no such grant id",
+      "network": {
+        "rail": "algorand",
+        "network": "mainnet"
+      },
+      "grant_id": "0",
+      "error": "the grant token names no grant"
+    },
+    {
+      "name": "another rail's grant",
+      "network": {
+        "rail": "solana",
+        "network": "devnet"
+      },
+      "grant_id": "42",
+      "error": "the grant token names no grant"
+    }
+  ]
+}

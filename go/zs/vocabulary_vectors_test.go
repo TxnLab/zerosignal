@@ -110,11 +110,20 @@ type vocabularyNetworkConfig struct {
 	AlgodEndpoint string `json:"algod_endpoint,omitempty"`
 	EscrowAppID   uint64 `json:"escrow_app_id,omitempty"`
 	RPCEndpoint   string `json:"rpc_endpoint,omitempty"`
+	Program       string `json:"program,omitempty"`
 }
 
 func (n vocabularyNetworkConfig) network() Network {
-	if n.Rail == "solana" {
-		return Network{Rail: ticket.RailSolana, Solana: SolanaNetwork{Cluster: n.Network, RPCEndpoint: n.RPCEndpoint}}
+	// With no rail said, the Solana fields still say which one is meant.
+	if n.Rail == "solana" || n.Rail == "" && n.RPCEndpoint+n.Program != "" {
+		s := SolanaNetwork{Cluster: n.Network, RPCEndpoint: n.RPCEndpoint}
+		if n.Program != "" {
+			s.Program = solana.MustPublicKey(n.Program)
+		}
+		if n.Rail == "" {
+			return Network{Solana: s}
+		}
+		return Network{Rail: ticket.RailSolana, Solana: s}
 	}
 	return Network{Algod: algod.Config{Network: n.Network, Endpoint: n.AlgodEndpoint}, EscrowAppID: n.EscrowAppID}
 }

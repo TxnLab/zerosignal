@@ -692,6 +692,19 @@ A **grant** is USDC an owner sets aside on the escrow for other keys to spend. T
 
 **What a grant holds.** The grant record has an owner, a status (active or revoked), a USDC balance, a deposit for its tickets' storage, an expiry, a 24-hour limit across all its keys, and up to 8 approved operator ids (none listed approves every operator). A key record has a status, an expiry, a limit per ticket, a 24-hour limit, a lifetime limit and a limit on tickets open at once. On Algorand they are the boxes `g:` + `be64(grant_id)` (193 bytes) and `k:` + `be64(grant_id)` + the agent's 32-byte public key (105 bytes). On Solana they are accounts at the addresses seeded `["grant", owner, u64le(id)]`, with an `id` the owner chose, and `["gkey", grant, agent]`; the grant's USDC is its associated token account's balance, and its deposit is its lamports above its own rent.
 
+**The grant token.** What an owner gives an agent is one string, which is all the agent needs:
+
+```
+zsg1:<network>:<escrow>:<grant>:<secret>
+```
+
+- `network` is `mainnet`, `testnet`, `localnet`, `solana-devnet` or `solana-localnet`. It is `custom` or `solana-custom` when the owner reaches the chain by an endpoint with no such name, and the agent then has to be given an endpoint as well.
+- `escrow` is the escrow's app id in decimal, or the `zs_escrow` program's address.
+- `grant` is the grant as a reserve's `grant_id` spells it.
+- `secret` is the agent key's 32-byte Ed25519 seed in base64url without padding, 43 characters. Its public key is the agent's address on the network's rail.
+
+Whoever makes the token makes the key, lists its address on the grant and keeps no copy. Everything before the secret is public on chain; the secret is the whole credential, so a token is handled as a private key is: never logged, and never quoted in an error. Each field has one spelling, and a reader refuses any other, a network it doesn't know included. White space around the token is dropped. A payer given a token pays on its network and escrow, and refuses to start if its own configuration names another. An endpoint configured without a network's name is taken to serve the token's network. Nothing on the wire carries a token: a node sees the `grant_id` and the agent's address. Reference: `zs.ParseGrantToken` ↔ `parseGrantToken`, pinned by `grant_token_vectors.json`.
+
 **Whether a grant pays.** A grant pays for a ticket when every one of these holds. `grant.Check` ↔ `checkGrant` checks them in this order, Algorand's, and names the first that fails. The Solana program refuses a free ticket before one that runs too long, and a grant or key that doesn't exist before anything else, so it can name another when several fail:
 
 | Reason, and the node's refusal code | The grant pays only if | Every node gives it |

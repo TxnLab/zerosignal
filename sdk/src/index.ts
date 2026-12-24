@@ -84,6 +84,7 @@ export { FETCH_BASE_URL, type FetchOptions, type FetchTarget, MAX_CLIENT_BODY_BY
 export { type CatalogSource, MODELS_OWNED_BY } from './fetch/models.js'
 export { USAGE_FRAME_EVENT, USAGE_FRAME_HEADER } from './fetch/usage.js'
 export { AgentUnfundedError } from './grant.js'
+export { type GrantToken, type NewGrantToken, looksLikeGrantToken, newGrantToken, parseGrantToken } from './grant-token.js'
 export {
     GrantCallSentError,
     type GrantCosts,
