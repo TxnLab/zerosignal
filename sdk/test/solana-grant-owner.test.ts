@@ -27,6 +27,7 @@ import {
 } from '@txnlab/zs-proto/solana'
 import {
     Deployment,
+    GRANT_KEY_GRANT_OFFSET,
     GRANT_KEY_SIZE,
     GRANT_OWNER_OFFSET,
     GRANT_SIZE,
@@ -187,6 +188,19 @@ describe('solanaGrantOwner', () => {
         // Not the program's account, and not an address at all.
         await expect(reader.grant(OTHER)).rejects.toThrow(/no such spending grant/)
         await expect(reader.grant('42')).rejects.toThrow(/spending grant address/)
+    })
+
+    it('orders the keys by address', async () => {
+        const first = c.state.accounts.get(d.grantKey(GRANT, AGENT))!
+        c.state.accounts.delete(d.grantKey(GRANT, AGENT))
+        const agents = [3, 1, 2].map((n) => encodeBase58(new Uint8Array(32).fill(n)))
+        for (const agent of agents) {
+            const data = first.data.slice()
+            data.set(publicKeyBytes(agent), GRANT_KEY_GRANT_OFFSET + 32)
+            c.state.accounts.set(d.grantKey(GRANT, agent), { ...first, data })
+        }
+        const [three, one, two] = agents
+        expect((await o.grant(GRANT)).keys.map((k) => k.agent)).toEqual([one, two, three])
     })
 
     const made = d.grant(OWNER, BigInt(MADE))

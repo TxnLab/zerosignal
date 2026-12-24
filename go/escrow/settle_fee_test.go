@@ -38,7 +38,7 @@ func algodServingBoxes(t *testing.T, boxes map[string][]byte) protoalgod.Client 
 			name, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(r.URL.Query().Get("name"), "b64:"))
 			value, ok := boxes[string(name)]
 			if err != nil || !ok {
-				http.NotFound(w, r)
+				noBox(w)
 				return
 			}
 			fmt.Fprintf(w, `{"name":%q,"value":%q,"round":100}`, b64(name), b64(value))
@@ -52,6 +52,50 @@ func algodServingBoxes(t *testing.T, boxes map[string][]byte) protoalgod.Client 
 		t.Fatal(err)
 	}
 	return c
+}
+
+// noBox is algod's answer for a box the app doesn't have.
+func noBox(w http.ResponseWriter) {
+	http.Error(w, `{"message":"box not found"}`, http.StatusNotFound)
+}
+
+// Only algod's own answer means that a box is gone. Taking a gateway's 404 for
+// one would say that a ticket had settled, or a grant had closed.
+func TestReadBoxes_OnlyAlgodSaysOneIsGone(t *testing.T) {
+	payer := crypto.GenerateAccount().Address.String()
+	for name, tc := range map[string]struct {
+		answer http.HandlerFunc
+		gone   bool
+	}{
+		"algod":                     {func(w http.ResponseWriter, _ *http.Request) { noBox(w) }, true},
+		"a gateway":                 {http.NotFound, false},
+		"a gateway, in JSON":        {func(w http.ResponseWriter, _ *http.Request) { http.Error(w, `{"message":"no route"}`, 404) }, false},
+		"a refusal that quotes 404": {func(w http.ResponseWriter, _ *http.Request) { http.Error(w, `{"message":"404"}`, 400) }, false},
+	} {
+		srv := httptest.NewServer(tc.answer)
+		algod, err := protoalgod.NewClient(srv.URL, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := &Client{Algod: algod, AppID: 42}
+		for what, read := range map[string]func() (found bool, err error){
+			"ticket":     func() (bool, error) { b, err := c.ReadTicketBox(t.Context(), make([]byte, 16)); return b != nil, err },
+			"ticket's":   func() (bool, error) { return c.TicketBoxExists(t.Context(), make([]byte, 16)) },
+			"free quota": func() (bool, error) { return c.HasFreeQuotaBox(t.Context(), payer) },
+			"operator":   func() (bool, error) { b, err := ReadOperatorBox(t.Context(), 42, 7, algod); return b != nil, err },
+			"node":       func() (bool, error) { b, err := ReadNodeBox(t.Context(), 42, 7, 1, algod); return b != nil, err },
+			"grant":      func() (bool, error) { b, err := ReadGrantBox(t.Context(), 42, 1, algod); return b != nil, err },
+			"grant key": func() (bool, error) {
+				b, err := ReadGrantKeyBox(t.Context(), 42, 1, payer, algod)
+				return b != nil, err
+			},
+		} {
+			if found, err := read(); found || (err == nil) != tc.gone {
+				t.Errorf("%s answers for the %s box: found %v, %v; want it gone: %v", name, what, found, err, tc.gone)
+			}
+		}
+		srv.Close()
+	}
 }
 
 // ringBoxes are the node 7/1 and operator 7 boxes, their revenue rings last

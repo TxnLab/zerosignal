@@ -284,4 +284,20 @@ describe('RetryingAlgodClient', () => {
         expect(isNotFound(err)).toBe(true)
         expect(a.seen).toHaveLength(2)
     })
+
+    // Only algod's own answer means that a box is gone. Taking a gateway's 404
+    // for one would say that a ticket had settled, or a grant had closed.
+    it.each([
+        ['a gateway', status(404, {}, '404 page not found')],
+        ['a gateway, in JSON', status(404, { 'Content-Type': 'application/json' }, '{"message":"no route"}')],
+        ['a refusal that quotes 404', status(400, { 'Content-Type': 'application/json' }, '{"message":"404"}')],
+    ])('does not read as not found: %s', async (_name, answer) => {
+        const a = await fakeAlgod(answer)
+        const err = await retryingAlgod({ endpoint: a.endpoint })
+            .getApplicationBoxByName(1234n, new Uint8Array([1]))
+            .do()
+            .catch((e: unknown) => e)
+        expect(err).toBeInstanceOf(AlgodHTTPError)
+        expect(isNotFound(err)).toBe(false)
+    })
 })

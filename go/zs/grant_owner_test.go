@@ -389,6 +389,19 @@ func TestAlgorandGrantOwner(t *testing.T) {
 		t.Errorf("costs = %+v, %v", got, err)
 	}
 
+	// Keys are in the order of their addresses, not of the boxes' bytes: base32
+	// writes the highest values as digits, which sort before its letters.
+	low, high := types.Address{}, types.Address(bytes.Repeat([]byte{0xff}, 32))
+	a.boxes[string(escrow.GrantBoxKey(44))] = grantBox
+	a.boxes[string(escrow.GrantKeyBoxKey(44, low))], a.boxes[string(escrow.GrantKeyBoxKey(44, high))] = keyBox, keyBox
+	g, err = o.Grant(t.Context(), "44")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Keys) != 2 || g.Keys[0].Agent != high.String() || g.Keys[1].Agent != low.String() {
+		t.Errorf("keys = %+v, want %s first", g.Keys, high)
+	}
+
 	// Every call goes out under the owner's number and agent.
 	terms := grant.Terms{ExpiresAt: math.MaxUint64, DailyLimit: 1}
 	limits := grant.Limits{ExpiresAt: math.MaxUint64, MaxPerTicket: 1, DailyLimit: 1, TotalLimit: 1, MaxOpenTickets: 1}
@@ -419,6 +432,16 @@ func TestAlgorandGrantOwner(t *testing.T) {
 			t.Errorf("sent %x, want %x on 42 for %v", args, tc.selector, tc.agent)
 		}
 	}
+
+	// A create not seen to confirm may still land, so its transaction is named.
+	if id, tx, err := o.Create(t.Context(), terms, 1, 1); err != nil || id != "1" || tx == "" {
+		t.Errorf("Create = %q, %q, %v; want the counter's first number", id, tx, err)
+	}
+	a.unconfirmed = true
+	if id, tx, err := o.Create(t.Context(), terms, 1, 1); err == nil || id != "" || tx == "" {
+		t.Errorf("Create unconfirmed = %q, %q, %v; want the transaction and an error", id, tx, err)
+	}
+	a.unconfirmed = false
 
 	// Only this grant's tickets, each ended with the call its state allows.
 	deadline := time.Unix(expires+grace, 0)
@@ -578,6 +601,29 @@ func TestSolanaGrantOwner(t *testing.T) {
 	}
 	if got, err := o.Costs(t.Context()); err != nil || got != (GrantCosts{grantRent + (128+165)*6_960, (128 + zsescrow.GrantKeySize) * 6_960, ticketRent}) {
 		t.Errorf("costs = %+v, %v", got, err)
+	}
+
+	// Keys are in the order of their addresses, whatever order the RPC lists
+	// them in.
+	agents := []string{agent.String()}
+	for i := range byte(8) {
+		k := solana.PublicKey{i + 1}
+		acct := *world.accounts[d.GrantKey(id, agent)]
+		acct.Data = slices.Clone(acct.Data)
+		copy(acct.Data[zsescrow.GrantKeyGrantOffset+32:], k[:])
+		world.accounts[d.GrantKey(id, k)] = &acct
+		agents = append(agents, k.String())
+	}
+	slices.Sort(agents)
+	if g, err = o.Grant(t.Context(), id.String()); err != nil {
+		t.Fatal(err)
+	}
+	var listed []string
+	for _, k := range g.Keys {
+		listed = append(listed, k.Agent)
+	}
+	if !slices.Equal(listed, agents) {
+		t.Errorf("keys of %q, want %q", listed, agents)
 	}
 
 	terms := grant.Terms{ExpiresAt: math.MaxUint64, DailyLimit: 3, Operators: [grant.MaxOperators]uint64{1}}

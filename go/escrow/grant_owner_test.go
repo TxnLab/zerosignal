@@ -57,6 +57,8 @@ type ownerAlgod struct {
 	round       uint64
 	// noValues is an algod too old to list box values.
 	noValues bool
+	// closing is a box deleted between its listing and its own read.
+	closing string
 }
 
 func (a *ownerAlgod) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -117,8 +119,8 @@ func (a *ownerAlgod) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasSuffix(p, "/box"):
 		name, _ := base64.StdEncoding.DecodeString(strings.TrimPrefix(r.URL.Query().Get("name"), "b64:"))
 		value, ok := a.boxes[string(name)]
-		if !ok {
-			http.Error(w, `{"message":"box not found"}`, http.StatusNotFound)
+		if !ok || string(name) == a.closing {
+			noBox(w)
 			return
 		}
 		fmt.Fprintf(w, `{"name":%q,"value":%q,"round":100}`, b64(name), b64(value))
@@ -452,6 +454,11 @@ func TestFetchGrants(t *testing.T) {
 				t.Errorf("keys = %+v, want the agent's on 2", keys)
 			}
 		})
+	}
+	// A grant that closes during the listing hides none of the others.
+	closing := ownerClient(t, &ownerAlgod{boxes: boxes, noValues: true, closing: string(GrantBoxKey(300))})
+	if got, err := closing.FetchGrants(t.Context(), owner.String()); err != nil || len(got) != 1 || got[0].ID != 2 {
+		t.Errorf("with 300 closing: %+v, %v; want 2 alone", got, err)
 	}
 	// The owner's own box in a layout it can't read is not skipped.
 	short := ownerClient(t, &ownerAlgod{boxes: map[string][]byte{string(GrantBoxKey(9)): owner[:]}})

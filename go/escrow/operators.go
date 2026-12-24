@@ -432,8 +432,9 @@ func FetchOperatorsByID(ctx context.Context, appID uint64, ids []uint64, algodCl
 	return out, nil
 }
 
-// isNotFound reports whether an algod error indicates a 404 / box-not-found.
+// isNotFound is whether algod says the app has no such box. A bare 404 doesn't:
+// a gateway answers one for a wrong path or a backend it lost, and reading that
+// as a box that is gone would close a ticket or a grant that is still there.
 func isNotFound(err error) bool {
-	s := err.Error()
-	return strings.Contains(s, "404") || strings.Contains(s, "box not found") || strings.Contains(s, "Box not found")
+	return strings.Contains(strings.ToLower(err.Error()), "box not found")
 }

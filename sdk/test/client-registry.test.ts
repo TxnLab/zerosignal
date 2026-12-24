@@ -145,6 +145,7 @@ function fakeAlgod(refs: NodeRef[], o: FakeAlgodOptions = {}) {
         if (u.pathname === `/v2/applications/${APP}/box`) {
             const v = boxes.get(name('name'))
             if (v !== undefined) return Response.json({ name: u.searchParams.get('name'), round: 1, value: Buffer.from(v).toString('base64') })
+            return Response.json({ message: 'box not found' }, { status: 404 })
         }
         return Response.json({ message: 'not found' }, { status: 404 })
     })

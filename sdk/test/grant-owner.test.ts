@@ -349,6 +349,8 @@ class OwnerAlgod implements algosdk.BaseHTTPClient {
     unconfirmed = false
     /** Too old to list box values. */
     noValues = false
+    /** A box deleted between its listing and its own read. */
+    closing: Uint8Array | undefined
     #round = 100
 
     set(name: Uint8Array, value: Uint8Array) {
@@ -382,7 +384,7 @@ class OwnerAlgod implements algosdk.BaseHTTPClient {
         if (path === `/v2/applications/${APP}/box`) {
             const name = String(query?.name).replace(/^b64:/, '')
             const v = this.boxes.get(name)
-            if (v === undefined) throw httpError(404, 'box not found')
+            if (v === undefined || (this.closing && name === b64(this.closing))) throw httpError(404, 'box not found')
             return json({ name, round: 100, value: b64(v) })
         }
         if (path === `/v2/applications/${APP}/boxes`) {
@@ -513,6 +515,22 @@ describe('algorandGrantOwner', () => {
         // The owner's own box in a layout it can't read is not skipped.
         algod.set(grantBoxKey(9n), pk(OWNER))
         await expect((await owner()).grants()).rejects.toThrow(/too short/)
+    })
+
+    it('lists the other grants when one closes during the listing', async () => {
+        algod.noValues = true
+        algod.set(grantBoxKey(43n), grantRecord(OWNER, 1n, 0n, 0n))
+        algod.closing = grantBoxKey(43n)
+        expect((await (await owner()).grants()).map((g) => g.id)).toEqual(['42'])
+    })
+
+    // Base32 writes the highest values as digits, which sort before its letters,
+    // so this is not the order of the boxes' bytes.
+    it('orders the keys by address', async () => {
+        const [low, high] = [new Uint8Array(32), new Uint8Array(32).fill(0xff)].map((k) => algosdk.encodeAddress(k)) as [string, string]
+        algod.boxes.delete(b64(grantKeyBoxKey(42n, AGENT)))
+        for (const agent of [low, high]) algod.set(grantKeyBoxKey(42n, agent), keyRecord(0n))
+        expect((await (await owner()).grant('42')).keys.map((k) => k.agent)).toEqual([high, low])
     })
 
     // Each of an owner's calls: its payments to the app, its arguments, the

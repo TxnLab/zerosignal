@@ -925,12 +925,12 @@ function checkAddr(what: string, addr: string): void {
     if (!algosdk.isValidAddress(addr)) throw new Error(`escrow: ${what}: ${addr} is not an address`)
 }
 
-// Go's isNotFound: algod reports a missing box as a 404.
+// Whether algod says the app has no such box. A bare 404 doesn't: a gateway
+// answers one for a wrong path or a backend it lost, and reading that as a box
+// that is gone would close a ticket or a grant that is still there. Go's
+// isNotFound.
 export function isNotFound(err: unknown): boolean {
-    const status = (err as { response?: { status?: unknown } } | null)?.response?.status
-    if (status === 404) return true
-    const text = message(err)
-    return text.includes('404') || text.toLowerCase().includes('box not found')
+    return message(err).toLowerCase().includes('box not found')
 }
 
 function message(err: unknown): string {
