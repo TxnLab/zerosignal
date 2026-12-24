@@ -16,7 +16,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/algorand/go-algorand-sdk/v2/crypto"
 	"github.com/algorand/go-algorand-sdk/v2/transaction"
@@ -55,6 +59,24 @@ type fakePool struct {
 	depositErr  error
 	depositTxID string
 
+	// mu guards what a request's reads and another's deposit both touch.
+	mu sync.Mutex
+	// optInLag is how many opt-in reads after an opt-in deposit still answer
+	// false, as algod does until the deposit confirms (confirm ends it early);
+	// optInLagErr is their error, and optInReadHangs makes them block until
+	// their context ends instead. onOptInRead runs at the start of every read.
+	optInLag       int
+	optInLagErr    error
+	optInReadHangs bool
+	onOptInRead    func()
+	optInPending   int
+	optedInReads   int
+	// depositUnconfirmed keeps a deposit out of the pool's reads, as algod does
+	// until it confirms.
+	depositUnconfirmed bool
+	// onDeposit runs during the deposit's submit, with the submit's context.
+	onDeposit func(context.Context)
+
 	// submitResults is consumed one entry per SubmitPresignedOpenGroup call;
 	// an entry's err (if non-nil) is returned, else its res. When exhausted,
 	// the last entry repeats.
@@ -84,11 +106,41 @@ func (f *fakePool) FreeQuotaMbrDueFor(context.Context, string) uint64 {
 }
 
 func (f *fakePool) ReadPayerDeposit(context.Context, string) (escrow.PayerDeposit, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	return f.dep, f.depErr
 }
 
-func (f *fakePool) IsPayerOptedIn(context.Context, string) (bool, error) {
+func (f *fakePool) IsPayerOptedIn(ctx context.Context, _ string) (bool, error) {
+	if f.onOptInRead != nil {
+		f.onOptInRead()
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.optedInReads++
+	if f.optInPending > 0 {
+		if f.optInReadHangs {
+			<-ctx.Done()
+			return false, ctx.Err()
+		}
+		f.optInPending--
+		return false, f.optInLagErr
+	}
 	return f.optedIn, f.optedInErr
+}
+
+// confirm makes the opt-in deposit show from the next read on.
+func (f *fakePool) confirm() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.optInPending = 0
+}
+
+// deposits is how many deposits were submitted.
+func (f *fakePool) deposits() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.depositCalls
 }
 
 func (f *fakePool) SpendableMicroAlgos(context.Context, string) (uint64, error) {
@@ -99,7 +151,12 @@ func (f *fakePool) MinTxnFee(context.Context) (uint64, error) {
 	return f.minFee, f.minFeeErr
 }
 
-func (f *fakePool) ComposeDepositMbr(_ context.Context, amount uint64, optIn bool, _ transaction.TransactionSigner, _ string) (escrow.CallResult, error) {
+func (f *fakePool) ComposeDepositMbr(ctx context.Context, amount uint64, optIn bool, _ transaction.TransactionSigner, _ string) (escrow.CallResult, error) {
+	if f.onDeposit != nil {
+		f.onDeposit(ctx)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.depositCalls++
 	f.depositedAmt = amount
 	f.lastOptIn = optIn
@@ -108,8 +165,13 @@ func (f *fakePool) ComposeDepositMbr(_ context.Context, amount uint64, optIn boo
 	}
 	// Simulate the credit landing so a subsequent ReadPayerDeposit sees the
 	// pool covered (the Open retry reads the deposit again via EnsureDeposit).
-	f.dep.AlgoBalance += amount
+	if !f.depositUnconfirmed {
+		f.dep.AlgoBalance += amount
+	}
 	f.optedIn = true
+	if optIn {
+		f.optInPending = f.optInLag
+	}
 	return escrow.CallResult{TxID: f.depositTxID}, nil
 }
 
@@ -220,6 +282,8 @@ func TestPrepareDeposit_DepositsAgainAfterClose(t *testing.T) {
 	if err := w.PrepareDeposit(ctx); err != nil {
 		t.Fatalf("PrepareDeposit: %v", err)
 	}
+	// As when the request that deposited left during its wait.
+	w.optInBy.Store(new(time.Now().Add(time.Second)))
 	if _, err := w.CloseDeposit(ctx); err != nil {
 		t.Fatalf("CloseDeposit: %v", err)
 	}
@@ -251,6 +315,373 @@ func TestPrepareDeposit_DepositsAgainAfterRecheck(t *testing.T) {
 	}
 	if pool.depositCalls != 2 || !pool.lastOptIn {
 		t.Errorf("deposits = %d, optIn = %v; want a second opt-in deposit", pool.depositCalls, pool.lastOptIn)
+	}
+}
+
+// shortOptInWait shortens awaitOptIn's pacing and bound for one test.
+func shortOptInWait(t *testing.T, poll, wait time.Duration) {
+	t.Helper()
+	prevPoll, prevWait := optInPoll, optInWait
+	optInPoll, optInWait = poll, wait
+	t.Cleanup(func() { optInPoll, optInWait = prevPoll, prevWait })
+}
+
+// A node checks the opt-in at reserve against confirmed state, so the deposit
+// before a reserve returns only once the chain shows the opt-in.
+func TestPrepareDeposit_WaitsForTheOptInToConfirm(t *testing.T) {
+	shortOptInWait(t, time.Millisecond, time.Minute)
+	pool := &fakePool{ticketMbr: testTicketMbr, minFee: 1_000, spendable: 100_000_000, optInLag: 3}
+	w := newPoolWallet(pool)
+	if err := w.PrepareDeposit(context.Background()); err != nil {
+		t.Fatalf("PrepareDeposit: %v", err)
+	}
+	if pool.depositCalls != 1 || pool.optInPending != 0 {
+		t.Errorf("deposits = %d, unconfirmed opt-in reads left = %d; want 1 and 0", pool.depositCalls, pool.optInPending)
+	}
+}
+
+// An opt-in that never shows within the bound leaves the deposit as submitted:
+// the reserve's refusal has the wallet recheck it.
+func TestPrepareDeposit_GivesUpOnAnUnconfirmedOptIn(t *testing.T) {
+	shortOptInWait(t, time.Millisecond, 20*time.Millisecond)
+	pool := &fakePool{ticketMbr: testTicketMbr, minFee: 1_000, spendable: 100_000_000, optInLag: math.MaxInt}
+	w := newPoolWallet(pool)
+	start := time.Now()
+	if err := w.PrepareDeposit(context.Background()); err != nil {
+		t.Fatalf("PrepareDeposit: %v", err)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("PrepareDeposit took %v against a 20ms bound", d)
+	}
+	if pool.optedInReads < 3 {
+		t.Errorf("opt-in reads = %d, want the wait's reads after the first", pool.optedInReads)
+	}
+}
+
+// The pace and bound TS mirrors as OPT_IN_POLL_MS and OPT_IN_WAIT_MS; the
+// other tests shorten them.
+func TestAwaitOptIn_PaceAndBound(t *testing.T) {
+	if optInPoll != time.Second || optInWait != 15*time.Second {
+		t.Errorf("optInPoll, optInWait = %v, %v; want 1s, 15s", optInPoll, optInWait)
+	}
+}
+
+// A failed read during the wait is asked again rather than ending it.
+func TestPrepareDeposit_ReadsAgainAfterAFailedOptInRead(t *testing.T) {
+	shortOptInWait(t, time.Millisecond, time.Minute)
+	pool := &fakePool{ticketMbr: testTicketMbr, minFee: 1_000, spendable: 100_000_000, optInLag: 3, optInLagErr: errors.New("algod down")}
+	w := newPoolWallet(pool)
+	if err := w.PrepareDeposit(context.Background()); err != nil {
+		t.Fatalf("PrepareDeposit: %v", err)
+	}
+	if pool.optInPending != 0 {
+		t.Errorf("returned with %d unconfirmed opt-in reads left, want 0", pool.optInPending)
+	}
+}
+
+// oneSlotSpendable is what a new wallet needs to fund one slot and no more.
+const oneSlotSpendable = testTicketMbr + 2_000 + depositOptInMBR
+
+// Until the deposit confirms, every request waits for it and none deposits
+// again, whether or not the request that deposited is still there (a user who
+// presses stop and resends).
+func TestPrepareDeposit_LaterRequestsWaitForTheSameDeposit(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		spendable uint64
+		leaves    bool
+	}{
+		{"every slot funded, first stays", 100_000_000, false},
+		{"every slot funded, first leaves", 100_000_000, true},
+		{"some slots funded, first stays", oneSlotSpendable, false},
+		{"some slots funded, first leaves", oneSlotSpendable, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				pool := &fakePool{ticketMbr: testTicketMbr, minFee: 1_000, spendable: tc.spendable,
+					optInLag: math.MaxInt, depositUnconfirmed: true}
+				w := newPoolWallet(pool)
+				prepare := func(ctx context.Context) <-chan error {
+					done := make(chan error, 1)
+					go func() { done <- w.PrepareDeposit(ctx) }()
+					synctest.Wait()
+					return done
+				}
+				firstCtx, leave := context.WithCancel(t.Context())
+				defer leave()
+				first := prepare(firstCtx)
+				if tc.leaves {
+					leave()
+					<-first
+				}
+				second := prepare(t.Context())
+				time.Sleep(3 * time.Second)
+				third := prepare(t.Context())
+				time.Sleep(3 * time.Second)
+				synctest.Wait()
+				if len(second) != 0 || len(third) != 0 {
+					t.Fatal("a later request went ahead while the opt-in was unconfirmed")
+				}
+				pool.confirm()
+				if err := errors.Join(<-second, <-third); err != nil {
+					t.Errorf("later PrepareDeposits: %v", err)
+				}
+				if !tc.leaves {
+					if err := <-first; err != nil {
+						t.Errorf("first PrepareDeposit: %v", err)
+					}
+				}
+				if n := pool.deposits(); n != 1 {
+					t.Errorf("deposits = %d, want 1", n)
+				}
+			})
+		})
+	}
+}
+
+// Two first requests can both read the payer as not opted in before either
+// deposits. The one that gets there second must not deposit again: algod
+// refuses it, below the minimum balance for a wallet that affords only some
+// slots, and that request would fail as wallet_unfunded.
+func TestPrepareDeposit_SimultaneousFirstRequestsDepositOnce(t *testing.T) {
+	for name, spendable := range map[string]uint64{"every slot": 100_000_000, "some slots": oneSlotSpendable} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var reads atomic.Int32
+				bothRead := make(chan struct{})
+				pool := &fakePool{ticketMbr: testTicketMbr, minFee: 1_000, spendable: spendable,
+					optInLag: 6, depositUnconfirmed: true,
+					onOptInRead: func() {
+						if reads.Add(1) == 2 {
+							close(bothRead)
+						}
+						<-bothRead
+					}}
+				w := newPoolWallet(pool)
+				done := make(chan error, 2)
+				for range 2 {
+					go func() { done <- w.PrepareDeposit(t.Context()) }()
+				}
+				if err := errors.Join(<-done, <-done); err != nil {
+					t.Errorf("PrepareDeposit: %v", err)
+				}
+				if pool.depositCalls != 1 || pool.optInPending != 0 {
+					t.Errorf("deposits = %d, unconfirmed opt-in reads left = %d; want 1 and 0", pool.depositCalls, pool.optInPending)
+				}
+			})
+		})
+	}
+}
+
+// A request that arrives while another's deposit is being sent is held at the
+// deposit lock, and must see that deposit once it gets in.
+func TestPrepareDeposit_RequestDuringTheSubmitWaitsToo(t *testing.T) {
+	shortOptInWait(t, time.Millisecond, time.Minute)
+	sending, release := make(chan struct{}), make(chan struct{})
+	pool := &fakePool{ticketMbr: testTicketMbr, minFee: 1_000, spendable: 100_000_000, optInLag: math.MaxInt,
+		onDeposit: func(context.Context) { close(sending); <-release }}
+	w := newPoolWallet(pool)
+	first, second := make(chan error, 1), make(chan error, 1)
+	go func() { first <- w.PrepareDeposit(context.Background()) }()
+	<-sending
+	go func() { second <- w.PrepareDeposit(context.Background()) }()
+	time.Sleep(50 * time.Millisecond) // for the second to reach the lock
+	close(release)
+	select {
+	case <-second:
+		t.Fatal("the second request went ahead while the opt-in was unconfirmed")
+	case <-time.After(50 * time.Millisecond):
+	}
+	pool.confirm()
+	if err := errors.Join(<-first, <-second); err != nil {
+		t.Errorf("PrepareDeposit: %v", err)
+	}
+	if n := pool.deposits(); n != 1 {
+		t.Errorf("deposits = %d, want 1", n)
+	}
+}
+
+// A recheck asks about the deposit the wallet last saw, not the one it just
+// sent, so the next request still waits for that rather than send another.
+func TestPrepareDeposit_RecheckKeepsWaitingForAPendingDeposit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		pool := &fakePool{ticketMbr: testTicketMbr, minFee: 1_000, spendable: 100_000_000, optInLag: math.MaxInt}
+		w := newPoolWallet(pool)
+		start := time.Now()
+		firstCtx, leave := context.WithTimeout(t.Context(), time.Second)
+		defer leave()
+		if err := w.PrepareDeposit(firstCtx); err != nil {
+			t.Fatalf("PrepareDeposit: %v", err)
+		}
+		w.RecheckDeposit()
+		if err := w.PrepareDeposit(t.Context()); err != nil {
+			t.Fatalf("PrepareDeposit after recheck: %v", err)
+		}
+		if d := time.Since(start); d != optInWait || pool.depositCalls != 1 {
+			t.Errorf("waited %v with %d deposits, want %v and 1", d, pool.depositCalls, optInWait)
+		}
+	})
+}
+
+// The bound runs from the deposit, so a request that joins the wait late
+// doesn't start it over, and one after it doesn't wait at all.
+func TestPrepareDeposit_TheBoundRunsFromTheDeposit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		pool := &fakePool{ticketMbr: testTicketMbr, minFee: 1_000, spendable: 100_000_000, optInLag: math.MaxInt}
+		w := newPoolWallet(pool)
+		start := time.Now()
+		firstCtx, leave := context.WithTimeout(t.Context(), 10*time.Second)
+		defer leave()
+		for _, ctx := range []context.Context{firstCtx, t.Context()} {
+			if err := w.PrepareDeposit(ctx); err != nil {
+				t.Fatalf("PrepareDeposit: %v", err)
+			}
+		}
+		if d := time.Since(start); d != optInWait {
+			t.Errorf("the two waits took %v, want %v from the deposit", d, optInWait)
+		}
+		reads := pool.optedInReads
+		if err := w.PrepareDeposit(t.Context()); err != nil {
+			t.Fatalf("PrepareDeposit past the bound: %v", err)
+		}
+		if d := time.Since(start); d != optInWait || pool.optedInReads != reads {
+			t.Errorf("past the bound PrepareDeposit took %v and made %d reads, want none of either", d-optInWait, pool.optedInReads-reads)
+		}
+	})
+}
+
+// A request that leaves during the submit doesn't cut it off: algod may have
+// the deposit already, and the next request would send another.
+func TestPrepareDeposit_TheSubmitOutlivesTheRequest(t *testing.T) {
+	ctx, leave := context.WithCancel(context.Background())
+	var submitErr error
+	var bounded bool
+	pool := &fakePool{ticketMbr: testTicketMbr, minFee: 1_000, spendable: 100_000_000, optInLag: math.MaxInt,
+		onDeposit: func(submit context.Context) {
+			leave()
+			submitErr = submit.Err()
+			_, bounded = submit.Deadline()
+		}}
+	w := newPoolWallet(pool)
+	if err := w.PrepareDeposit(ctx); err != nil {
+		t.Fatalf("PrepareDeposit: %v", err)
+	}
+	if submitErr != nil || !bounded {
+		t.Errorf("submit's context: err = %v, has a deadline = %v; want nil, true", submitErr, bounded)
+	}
+	if !w.optInPending() {
+		t.Error("optInPending = false after the deposit was sent, want true")
+	}
+}
+
+// The bound cuts short a read that hangs, as algod's retrying transport can.
+func TestPrepareDeposit_BoundCutsAHangingRead(t *testing.T) {
+	shortOptInWait(t, time.Millisecond, 20*time.Millisecond)
+	pool := &fakePool{ticketMbr: testTicketMbr, minFee: 1_000, spendable: 100_000_000, optInLag: math.MaxInt, optInReadHangs: true}
+	w := newPoolWallet(pool)
+	start := time.Now()
+	if err := w.PrepareDeposit(context.Background()); err != nil {
+		t.Fatalf("PrepareDeposit: %v", err)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("PrepareDeposit took %v against a 20ms bound", d)
+	}
+}
+
+// A caller that leaves stops the wait.
+func TestPrepareDeposit_CancelEndsTheOptInWait(t *testing.T) {
+	shortOptInWait(t, 10*time.Millisecond, time.Minute)
+	pool := &fakePool{ticketMbr: testTicketMbr, minFee: 1_000, spendable: 100_000_000, optInLag: math.MaxInt}
+	w := newPoolWallet(pool)
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if err := w.PrepareDeposit(ctx); err != nil {
+		t.Fatalf("PrepareDeposit: %v", err)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("PrepareDeposit took %v after its context ended", d)
+	}
+}
+
+// A new wallet that affords some of its slots has them once its deposit
+// confirms, so its first request goes ahead though the pool still reads empty.
+func TestPrepareDeposit_CountsAPartialDepositBeforeItConfirms(t *testing.T) {
+	shortOptInWait(t, time.Millisecond, time.Minute)
+	pool := &fakePool{ticketMbr: testTicketMbr, minFee: 1_000, spendable: oneSlotSpendable, optInLag: 3, depositUnconfirmed: true}
+	w := newPoolWallet(pool)
+	if err := w.PrepareDeposit(context.Background()); err != nil {
+		t.Fatalf("PrepareDeposit: %v", err)
+	}
+	if pool.depositCalls != 1 || pool.depositedAmt != testTicketMbr || pool.optInPending != 0 {
+		t.Errorf("deposits = %d of %d µALGO, unconfirmed opt-in reads left = %d; want 1 of %d and 0",
+			pool.depositCalls, pool.depositedAmt, pool.optInPending, testTicketMbr)
+	}
+	if w.depositReady {
+		t.Error("depositReady = true, want false: the pool is still below its target")
+	}
+}
+
+// A partial deposit that adds no slot leaves a pool whose slots are all in use
+// with none free, and the request can't be served.
+func TestEnsureDepositForServe_PartialDepositWithEverySlotInUse(t *testing.T) {
+	pool := &fakePool{
+		ticketMbr:          testTicketMbr,
+		freeQuotaMbr:       22_500,
+		dep:                escrow.PayerDeposit{AlgoBalance: 3 * testTicketMbr, OpenTickets: 3},
+		optedIn:            true,
+		minFee:             1_000,
+		spendable:          50_000, // the box term and its fees, not a slot
+		depositUnconfirmed: true,
+	}
+	w := newPoolWallet(pool)
+	if err := w.ensureDepositForServe(context.Background()); !errors.Is(err, ErrDepositBelowTarget) {
+		t.Fatalf("ensureDepositForServe err = %v, want ErrDepositBelowTarget", err)
+	}
+	if pool.depositCalls != 1 {
+		t.Errorf("deposits = %d, want 1", pool.depositCalls)
+	}
+	// A top-up opts nobody in, so the next request tries for the rest at once.
+	if w.optInPending() {
+		t.Error("optInPending = true after a top-up of an opted-in pool, want false")
+	}
+}
+
+// Open deposits between the reserve and the sealed request, whose node
+// admission window a wait would eat. Its open goes to algod, which evaluates
+// it on top of the pending deposit, so nothing waits there. The next request
+// does wait, since its reserve is checked against confirmed state.
+func TestOpen_DepositDoesNotWaitForTheOptIn(t *testing.T) {
+	opened := submitOutcome{res: escrow.OpenResult{TxIDs: []string{"USDC", "APPCALL"}, GroupID: "GID"}}
+	for _, tc := range []struct {
+		name    string
+		ready   bool
+		submits []submitOutcome
+	}{
+		{"deposit before the open", false, []submitOutcome{opened}},
+		{"deposit after a revert", true, []submitOutcome{{err: errors.New("escrow: submit open pc=123: insufficient MBR deposit")}, opened}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				pool := &fakePool{ticketMbr: testTicketMbr, minFee: 1_000, spendable: 100_000_000,
+					optInLag: math.MaxInt, submitResults: tc.submits}
+				w := newPoolWallet(pool)
+				w.depositReady = tc.ready
+				start := time.Now()
+				if _, err := w.Open(t.Context(), validTicket(), validOperator(), testOpenGroup); err != nil {
+					t.Fatalf("Open: %v", err)
+				}
+				if d := time.Since(start); d != 0 || pool.depositCalls != 1 || !pool.lastOptIn {
+					t.Errorf("Open waited %v and made %d deposits, optIn = %v; want 0, 1, true", d, pool.depositCalls, pool.lastOptIn)
+				}
+				if err := w.PrepareDeposit(t.Context()); err != nil {
+					t.Fatalf("PrepareDeposit: %v", err)
+				}
+				if d := time.Since(start); d != optInWait || pool.depositCalls != 1 {
+					t.Errorf("the next request waited %v with %d deposits in all, want %v and 1", d, pool.depositCalls, optInWait)
+				}
+			})
+		})
 	}
 }
 
@@ -809,6 +1240,23 @@ func TestOpenForNode_CompletesWithoutSubmitting(t *testing.T) {
 	}
 	if pool.lastSpec.MaxPrice != validTicket().MaxPrice {
 		t.Errorf("spec MaxPrice = %d, want the ticket's", pool.lastSpec.MaxPrice)
+	}
+}
+
+// A request that leaves while Open's deposit is being sent gets no open: a
+// signed group would be journaled and watched for a turn nobody is waiting on.
+func TestOpenForNode_SignsNothingForACallerThatLeft(t *testing.T) {
+	ctx, leave := context.WithCancel(context.Background())
+	pool := &fakePool{ticketMbr: testTicketMbr, minFee: 1_000, spendable: 100_000_000,
+		onDeposit:     func(context.Context) { leave() },
+		submitResults: []submitOutcome{{res: escrow.OpenResult{TxIDs: []string{"USDC", "APPCALL"}, GroupID: "GID", Encoded: "ENCODED"}}},
+	}
+	w := newPoolWallet(pool)
+	if _, err := w.OpenForNode(ctx, validTicket(), validOperator(), testOpenGroup); !errors.Is(err, context.Canceled) {
+		t.Errorf("OpenForNode err = %v, want context.Canceled", err)
+	}
+	if pool.depositCalls != 1 || pool.completeCalls != 0 {
+		t.Errorf("deposits = %d, groups signed = %d; want 1 and 0", pool.depositCalls, pool.completeCalls)
 	}
 }
 

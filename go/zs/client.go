@@ -495,7 +495,9 @@ type WalletOpener interface {
 // before the first reserve. A node may refuse a reserve from a payer with no
 // prepaid pool (403 payer_not_opted_in), and the pool is otherwise funded only
 // inside Open, after a reserve has succeeded, so a new payer would never get
-// past the reserve. *Wallet implements it.
+// past the reserve. The node reads confirmed state, so an implementation
+// returns once the opt-in has confirmed, not once it is sent. *Wallet
+// implements it.
 type DepositPreparer interface {
 	PrepareDeposit(ctx context.Context) error
 }

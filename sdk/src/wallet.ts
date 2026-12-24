@@ -34,6 +34,7 @@ import { type Logger, type Signer, discardLogger } from './ports.js'
 import { SETTLE_SUBMIT_TIMEOUT_MS } from './receipt-check.js'
 import { type ClaimVerdict, type SettleArgs, judgeClaim } from './reconcile.js'
 import { refundSources } from './refund-watchdog.js'
+import { sleep } from './sleep.js'
 import { walletParts } from './wallet-parts.js'
 
 /** The escrow deployment the payer's groups must name. */
@@ -200,6 +201,15 @@ export class Wallet implements WalletOpener {
     #quotaBoxKnown = false
     #depositReady = false
     #depositLock: Promise<unknown> = Promise.resolve()
+    /**
+     * Set while a deposit of ours that opts the payer in may be unconfirmed, to
+     * when prepareDeposit stops waiting for it. It belongs to the wallet and
+     * not to the request that deposited, which can leave during the wait: the
+     * next one must neither reserve early on #depositReady, set when the
+     * deposit is only submitted, nor send a second opt-in deposit, which algod
+     * refuses. Go's optInBy.
+     */
+    #optInBy: number | undefined
 
     constructor(o: WalletOptions) {
         if (!o.signer.address) throw new Error('wallet: signer has no address')
@@ -220,7 +230,11 @@ export class Wallet implements WalletOpener {
             isPayerOptedIn: (payer) => o.chain.isPayerOptedIn(payer),
             spendableMicroAlgos: (payer) => o.chain.spendableMicroAlgos(payer),
             minTxnFee: () => o.chain.minTxnFee(),
-            depositMbr: (payer, amount, optIn) => o.chain.depositMbr(payer, amount, optIn),
+            depositMbr: async (payer, amount, optIn) => {
+                const txid = await o.chain.depositMbr(payer, amount, optIn)
+                if (optIn) this.#optInBy = Date.now() + OPT_IN_WAIT_MS
+                return txid
+            },
         }
     }
 
@@ -382,8 +396,8 @@ export class Wallet implements WalletOpener {
         let err: unknown = sendErr
         if (deposited > 0n) {
             try {
-                // The pool calls take no signal, so the top-up can land after
-                // the request was cancelled; Go's ctx would have failed it.
+                // The top-up's submit outlives the request, so it can land
+                // after the request was cancelled.
                 signal?.throwIfAborted()
                 return { group: await submit() }
             } catch (again) {
@@ -424,28 +438,28 @@ export class Wallet implements WalletOpener {
      */
     #ensureDepositForServe(signal: AbortSignal | undefined): Promise<void> {
         return this.#serialized(signal, async () => {
-            if (this.#depositReady) return
-            let short: unknown
-            let deposited = 0n
+            if (this.#depositReady || this.#optInPending()) return
+            let d: MbrDeposit
             try {
-                const d = await ensureMbrDeposit(this.#pool, this.#signer.address, this.#slots)
-                if (!d.belowTarget) {
-                    this.#depositReady = true
-                    return
-                }
-                deposited = d.deposited
+                d = await ensureMbrDeposit(this.#pool, this.#signer.address, this.#slots)
             } catch (err) {
                 if (!(err instanceof MbrDepositUnaffordableError)) throw err
-                short = err
+                let free = 0n
+                try {
+                    free = await this.#freeSlots()
+                } catch {
+                    // An unreadable pool proves no headroom.
+                }
+                if (free >= 1n) return
+                throw err
             }
-            let free = 0n
-            try {
-                free = await this.#freeSlots()
-            } catch {
-                // An unreadable pool proves no headroom.
+            if (!d.belowTarget) {
+                this.#depositReady = true
+                return
             }
-            if (free >= 1n) return
-            throw short ?? new BelowTargetError(deposited)
+            // Not read back: the pool wouldn't show the deposit yet, and a new
+            // wallet that could afford some slots would be told it had none.
+            if ((d.freeSlots ?? 0n) < 1n) throw new BelowTargetError(d.deposited)
         })
     }
 
@@ -454,9 +468,12 @@ export class Wallet implements WalletOpener {
      * the one thing a node checks there, depositing only for a payer who isn't
      * opted in. Topping up an opted-in pool short of its working set is left
      * to open: such a pool never latches, so doing it here too would repeat
-     * the whole funding pass on every request. Go's PrepareDeposit.
+     * the whole funding pass on every request. While a deposit that opts the
+     * payer in is unconfirmed, this request's or another's, it waits for the
+     * opt-in to show (#awaitOptIn). Go's PrepareDeposit.
      */
     async prepareDeposit(signal?: AbortSignal): Promise<void> {
+        if (this.#optInPending()) return this.#awaitOptIn(signal)
         if (this.#depositReady) return
         let optedIn: boolean
         try {
@@ -465,7 +482,54 @@ export class Wallet implements WalletOpener {
             throw new Error(`wallet: prepaid pool opt-in check: ${message(err)}`, { cause: err })
         }
         if (optedIn) return
-        return this.#ensureDepositForServe(signal)
+        await this.#ensureDepositForServe(signal)
+        await this.#awaitOptIn(signal)
+    }
+
+    /** Whether an opt-in deposit of ours may still be unconfirmed. */
+    #optInPending(): boolean {
+        return this.#optInBy !== undefined && Date.now() < this.#optInBy
+    }
+
+    /**
+     * Waits for the opt-in deposit #optInBy marks, if any, to confirm. The
+     * deposit is only submitted, and a node checks the opt-in at reserve
+     * against confirmed state, so a reserve sent straight after would be
+     * refused payer_not_opted_in. Gives up quietly OPT_IN_WAIT_MS after the
+     * deposit or when signal aborts, a read in flight included, leaving the
+     * deposit as submitted: a refused reserve then has the wallet recheck it.
+     * Open's deposits don't wait: an algod that has the pending deposit, the
+     * payer's own or the node's once the deposit reaches it, evaluates the
+     * open group on top of it, and a wait there would eat the node's admission
+     * window for the sealed request. Go's Wallet.awaitOptIn, which cancels a
+     * read cut short; MbrPoolChain's read takes no signal, so here it is
+     * abandoned and finishes in the background.
+     */
+    async #awaitOptIn(signal: AbortSignal | undefined): Promise<void> {
+        const by = this.#optInBy
+        if (by === undefined) return
+        const bound = new AbortController()
+        const timer = setTimeout(() => bound.abort(), by - Date.now())
+        const onAbort = () => bound.abort()
+        signal?.addEventListener('abort', onAbort, { once: true })
+        if (signal?.aborted) bound.abort()
+        try {
+            while (!bound.signal.aborted) {
+                try {
+                    if ((await untilAborted(this.#pool.isPayerOptedIn(this.#signer.address), bound.signal)) === true) {
+                        // Only the deposit this waited for: a later one is still pending.
+                        if (this.#optInBy === by) this.#optInBy = undefined
+                        return
+                    }
+                } catch {
+                    // A failed read is asked again until the bound.
+                }
+                if (!(await sleep(OPT_IN_POLL_MS, bound.signal))) return
+            }
+        } finally {
+            clearTimeout(timer)
+            signal?.removeEventListener('abort', onAbort)
+        }
     }
 
     /**
@@ -500,8 +564,10 @@ export class Wallet implements WalletOpener {
     async closeDeposit(signal?: AbortSignal): Promise<string> {
         const txid = await wrap('close-deposit', this.#chain.closeDeposit(this.#signer.address, signal))
         // The payer is opted out now, and a node may refuse its next reserve
-        // for that, so the next request must not skip the deposit.
+        // for that, so the next request must not skip the deposit, or wait for
+        // the opt-in of the one just closed.
         this.#depositReady = false
+        this.#optInBy = undefined
         return txid
     }
 
@@ -717,6 +783,11 @@ export class OpenTopUpError extends AggregateError {
 export function slotCount(n: number | undefined): bigint {
     return n !== undefined && Number.isFinite(n) && n >= 1 ? BigInt(Math.floor(n)) : 0n
 }
+
+// Pace and bound Wallet's wait for its opt-in deposit. Go's optInPoll and
+// optInWait.
+const OPT_IN_POLL_MS = 1_000
+const OPT_IN_WAIT_MS = 15_000
 
 // Resolves once p settles, or rejects with signal's reason if it aborts first.
 function untilAborted(p: Promise<unknown>, signal: AbortSignal | undefined): Promise<unknown> {

@@ -318,7 +318,9 @@ export interface WalletOpener {
      * Funds the payer's prepaid pool before the first reserve. Optional. A node
      * may refuse a reserve from a payer with no pool (403 payer_not_opted_in),
      * and open funds the pool only after a reserve has succeeded, so without
-     * this a new payer never gets past the reserve. Go's DepositPreparer.
+     * this a new payer never gets past the reserve. The node reads confirmed
+     * state, so resolve once the opt-in has confirmed, not once it is sent.
+     * Go's DepositPreparer.
      */
     prepareDeposit?(signal?: AbortSignal): Promise<void>
     /**

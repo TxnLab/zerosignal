@@ -31,6 +31,32 @@ Kept above the version history rather than inside it because a heading here that
 generation would make "does this peer speak it?" unanswerable — nothing on the wire carries
 the answer.
 
+### 2026-12-24 — a new Algorand wallet's first request waits for its deposit to confirm
+
+Both SDKs submit the MBR deposit without waiting for it to confirm, and a node checks the
+payer's escrow-app opt-in at reserve against confirmed state. So a request whose own deposit
+opted the payer in (a wallet's first, or one made after the deposit was closed elsewhere)
+reached the node a block early and was refused `payer_not_opted_in`, as was every request in
+the seconds until the deposit confirmed.
+
+- The wallet's pre-reserve deposit (`Wallet.PrepareDeposit` ↔ `Wallet.prepareDeposit`) returns
+  once the payer's algod shows the opt-in, reading it about once a second. It gives up 15 s
+  after the deposit, a read in flight included, and the reserve goes ahead.
+- The wallet remembers a deposit it sent until it confirms or the 15 s pass, so every request
+  made meanwhile waits for it too rather than send a second one, which algod would refuse. That
+  holds when the request that deposited is stopped and sent again. A deposit sent by another
+  process, such as `zs-proxy fund`, isn't known to it.
+- A wallet that could afford only some of its slots failed its first request with
+  `wallet_unfunded`, though its deposit had gone out: the pool was read again before the
+  deposit confirmed, and showed no free slot. The deposit just sent now counts.
+- A node that refused this payer within the last 8 s may still refuse from its cache, and one
+  whose algod is a round behind may too. The refusal has the wallet check the deposit again.
+- A wallet of your own that implements `DepositPreparer` ↔ `WalletOpener.prepareDeposit` should
+  return only once its deposit has confirmed.
+- Open's own deposits don't wait. An algod that has the pending deposit evaluates the open group
+  on top of it, and a wait there would eat the node's admission window for the sealed request.
+  Solana's rent pool deposit already returned confirmed.
+
 ### 2026-12-22 — Phala's init script that checks `user_config`
 
 A node updated on Phala on 2026-12-22 was refused with an `init_script` compose violation,
