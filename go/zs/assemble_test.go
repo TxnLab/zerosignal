@@ -109,6 +109,13 @@ func TestNewChainSource_MapsConfig(t *testing.T) {
 	if src.Details == nil || src.Attestation == nil {
 		t.Error("probe clients not built")
 	}
+	if src.AllowStaging {
+		t.Error("staging allowed by default")
+	}
+	cfg.AllowStaging = true
+	if !newChainSource(cfg, 99, nil, dep).AllowStaging {
+		t.Error("AllowStaging dropped: a payer using staging nodes never probes them")
+	}
 	cfg.Privacy = PrivacyDirect
 	if newChainSource(cfg, 99, nil, ticket.DeploymentID{}).Privacy {
 		t.Error("direct relays the discovery probes")

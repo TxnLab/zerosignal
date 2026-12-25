@@ -15,7 +15,7 @@ import {
 } from '@txnlab/zs-proto/wire'
 import { describe, expect, it } from 'vitest'
 
-import type { Operator, TEEStatus } from '../src/operator.js'
+import { type Operator, type TEEStatus, refOf } from '../src/operator.js'
 import type { LogAttrs, Logger } from '../src/ports.js'
 import { ChainOperatorSource } from '../src/registry/chain.js'
 import { RelayHopError, RelayUpstreamUnreachableError } from '../src/details.js'
@@ -545,6 +545,96 @@ describe('NodeProber relayed', () => {
             relay_operator_id: R2.op,
             relay_node_id: R2.node,
         })
+    })
+
+    // A node that stays down is warned about at its first failed probe, then
+    // once an hour; one that answered in between is warned about at once. Each
+    // node has its own hour, an operator's others included, which another's
+    // answer leaves running.
+    it('warns of a node that stays down once an hour', async () => {
+        const MINUTE = 60_000
+        const sibling: NodeRef = { op: T.op, node: T.node + 1 }
+        let up = false
+        const { fetch } = network(() => (up ? details() : json(503, {})))
+        const { logger, lines } = recordingLogger()
+        let now = NOW_MS
+        const p = prober({ fetch, logger, privacy: 'direct', clock: () => now })
+        const steps = [
+            { name: 'first failure', at: 0, ref: T, up: false, want: ['warn'] },
+            { name: 'next refresh', at: 5 * MINUTE, ref: T, up: false, want: ['debug'] },
+            { name: "another node's first failure", at: 20 * MINUTE, ref: sibling, up: false, want: ['warn'] },
+            { name: 'just under an hour', at: 60 * MINUTE - 1, ref: T, up: false, want: ['debug'] },
+            { name: 'an hour on', at: 60 * MINUTE, ref: T, up: false, want: ['warn'] },
+            { name: 'the hour restarts', at: 65 * MINUTE, ref: T, up: false, want: ['debug'] },
+            { name: 'answers', at: 70 * MINUTE, ref: T, up: true, want: [] },
+            { name: 'the other node, still down', at: 72 * MINUTE, ref: sibling, up: false, want: ['debug'] },
+            { name: 'down again', at: 75 * MINUTE, ref: T, up: false, want: ['warn'] },
+        ]
+        for (const step of steps) {
+            lines.length = 0
+            now = NOW_MS + step.at
+            up = step.up
+            const op = node(step.ref)
+            await p.enrichSubset([op], null)
+            expect(op.reachable, step.name).toBe(step.up)
+            const levels = lines.filter((l) => l.msg === 'operator details probe failed').map((l) => l.level)
+            expect(levels, step.name).toEqual(step.want)
+        }
+    })
+
+    // Every relay failing says nothing about the target, so it is a warning of
+    // its own, repeated hourly like the other. It must not use up the target's:
+    // the node going down while its relays come and go is still warned about at
+    // once.
+    it('warns of relays failing on their own hour', async () => {
+        const MINUTE = 60_000
+        let relaysDown = true
+        const { fetch } = network(() => {
+            if (relaysDown) throw new TypeError('connection refused')
+            return relayError(502, RelayErrorCode.UpstreamUnreachable)
+        })
+        const { logger, lines } = recordingLogger()
+        let now = NOW_MS
+        const p = prober({ fetch, logger, clock: () => now })
+        const relays = 'operator details probe: all relay hops failed this cycle; target status unknown'
+        const down = 'operator details probe failed'
+        const steps = [
+            { at: 0, relaysDown: true, want: { level: 'warn', msg: relays } },
+            { at: 5 * MINUTE, relaysDown: true, want: { level: 'debug', msg: relays } },
+            { at: 10 * MINUTE, relaysDown: false, want: { level: 'warn', msg: down } },
+            { at: 15 * MINUTE, relaysDown: true, want: { level: 'debug', msg: relays } },
+            { at: 60 * MINUTE, relaysDown: true, want: { level: 'warn', msg: relays } },
+        ]
+        for (const step of steps) {
+            lines.length = 0
+            now = NOW_MS + step.at
+            relaysDown = step.relaysDown
+            await p.enrichSubset([node(T), node(R2)], new Set([nodeRefString(T)]))
+            const probeLines = lines.filter((l) => l.msg.startsWith('operator details probe'))
+            expect(probeLines.map(({ level, msg }) => ({ level, msg })), `at ${step.at / MINUTE}m`).toEqual([step.want])
+        }
+    })
+
+    // Without allowStaging a staging node gets no request from discovery, as
+    // the probed node or as the relay of another's probe, whichever way the
+    // cycle picks its nodes. It keeps what the caller seeded it with.
+    it.each([
+        { privacy: 'direct', set: 'every node', allowStaging: undefined },
+        { privacy: 'direct', set: 'every node', allowStaging: false },
+        { privacy: 'direct', set: 'a chosen set', allowStaging: false },
+        { privacy: 'relay_required', set: 'every node', allowStaging: false },
+        { privacy: 'relay_required', set: 'a chosen set', allowStaging: false },
+        { privacy: 'direct', set: 'every node', allowStaging: true },
+        { privacy: 'relay_required', set: 'every node', allowStaging: true },
+    ] as const)('sends a staging node a probe only under allowStaging: %j', async ({ privacy, set, allowStaging }) => {
+        const { fetch, calls } = network(() => details())
+        const p = prober({ fetch, privacy, allowStaging })
+        const ops = [node(T), node(R2, { staging: true })]
+        await p.enrichSubset(ops, set === 'every node' ? null : new Set(ops.map((op) => nodeRefString(refOf(op)))))
+        expect(calls.some((c) => c.to === host(R2) || c.target === host(R2))).toBe(allowStaging === true)
+        expect(ops[1]!.lastRefreshAt).toBe(allowStaging ? NOW_MS : undefined)
+        expect(ops[0]!.lastRefreshAt).toBe(NOW_MS)
+        if (privacy === 'direct') expect(calls.some((c) => c.target === host(T))).toBe(true)
     })
 
     it('stamps a node with no eligible relay even when the caller has already aborted', async () => {

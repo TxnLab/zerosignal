@@ -168,21 +168,53 @@ func TestDynamicRegistry_AllNodeVersionsExcludesStaging(t *testing.T) {
 	}
 }
 
-// TestDynamicRegistry_AllOperatorsKeepsStagingForRelayUse is the hard constraint.
-// proto/SPEC.md: the staging flag "gates TARGET selection only. Staging nodes
-// remain usable as relays, since a relay forwards bytes and runs no inference."
-// Server.relayPool builds the relay pool from AllOperators, so filtering staging
-// there would silently shrink the pool SPEC §3f diffusion depends on. The
-// payer-facing production view is applied by handleOperators instead.
-func TestDynamicRegistry_AllOperatorsKeepsStagingForRelayUse(t *testing.T) {
+// AllOperators is the fleet as registered, which a host may list whole. Its
+// readers hold staging nodes out themselves (Client.relayPool, handleOperators),
+// so they need the flag.
+func TestDynamicRegistry_AllOperatorsKeepsStaging(t *testing.T) {
 	op := stagingOp(1, "m")
 
 	got := stagingRegistry(t, false, op).AllOperators(context.Background())
 	if len(got) != 1 || got[0].ID != 1 {
-		t.Fatalf("AllOperators = %+v, want the staging node kept (it is still a valid relay hop)", got)
+		t.Fatalf("AllOperators = %+v, want the staging node listed", got)
 	}
 	if !got[0].Staging {
-		t.Error("AllOperators dropped the Staging flag; handleOperators needs it to filter and mark")
+		t.Error("AllOperators dropped the Staging flag, which its readers filter on")
+	}
+}
+
+// The source probes no held-out staging node, so one given a slot of a bounded
+// cycle would waste it, and would take it again every cycle as a node never
+// tried.
+func TestDynamicRegistry_StagingTakesNoProbeSlot(t *testing.T) {
+	const budget = 4
+	ops := make([]Operator, 0, 20)
+	for i := range uint64(20) {
+		op := chainReadOp(i+1, 0)
+		op.Staging = i < 10
+		ops = append(ops, op)
+	}
+	for _, allowed := range []bool{false, true} {
+		src := &boundedFakeSource{chainOps: ops}
+		reg := boundedReg(t, src, nil, DynamicRegistryConfig{
+			RefreshInterval: time.Hour, RefreshTimeout: time.Second, ProbeBudget: budget, AllowStaging: allowed,
+		})
+		staging := 0
+		for range 3 {
+			reg.refresh(context.Background())
+			probed := src.probedRefs()
+			if len(probed) != budget {
+				t.Fatalf("allowed %v: probed %d nodes, want the whole budget of %d", allowed, len(probed), budget)
+			}
+			for ref := range probed {
+				if ref.Op <= 10 {
+					staging++
+				}
+			}
+		}
+		if (staging > 0) != allowed {
+			t.Errorf("allowed %v: %d probe slots went to staging nodes", allowed, staging)
+		}
 	}
 }
 

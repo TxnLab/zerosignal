@@ -2942,16 +2942,21 @@ app pick identically.
     published context window and "from $X" rate for a model nobody can buy. So
     the proxy omits staging nodes from `/v1/models`, from its **aggregate**
     `/v1/zs/details`, and from `/v1/zs/operators` unless `allow_staging` is set,
-    as the client's model picker already does. Both still use them as relays
-    (see below), so the relay pool is built from an unfiltered view.
+    as the client's model picker already does.
+  - **A caller who hasn't opted in sends a staging node nothing.** Discovery
+    neither probes one nor routes a probe through one, and the caller drops them
+    from the pool it hands `SelectRelay`: production traffic stays off a node its
+    operator is still testing, forwarded or served. `SelectRelay` itself doesn't
+    read the flag. A payer whose target has no other operator's production node
+    to relay through gets `no_relay_available`.
   - The proxy opts in via `zs.allow_staging` (config / `--allow-staging` /
     `PROXY_ZS_ALLOW_STAGING`); the client via its Model Routing "allow staging"
     toggle.
   - When the only nodes serving a model are staging and the caller didn't opt
     in, the policy returns `staging_blocked` (distinct from "nobody serves this
-    model"), which the proxy surfaces as `400 no_production_operator`.
-  - It gates TARGET selection only. Staging nodes remain usable as relays, since
-    a relay forwards bytes and runs no inference.
+    model"), which the proxy surfaces as `400 no_production_operator`. That takes
+    a registry that knows the staging nodes' models. One that never probed them
+    doesn't, so its caller gets `404 no_operator`.
   - It is golden-vectored like the rest of the shared policy (`staging_*` cases
     in `selection_vectors.json`).
 - **Signer-funding gate** — `SelectTargets` drops a node whose signing account
@@ -3982,8 +3987,8 @@ puts it in the same differential path rather than a new one.
 | `escrow.settle` broadcast after `ticket.expires_at + ticket.settlement_grace_seconds` (both unix seconds) | On-chain revert `settle after refund deadline` | Neither party acked in time. The operator force-finalizes a pending operator claim via `escrow.settleLapsed`; the payer recovers funds via `escrow.refundInactive` when no operator claim is pending. |
 | `escrow.settleLapsed` broadcast while `pendingBy != OPERATOR` | On-chain revert `only operator claims can lapse into settle` | `settleLapsed` finalizes operator-initiated pending claims only. If the payer posted the pending claim and the operator never responded, the payer uses `refundInactive` instead. |
 | `Require-TEE` request when no operator survives the TEE filter (every otherwise-fitting candidate is below the request's level: `op.IsTEEAttested() == false`, or at the `enclave` level `op.IsTEEEnclaveOnly() == false`) | `503 service_unavailable`, `no_tee_capacity` | Proxy refuses; client should retry on a TEE-recovery cadence (typically the operator's `attestation.refresh_interval`). Distinct from `no_operator` and `operators_busy` — see § 3e. |
-| No operator serves the requested model | `404 invalid_request_error`, `no_operator` | Proxy-authored; pick a different model. OpenAI's status for a model it doesn't serve. |
-| Every otherwise-eligible node serving the model is flagged `staging` and the caller didn't opt in (§ 3f "Staging gate") | `400 invalid_request_error`, `no_production_operator` | Proxy-authored; enable `allow_staging` to reach them, or pick a different model. |
+| No operator serves the requested model, as far as the registry knows: it never probed a staging node the caller didn't opt in to (§ 3f "Staging gate") | `404 invalid_request_error`, `no_operator` | Proxy-authored; pick a different model. OpenAI's status for a model it doesn't serve. |
+| Every otherwise-eligible node the registry knows to serve the model is flagged `staging` and the caller didn't opt in (§ 3f "Staging gate") | `400 invalid_request_error`, `no_production_operator` | Proxy-authored; enable `allow_staging` to reach them, or pick a different model. |
 | Every otherwise-eligible node serving the model has a signing account below the spendable floor (5 ALGO; 10,120 lamports on Solana; the message names the rail's), or a strict tool-affinity pin or a `previous_response_id` pin resolves to one (§ 3f "Signer-funding gate") | `503 service_unavailable`, `no_funded_operator` | Proxy-authored; clears when an operator tops up its signing account. Retry later; for an unpinned request, a different model; for a pinned one, a new conversation. |
 | A model is served but every candidate's reserve was refused for capacity (all 429'd) | `503 service_unavailable`, `operators_busy` | Proxy-authored after exhausting candidates; transient, retry shortly. |
 | Every candidate was unreachable through *infrastructure* (a transient-shaped status carrying **no** protocol `error.code`, per the status set above, or a transport failure) and none ever refused the request, after the full retry budget above | `503 service_unavailable`, `operators_unreachable` | Proxy-authored. Distinct from `operators_busy` on purpose: the pool is not at capacity but unreachable, and reporting congestion invites an immediate retry storm during a fleet-wide restart. `Retry-After` lands past a typical node restart. |

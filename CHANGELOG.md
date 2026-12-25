@@ -31,6 +31,34 @@ Kept above the version history rather than inside it because a heading here that
 generation would make "does this peer speak it?" unanswerable — nothing on the wire carries
 the answer.
 
+### 2026-12-25 — staging nodes are left alone unless the payer allows staging
+
+The staging flag held a node out as a target only: discovery still probed it, and requests and
+probes could still relay through it. Without `AllowStaging` ↔ `allowStaging`, both SDKs now send
+a staging node nothing: it is not probed, and it is in no relay pool.
+
+- `AllOperators` ↔ `allOperators` still lists staging nodes, never probed: unreachable, with no
+  models. One that answered before it was held out (in a saved catalog, or before it was flagged)
+  keeps that answer until it ages out.
+- A model only staging nodes serve is now `404 no_operator` from a registry the SDK built, which
+  no longer learns their models. `no_production_operator` needs a registry that does.
+- A held-out staging node no longer votes on a model's weights digest, having none to show.
+- `Diagnose` ↔ `diagnose` counts a held-out staging node as staging whatever its state, and not
+  as another operator's node to relay through.
+- **A host that builds its own source must pass the setting there too**, as
+  `ChainOperatorSource.AllowStaging` ↔ `ProbeOptions.allowStaging`, as well as to its registry and
+  Client, or the staging nodes it offers are never probed. `New` ↔ `Client.create` and
+  `buildDiscovery` pass `Config`'s.
+- **A host that renders `reachabilityOf`** reads a held-out staging node as `probing` for good. Drop
+  those with `heldOutStaging`, new in the TS SDK as it is in Go, before asking whether any node is
+  still probing.
+
+### 2026-12-25 — a node whose probes keep failing is warned about once an hour
+
+`operator details probe failed` and `operator details probe: all relay hops failed this cycle`
+were warnings at every refresh for as long as the node kept failing. Now each is a warning the
+first time since the node last answered, then once an hour, and the rest are logged at debug.
+
 ### 2026-12-24 — a new Algorand wallet's first request waits for its deposit to confirm
 
 Both SDKs submit the MBR deposit without waiting for it to confirm, and a node checks the

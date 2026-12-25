@@ -85,9 +85,9 @@ type Operator struct {
 	// Constraints.AllowStaging is set, so the default routing path never targets
 	// one. App-side adapters set it from the node record (proxy:
 	// escrow.NodeRecord.Staging; client: the generated record's staging byte) and
-	// default it to false for any descriptor predating the field. Like the other
-	// node-attribute gates it is consulted for TARGET selection only, not relay
-	// eligibility.
+	// default it to false for any descriptor predating the field. SelectRelay
+	// does not read it: a caller that hasn't opted in leaves staging nodes out of
+	// the pool it passes (SPEC.md § 3f "Staging gate").
 	Staging bool `json:"staging,omitempty"`
 
 	// SignerSpendableMicroAlgos is the node signing account's spendable ALGO

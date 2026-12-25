@@ -76,8 +76,9 @@ var ErrOperatorUnknown = errors.New("operator unknown")
 // (and the TUI's /operators command) without collapsing into a UNION
 // the way AllModels and AllModelDetails do. The returned slice is
 // independent of the registry's internal storage; mutating it does not
-// affect future reads. It is the one aggregate NOT staging-filtered — the
-// relay pool is built from it; see the implementations.
+// affect future reads. It is the one aggregate NOT staging-filtered: it lists
+// the fleet, and its readers (the relay pool, the /v1/zs/operators handler)
+// apply HeldOutStaging themselves.
 //
 // The three UNION aggregates above additionally hold out nodes flagged staging
 // on-chain unless the payer set zs.allow_staging, and nodes whose signing
@@ -85,7 +86,8 @@ var ErrOperatorUnknown = errors.New("operator unknown")
 // routes to. Operators(ctx, model) does not — dispatch needs the full
 // model-serving set to tell "held out for staging" (400 no_production_operator)
 // or "held out for funding" (503 no_funded_operator) from "nobody serves this
-// model".
+// model". A registry New builds can't tell the first: it probes no held-out
+// staging node, so it never learns that node's models.
 type RegistryProvider interface {
 	Operators(ctx context.Context, model string) ([]Operator, error)
 	Resolve(ctx context.Context, operatorID, nodeID uint64) (Operator, error)
@@ -184,9 +186,9 @@ func NewStaticRegistryProviderWithConfig(ops []Operator, cfg StaticRegistryConfi
 
 // HeldOutStaging reports whether op is a node its operator flagged staging
 // on-chain that the payer has not opted in to. One spelling of the rule, shared
-// by every discovery gate: the aggregates here and in registry_dynamic.go, and
-// the /v1/zs/operators handler, which cannot go through advertisable because its
-// source (AllOperators) must stay unfiltered for the relay pool.
+// by the probes, the relay pools, and every discovery gate: the aggregates here
+// and in registry_dynamic.go, and the /v1/zs/operators handler, which cannot go
+// through advertisable because it lists unreachable nodes too.
 //
 // Exported for that handler. It is deliberately NOT what
 // server.routableIgnoringSize uses — that one mirrors SelectTargets' golden-
@@ -524,7 +526,7 @@ func aggregateModelDetails(ops []Operator, keep func(Operator) bool) []inject.Op
 // Callers that need to mutate those nested fields must clone them.
 //
 // Deliberately NOT staging-filtered, unlike the aggregates above — see
-// DynamicRegistryProvider.AllOperators for why (the relay pool is built from it).
+// DynamicRegistryProvider.AllOperators for why.
 func (p *StaticRegistryProvider) AllOperators(_ context.Context) []Operator {
 	return append([]Operator(nil), p.operators...)
 }

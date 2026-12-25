@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -499,6 +500,158 @@ func TestProbeDetailsWithRetry_EveryWorkingRelaySaysDown(t *testing.T) {
 		if op.Reachable || !op.Probed {
 			t.Errorf("relays %v: Reachable %v Probed %v, want the target recorded down", relays, op.Reachable, op.Probed)
 		}
+	}
+}
+
+// A node that stays down is warned about at its first failed probe, then once
+// an hour; one that answered in between is warned about at once. Each node has
+// its own hour, an operator's others included, which another's answer leaves
+// running.
+func TestProbeOne_WarnsHourlyWhileDown(t *testing.T) {
+	var up atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !up.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		signsDetails(1, 0, detailsKey, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprintf(w, `{"deployment":%q,"models":[{"id":"m"}]}`, harnessDeployment.String())
+		})(w, r)
+	}))
+	defer srv.Close()
+
+	var logs bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	source := &ChainOperatorSource{Deployment: harnessDeployment, Log: log}
+	start := time.Now()
+	for _, step := range []struct {
+		name string
+		at   time.Duration
+		node uint64
+		up   bool
+		want string
+	}{
+		{"first failure", 0, 0, false, "WARN"},
+		{"next refresh", 5 * time.Minute, 0, false, "DEBUG"},
+		{"another node's first failure", 20 * time.Minute, 1, false, "WARN"},
+		{"just under an hour", time.Hour - time.Second, 0, false, "DEBUG"},
+		{"an hour on", time.Hour, 0, false, "WARN"},
+		{"the hour restarts", time.Hour + 5*time.Minute, 0, false, "DEBUG"},
+		{"answers", time.Hour + 10*time.Minute, 0, true, ""},
+		{"the other node, still down", time.Hour + 12*time.Minute, 1, false, "DEBUG"},
+		{"down again", time.Hour + 15*time.Minute, 0, false, "WARN"},
+	} {
+		logs.Reset()
+		up.Store(step.up)
+		op := Operator{ID: 1, NodeID: step.node, OwnerAddr: "A", BaseURL: srv.URL, TicketSigningKey: detailsPub}
+		source.probeOne(context.Background(), NewDetailsClient(nil, time.Second), nil, nil, &op, start.Add(step.at), log)
+		if op.Reachable != step.up {
+			t.Fatalf("%s: Reachable = %v, want %v; logs %q", step.name, op.Reachable, step.up, logs.String())
+		}
+		got := logs.String()
+		if step.want == "" {
+			if strings.Contains(got, "operator details probe failed") {
+				t.Errorf("%s: logs = %q, want no failure", step.name, got)
+			}
+			continue
+		}
+		if want := "level=" + step.want + ` msg="operator details probe failed"`; !strings.Contains(got, want) || strings.Count(got, "msg=") != 1 {
+			t.Errorf("%s: logs = %q, want one line, with %q", step.name, got, want)
+		}
+	}
+}
+
+// Every relay failing says nothing about the target, so it is a warning of its
+// own, repeated hourly like the other. It must not use up the target's: the
+// node going down while its relays come and go is still warned about at once.
+func TestProbeOne_RelaysFailingHasItsOwnHour(t *testing.T) {
+	dead := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	deadURL := dead.URL
+	dead.Close()
+	claimsDown := upstreamUnreachableRelay(t).URL
+
+	const relaysDown = `msg="operator details probe: all relay hops failed`
+	const nodeDown = `msg="operator details probe failed"`
+	var logs bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	source := &ChainOperatorSource{Privacy: true, Deployment: harnessDeployment, Log: log}
+	start := time.Now()
+	for _, step := range []struct {
+		name  string
+		at    time.Duration
+		relay string
+		want  string
+	}{
+		{"relays down", 0, deadURL, "level=WARN " + relaysDown},
+		{"still down", 5 * time.Minute, deadURL, "level=DEBUG " + relaysDown},
+		{"node down", 10 * time.Minute, claimsDown, "level=WARN " + nodeDown},
+		{"relays down again", 15 * time.Minute, deadURL, "level=DEBUG " + relaysDown},
+		{"an hour on", time.Hour, deadURL, "level=WARN " + relaysDown},
+	} {
+		logs.Reset()
+		op, selAll := relayProbeFixture(step.relay)
+		source.probeOne(context.Background(), NewDetailsClient(nil, time.Second), nil, selAll, &op, start.Add(step.at), log)
+		if got := logs.String(); !strings.Contains(got, step.want) || strings.Count(got, `msg="operator details probe`) != 1 {
+			t.Errorf("%s: logs = %q, want one probe line, with %q", step.name, got, step.want)
+		}
+	}
+}
+
+// Without AllowStaging a staging node gets no request from discovery, as the
+// probed node or as the relay of another's probe, whichever way the cycle picks
+// its nodes. It keeps what the caller seeded it with.
+func TestEnrichSubset_LeavesHeldOutStagingNodesAlone(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		allowed bool
+		privacy bool
+		all     bool
+	}{
+		{"direct, every node", false, false, true},
+		{"direct, a chosen set", false, false, false},
+		{"relayed, every node", false, true, true},
+		{"relayed, a chosen set", false, true, false},
+		{"direct, staging allowed", true, false, true},
+		{"relayed, staging allowed", true, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var stagingHits, prodHits atomic.Int64
+			count := func(n *atomic.Int64) *httptest.Server {
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					n.Add(1)
+					w.WriteHeader(http.StatusServiceUnavailable)
+				}))
+				t.Cleanup(srv.Close)
+				return srv
+			}
+			staging, prod := count(&stagingHits), count(&prodHits)
+			ops := []Operator{
+				{ID: 1, OwnerAddr: "A", BaseURL: prod.URL, TicketSigningKey: detailsPub},
+				{ID: 2, OwnerAddr: "B", BaseURL: staging.URL, TicketSigningKey: detailsPub, Staging: true},
+			}
+			var probeSet map[NodeRef]bool
+			if !tc.all {
+				probeSet = map[NodeRef]bool{RefOf(ops[0]): true, RefOf(ops[1]): true}
+			}
+			source := &ChainOperatorSource{
+				Privacy: tc.privacy, Deployment: harnessDeployment, Log: discardLogger(), AllowStaging: tc.allowed,
+			}
+			source.EnrichSubset(context.Background(), ops, probeSet)
+
+			if got := stagingHits.Load() > 0; got != tc.allowed {
+				t.Errorf("staging node got %d requests, allowed %v", stagingHits.Load(), tc.allowed)
+			}
+			if got := !ops[1].LastRefreshAt.IsZero(); got != tc.allowed {
+				t.Errorf("staging node stamped as tried = %v, want %v", got, tc.allowed)
+			}
+			if ops[0].LastRefreshAt.IsZero() {
+				t.Error("the production node was not tried")
+			}
+			if !tc.privacy && prodHits.Load() == 0 {
+				t.Error("the production node got no request")
+			}
+		})
 	}
 }
 
