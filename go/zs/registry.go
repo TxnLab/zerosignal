@@ -280,6 +280,22 @@ func (p *StaticRegistryProvider) ModelGroups(_ context.Context) []ModelGroup {
 	return groupModels(p.operators, p.advertisable)
 }
 
+// AdvertisedOperators implements AdvertisedOperatorsProvider over AllModels'
+// gate.
+func (p *StaticRegistryProvider) AdvertisedOperators(_ context.Context) []Operator {
+	return keepOperators(p.operators, p.advertisable)
+}
+
+func keepOperators(ops []Operator, keep func(Operator) bool) []Operator {
+	var out []Operator
+	for _, op := range ops {
+		if keep(op) {
+			out = append(out, op)
+		}
+	}
+	return out
+}
+
 // AllBuiltinTools returns the deduplicated union of every built-in tool
 // advertised by any advertisable operator; see aggregateBuiltinTools.
 func (p *StaticRegistryProvider) AllBuiltinTools(_ context.Context) []BuiltinToolDef {

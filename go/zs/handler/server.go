@@ -37,8 +37,9 @@ type Server struct {
 
 	cfg *Config
 	log *slog.Logger
-	// registryProvider is the Client's, read by the catalog routes
-	// (/v1/models, /v1/zs/details, /v1/zs/operators).
+	// registryProvider is the Client's, for what the routes show of every node:
+	// /v1/zs/operators, and the versions in /v1/zs/details. Models are listed
+	// from Client.Catalog.
 	registryProvider zs.RegistryProvider
 	// allowStaging and network are the Client's: whether staging nodes are
 	// admitted, and the chain a funding error names.

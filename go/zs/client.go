@@ -437,7 +437,8 @@ func (s *Client) Deployment() Deployment { return s.deployment }
 // parts New built filled in.
 func (s *Client) Config() Config { return s.cfg }
 
-// Registry is the operator catalog the Client routes from.
+// Registry is the operator catalog the Client routes from. Catalog is the one to
+// show the payer.
 func (s *Client) Registry() RegistryProvider { return s.registryProvider }
 
 // Refunds is the watchdog that recovers escrow for tickets whose settlement

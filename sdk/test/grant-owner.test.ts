@@ -24,6 +24,7 @@ import {
 import type { GrantKeyLimits, GrantTerms } from '@txnlab/zs-proto/grant'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { nextGrantId } from '../src/escrow/grant-calls.js'
 import { OPEN_FROM_GRANT_SIGNATURE } from '../src/escrow/open.js'
 import { GrantOwner, type GrantOwnerChain, type OwnedGrantTicket } from '../src/grant-owner.js'
 import {
@@ -795,6 +796,19 @@ describe('algorandGrantOwner', () => {
         try {
             const err = await call(await owner(), caller.signal).catch((e: unknown) => e as Error)
             expect((err as Error).cause).toMatchObject({ pc: 77, assert: '' })
+        } finally {
+            timeout.mockRestore()
+        }
+    })
+
+    it('stops reading the next number when the caller gives up', async () => {
+        algod.appHangs = true
+        // As above: only the caller's abort ends the read.
+        const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => new AbortController().signal)
+        try {
+            const caller = new AbortController()
+            setTimeout(() => caller.abort(), 20)
+            await expect(nextGrantId({ algod: overHttp(algod), appId: APP }, caller.signal)).rejects.toThrow(/get application/)
         } finally {
             timeout.mockRestore()
         }

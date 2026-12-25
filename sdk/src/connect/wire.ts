@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-// The ZeroSignal Connect handoff, version 1: the query an app opens the
+// The ZeroSignal Connect handoff, version 2: the query an app opens the
 // Connect popup with, and the one message the popup posts back. Both sides
 // read it from here: connect() (./connect) on the app's page, and the popup in
 // the ZeroSignal app, so neither can drift from the other.
@@ -11,12 +11,15 @@
 // The popup cannot read its opener's origin, so the app names it in the query
 // and the popup posts the reply to exactly that origin. If the name is false,
 // the browser drops the message: that delivery rule is the whole binding
-// between an app and its account.
+// between an app and its grant.
+//
+// Version 1 handed over the key of an account the user had funded, which could
+// send the money anywhere. No version 1 request or reply is read.
 
-export const CONNECT_VERSION = 1
+export const CONNECT_VERSION = 2
 export const CONNECT_MESSAGE_TYPE = 'zerosignal/connect'
 
-/** In v1 from the start, so another rail is a new value rather than a new version. */
+/** Named from the start, so another rail is a new value rather than a new version. */
 export type ConnectRail = 'algorand'
 
 /** Random, base64url, 128 to 512 bits: unguessable, and short enough for a URL. */
@@ -28,17 +31,17 @@ export const CONNECT_APP_NAME_MAX = 64
  * zero, and under a million dollars. The popup refuses one that does not match.
  */
 export const CONNECT_CAP_PATTERN = /^[1-9][0-9]{0,11}$/
+/** The most models a request may name, and the longest id. The popup refuses more, or a longer one. */
+export const CONNECT_MODELS_MAX = 16
+export const CONNECT_MODEL_ID_MAX = 128
 
 /**
- * Ticket slots a Connect account's pool is funded for. A Client paying from
- * one must be built with this many concurrentSlots (CONNECT_CLIENT_CONFIG):
- * with the default it would try to top the pool up to more slots from an
- * account that holds only a small fee float.
+ * The tickets a Connect grant holds a deposit for, and the most the app's key
+ * may have open at once.
  *
  * Four, where a tool loop needs two: an answer cut off before its receipt (a
- * reload, a closed tab) leaves its ticket holding a slot until the ticket
- * expires, and an account with two slots stops answering after two of those.
- * An account funded for fewer keeps paying from the slots it has.
+ * reload, a closed tab) leaves its ticket open until the ticket expires, and a
+ * key allowed two stops being served after two of those.
  */
 export const CONNECT_TICKET_SLOTS = 4
 
@@ -50,15 +53,20 @@ export interface ConnectRequest {
     /**
      * The network the app expects, such as `mainnet`. The popup refuses before
      * anything is funded when the user's ZeroSignal is on another: the app
-     * would refuse the account anyway, after the user had paid for it. Absent,
-     * the popup uses its own. Optional, so a popup that predates it still
-     * answers v1; connect() checks the reply's network either way.
+     * would refuse the grant anyway, after the user had paid for it. Absent,
+     * the popup uses its own.
      */
     network?: string
     /** Shown to the user, never trusted. */
     appName?: string
     /** A suggested USDC balance in base units; the user decides. */
     cap?: bigint
+    /**
+     * The models the app needs, in the ids it sends requests under. The user
+     * picks which operators the grant pays, and the popup says which of them
+     * serve none of these. Absent or empty, it says nothing about models.
+     */
+    models?: readonly string[]
 }
 
 /** The query string the popup is opened with. Throws on a request the popup would refuse. */
@@ -73,6 +81,13 @@ export function connectRequestQuery(r: ConnectRequest): string {
         if (!CONNECT_CAP_PATTERN.test(cap)) throw new Error(`connect: cap ${cap} is not a positive amount under $1,000,000`)
         q.set('cap', cap)
     }
+    const models = r.models ?? []
+    if (models.length > CONNECT_MODELS_MAX) throw new Error(`connect: names ${models.length} models, more than ${CONNECT_MODELS_MAX}`)
+    for (const m of models) {
+        if (m === '' || m.length > CONNECT_MODEL_ID_MAX) throw new Error(`connect: a model id is 1 to ${CONNECT_MODEL_ID_MAX} characters`)
+        // One parameter each, since a model id may hold any separator.
+        q.append('model', m)
+    }
     return q.toString()
 }
 
@@ -81,14 +96,8 @@ export interface ConnectApprovedReply {
     v: typeof CONNECT_VERSION
     nonce: string
     status: 'approved'
-    rail: ConnectRail
-    /** The network the account is on, such as `mainnet`. */
-    network: string
-    /** 0 for the app's first account, one higher after each switch-off. */
-    generation: number
-    address: string
-    /** The account's 32-byte Ed25519 seed, base64url without padding. */
-    seed: string
+    /** The app's grant token (newGrantToken), which names the network, the grant and the app's key. */
+    grantToken: string
 }
 
 export interface ConnectDeniedReply {

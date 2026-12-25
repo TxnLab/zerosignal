@@ -134,6 +134,12 @@ const (
 	grantMaxAge = 30 * time.Second
 	// grantReadTimeout bounds the read, which a request waits for.
 	grantReadTimeout = 5 * time.Second
+	// grantListTimeout bounds it for a catalog, whose readers give up sooner: a
+	// CLI allows the whole answer 5 s.
+	grantListTimeout = 2 * time.Second
+	// grantListRetry is how long a catalog goes without a read after one
+	// failed, so that a page of them, or the several reads of one, wait once.
+	grantListRetry = 10 * time.Second
 )
 
 // grantPayer is the grant a Client's wallet pays from, as last read.
@@ -145,7 +151,12 @@ type grantPayer struct {
 	mu    sync.Mutex
 	grant *grant.Grant
 	key   *grant.Key
-	at    time.Time // zero: not read
+	at    time.Time // zero: not read, or forgotten
+	// known is whether grant and key were ever read, which forget leaves: a
+	// catalog still goes by them while the chain can't be read.
+	known bool
+	// listFailed is when a catalog's read last failed.
+	listFailed time.Time
 }
 
 // newGrantPayer is w's grant, nil when w pays with its own funds.
@@ -184,6 +195,33 @@ func (p *grantPayer) standing(ctx context.Context) (*grant.Grant, grant.Reason) 
 	return g, grant.CheckStanding(g, k, uint64(now.Unix()))
 }
 
+// listed is the grant a catalog lists for, and whether it is gone, when it pays
+// for nothing. Unlike standing it goes by a recent read whatever that read says,
+// since a listing refuses nobody, and by the last one while the chain can't be
+// read: a tool's config written from a wider list would keep models the grant
+// can't pay for. A nil grant that isn't gone was never read.
+func (p *grantPayer) listed(ctx context.Context) (g *grant.Grant, gone bool) {
+	now := p.now()
+	p.mu.Lock()
+	fresh := !p.at.IsZero() && now.Sub(p.at) < grantMaxAge
+	waiting := !p.listFailed.IsZero() && now.Sub(p.listFailed) < grantListRetry
+	p.mu.Unlock()
+	if !fresh && !waiting {
+		bound, cancel := context.WithTimeout(ctx, grantListTimeout)
+		defer cancel()
+		if _, _, err := p.fetch(bound, now); err != nil && ctx.Err() == nil {
+			p.log.Warn("spending grant could not be read; listing models by its last read",
+				slog.String("grant", p.id()), slog.Any("err", err))
+			p.mu.Lock()
+			p.listFailed = p.now()
+			p.mu.Unlock()
+		}
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.grant, p.known && p.grant == nil
+}
+
 // recheck reads the grant again after a node gave a reason every node would,
 // and returns why it pays for no ticket at all. Allowed when it would pay for
 // one, or can't be read: on one node's word alone that node could end every
@@ -198,23 +236,30 @@ func (p *grantPayer) recheck(ctx context.Context) grant.Reason {
 	return grant.CheckAnyTicket(g, k, uint64(now.Unix()))
 }
 
-// read reads the grant and keeps what it read as of now. ok is false when it
-// failed.
+// read is fetch for a request, which goes on without the grant when it can't be
+// read: ok is false then.
 func (p *grantPayer) read(ctx context.Context, now time.Time) (g *grant.Grant, k *grant.Key, ok bool) {
-	rctx, cancel := context.WithTimeout(ctx, grantReadTimeout)
+	g, k, err := p.fetch(ctx, now)
+	if err != nil && ctx.Err() == nil {
+		p.log.Warn("spending grant could not be read; leaving it to the nodes",
+			slog.String("grant", p.id()), slog.Any("err", err))
+	}
+	return g, k, err == nil
+}
+
+// fetch reads the grant and keeps what it read as of now.
+func (p *grantPayer) fetch(ctx context.Context, now time.Time) (*grant.Grant, *grant.Key, error) {
+	ctx, cancel := context.WithTimeout(ctx, grantReadTimeout)
 	defer cancel()
-	g, k, err := p.wallet.ReadGrant(rctx)
+	g, k, err := p.wallet.ReadGrant(ctx)
 	if err != nil {
-		if ctx.Err() == nil {
-			p.log.Warn("spending grant could not be read; leaving it to the nodes",
-				slog.String("grant", p.id()), slog.Any("err", err))
-		}
-		return nil, nil, false
+		return nil, nil, err
 	}
 	p.mu.Lock()
-	p.grant, p.key, p.at = g, k, now
+	p.grant, p.key, p.at, p.known = g, k, now, true
+	p.listFailed = time.Time{}
 	p.mu.Unlock()
-	return g, k, true
+	return g, k, nil
 }
 
 // forget drops the last read: a node's answer says it is out of date, or it
@@ -254,33 +299,43 @@ func (t *grantTurn) refuse(r grant.Reason) {
 }
 
 // passOver reports whether op can't serve model from the grant, and records
-// why. It decides only what no ticket is needed for; the limits are the node's
-// to check, at its price.
+// why.
 func (t *grantTurn) passOver(rail ticket.Rail, op Operator, model string) bool {
 	if t.id == "" {
 		return false
 	}
-	capacity, ok := op.ModelCapacities[model]
-	free := ok && capacity.pricesNothing()
-	var r grant.Reason
+	r, unsupported := grantBars(rail, op, model, t.grant)
 	switch {
-	case !wire.OpensFromGrants(op.ProtoVersion):
+	case unsupported:
 		t.unsupported = true
-		return true
-	// It opens no ticket, so neither the approval nor the price is needed.
-	case free && rail == ticket.RailSolana:
+	case r == grant.Allowed:
 		return false
-	case t.grant != nil && !t.grant.ApprovesOperator(op.ID):
-		r = grant.ReasonOperatorNotApproved
-	case free:
-		r = grant.ReasonFreeTicket
-	default:
-		return false
-	}
-	if t.skipped == grant.Allowed {
+	case t.skipped == grant.Allowed:
 		t.skipped = r
 	}
 	return true
+}
+
+// grantBars is why g, nil when it could not be read, can't pay op for model:
+// unsupported from a node that opens no ticket from any grant, else the reason,
+// and Allowed when nothing bars it. It decides only what no ticket is needed
+// for; the limits are the node's to check, at its price. Routing passes over the
+// nodes it bars, and the catalog leaves them out.
+func grantBars(rail ticket.Rail, op Operator, model string, g *grant.Grant) (r grant.Reason, unsupported bool) {
+	capacity, ok := op.ModelCapacities[model]
+	free := ok && capacity.pricesNothing()
+	switch {
+	case !wire.OpensFromGrants(op.ProtoVersion):
+		return grant.Allowed, true
+	// It opens no ticket, so neither the approval nor the price is needed.
+	case free && rail == ticket.RailSolana:
+		return grant.Allowed, false
+	case g != nil && !g.ApprovesOperator(op.ID):
+		return grant.ReasonOperatorNotApproved, false
+	case free:
+		return grant.ReasonFreeTicket, false
+	}
+	return grant.Allowed, false
 }
 
 // failure is the error of a request no candidate served because of the grant,

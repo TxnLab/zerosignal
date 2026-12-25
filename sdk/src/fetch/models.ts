@@ -19,7 +19,7 @@ import { type OpenAIModel, type OpenAIModelList, type OperatorDetailsModel, open
 import { BPS_DENOMINATOR } from '@txnlab/zs-proto/pricing'
 
 import { goJSON } from '../gojson.js'
-import type { RegistryProvider } from '../parts.js'
+import type { ModelCatalog, RegistryProvider } from '../parts.js'
 import type { ModelGroup } from '../registry/aggregate.js'
 import { openAIErrorResponse } from './errors.js'
 
@@ -29,6 +29,8 @@ export const MODELS_OWNED_BY = 'zerosignal'
 /** What the catalog routes read off the Client. */
 export interface CatalogSource {
     readonly registry?: RegistryProvider
+    /** What to list, where it isn't all the registry has: a payer on a spending grant is shown less. */
+    readonly catalog?: ModelCatalog
     /** The payer's protocol fee in basis points; null until it has been read. */
     feeRate?(): number | null
     /**
@@ -52,7 +54,7 @@ export function catalogRoute(path: string): { id: string | undefined } | undefin
  * entry is listed by id alone.
  */
 export async function serveCatalog(source: CatalogSource, id: string | undefined, head: boolean, signal: AbortSignal): Promise<Response> {
-    const registry = source.registry
+    const registry = source.catalog ?? source.registry
     if (registry?.allModels === undefined) {
         return openAIErrorResponse(new Headers(), 501, 'invalid_request_error', 'catalog_unavailable', 'this endpoint has no operator catalog to list')
     }

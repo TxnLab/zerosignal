@@ -38,7 +38,7 @@ import type { NodeRef } from './types.js'
 import { verifyTicketSignature } from './verify.js'
 
 /** RegistryProvider is operator discovery, as dispatch reads it. */
-export interface RegistryProvider {
+export interface RegistryProvider extends ModelCatalog {
     /** The operators to consider for model. */
     operators(model: string, signal?: AbortSignal): Promise<Operator[]>
     /**
@@ -57,6 +57,17 @@ export interface RegistryProvider {
     reprobeEphemeral(op: Operator, signal?: AbortSignal): Promise<Operator | null>
     /** Notes that model was just requested, so a refresh can probe its servers first. Advisory. */
     recordModelDemand(model: string): void
+    /**
+     * The nodes allModels lists the models of, each with its whole model list.
+     * Optional: a payer on a spending grant is shown only what the grant can
+     * pay for by it, and without it the registry's own catalog. Go's
+     * AdvertisedOperatorsProvider.
+     */
+    advertisedOperators?(signal?: AbortSignal): Promise<Operator[]>
+}
+
+/** ModelCatalog is the models a registry lists, as the payer is shown them. */
+export interface ModelCatalog {
     /**
      * The models dispatch can route to now. Optional: without it zs.fetch
      * has no catalog to list, and answers its GET /v1/models routes 501.

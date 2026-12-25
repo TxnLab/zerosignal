@@ -74,8 +74,11 @@ export interface NewGrantToken {
  * newGrantToken makes a new agent key for grant grantId on network. Nothing
  * else holds the key, so keep or hand over the token before listing the agent.
  * Go's NewGrantToken.
+ *
+ * With seed, the key is that Ed25519 seed's, for an owner that derives its
+ * agents' keys and can so hand the same token out again. Go has no such owner.
  */
-export function newGrantToken(network: Network, grantId: string): NewGrantToken {
+export function newGrantToken(network: Network, grantId: string, seed: Uint8Array = ed25519.utils.randomPrivateKey()): NewGrantToken {
     const d = resolveNetwork(network)
     // The chain the owner reaches, and only failing that the label, which
     // follows the app id.
@@ -84,7 +87,7 @@ export function newGrantToken(network: Network, grantId: string): NewGrantToken 
             ? { rail: 'solana', network: SOLANA_PREFIX + d.label, escrow: d.program, grantId }
             : { rail: 'algorand', network: d.network || d.label, escrow: String(d.escrowAppId), grantId }
     checkPublic(p)
-    const seed = ed25519.utils.randomPrivateKey()
+    if (seed.length !== SEED_BYTES) throw new Error(`an agent key's seed is ${SEED_BYTES} bytes, not ${seed.length}`)
     return { token: publicPart(p) + base64urlnopad.encode(seed), agent: addressOf(p.rail, seed) }
 }
 

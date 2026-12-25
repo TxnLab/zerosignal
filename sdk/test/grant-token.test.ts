@@ -111,6 +111,18 @@ describe('grant_token_vectors.json', () => {
         expect(parseGrantToken(token).address).toBe(agent)
     })
 
+    // An owner that derives its agents' keys hands the same token out again. The
+    // caller's array stays its own: wiping it leaves the token as it was.
+    it('makes the same one again from its seed', () => {
+        const seed = new Uint8Array(32).map((_, i) => 200 - i)
+        const made = newGrantToken(testnet(), '42', seed)
+        expect(made.token.endsWith(`:42:${base64urlnopad.encode(seed)}`)).toBe(true)
+        expect(newGrantToken(testnet(), '42', seed)).toEqual(made)
+        expect(newGrantToken(testnet(), '43', seed).agent).toBe(made.agent)
+        expect(parseGrantToken(made.token).address).toBe(made.agent)
+        for (const n of [0, 31, 33, 64]) expect(refusal(() => newGrantToken(testnet(), '42', new Uint8Array(n)))).toContain('32 bytes')
+    })
+
     it('holds a case of each', () => {
         for (const cases of [v.tokens, v.refused, v.looks_like, v.networks, v.made]) expect(cases.length).toBeGreaterThan(5)
     })

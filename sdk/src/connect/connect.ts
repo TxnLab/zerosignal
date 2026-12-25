@@ -5,39 +5,18 @@
 
 // connect(): the app's side of the ZeroSignal Connect handoff (./wire). It
 // opens the popup, waits for the one reply, and accepts it only once it is
-// sure the reply came from that popup, for this request, with a key that is
-// the account's. Funding and switching the app off happen inside the popup,
-// signed by the user's own keys; nothing here builds or signs an escrow call.
+// sure the reply came from that popup, for this request, with a grant token it
+// can read. The popup makes, funds and switches off the grant, signed by the
+// user's own keys; nothing here builds or signs an escrow call.
 
-import * as ed25519 from '@noble/ed25519'
-import { sha512 } from '@noble/hashes/sha2.js'
 import { base64urlnopad } from '@scure/base'
-import algosdk from 'algosdk'
 
-import { algosdkSigner } from '../accounts/algosdk.js'
-import type { Config } from '../config.js'
+import { type GrantToken, parseGrantToken } from '../grant-token.js'
 import { type NetworkName, networkNames } from '../network.js'
-import type { Signer } from '../ports.js'
-import {
-    CONNECT_MESSAGE_TYPE,
-    CONNECT_TICKET_SLOTS,
-    CONNECT_VERSION,
-    type ConnectRail,
-    connectRequestQuery,
-} from './wire.js'
-
-// The sync API hashes through this hook; see accounts/algosdk.
-ed25519.etc.sha512Sync ??= (...m) => sha512(ed25519.etc.concatBytes(...m))
+import { CONNECT_MESSAGE_TYPE, CONNECT_VERSION, connectRequestQuery } from './wire.js'
 
 /** Where the popup is served. */
 export const DEFAULT_CONNECT_URL = 'https://zerosignal.ai/connect'
-
-/**
- * Spread into the Config of a Client that pays from a Connect account: its
- * pool is funded for CONNECT_TICKET_SLOTS slots, and a Client with more would
- * try to top the pool up from an account that holds only a fee float.
- */
-export const CONNECT_CLIENT_CONFIG = { concurrentSlots: CONNECT_TICKET_SLOTS } as const satisfies Pick<Config, 'concurrentSlots'>
 
 // How often the popup is checked for having been closed: the browser sends
 // no event for it.
@@ -49,19 +28,15 @@ const CLOSED_GRACE_MS = 1_000
 export type ConnectResult =
     | {
           kind: 'approved'
-          rail: ConnectRail
-          /** From the reply: the user's ZeroSignal decides the network, not the app. */
-          network: NetworkName
-          generation: number
-          address: string
-          /** Signs as `address`. */
-          signer: Signer
           /**
-           * The account's 32-byte Ed25519 seed, for the app to keep between page
-           * loads and rebuild the signer from (connectSigner). It controls real
-           * money: where it is kept is the app's decision.
+           * Set as Config.grantToken, it is all a Client needs. It is a secret:
+           * whoever has it can spend what the user put in the grant, with the
+           * operators the user picked, until the user switches the app off.
+           * Where it is kept between page loads is the app's decision.
            */
-          seed: Uint8Array
+          grantToken: string
+          /** The token's: the user's ZeroSignal decides the network, not the app. */
+          network: NetworkName
       }
     | { kind: 'denied' }
     /** The browser blocked the popup: call connect() from a click handler. */
@@ -93,15 +68,21 @@ export interface ConnectMessageEvent {
 export interface ConnectOptions {
     /** The app's display name, shown to the user. */
     appName?: string
-    /** A USDC balance to suggest for the account, in base units. The user decides. */
+    /** A USDC balance to suggest for the grant, in base units. The user decides. */
     cap?: bigint
     /**
      * The network the app expects. Sent to the popup, which refuses before
      * funding when the user's ZeroSignal is on another, and checked again on
      * the reply, which is `invalid` on another: an app built for mainnet must
-     * not be handed a testnet key, or the reverse.
+     * not be handed a testnet grant, or the reverse.
      */
     network?: NetworkName
+    /**
+     * The models the app needs, at most CONNECT_MODELS_MAX. The user picks the
+     * operators the app may pay, and the popup marks one that serves none of
+     * these, so that the app isn't handed a grant its requests can't use.
+     */
+    models?: readonly string[]
     /** The popup's URL; its origin is the only one a reply is taken from. */
     url?: string
     /** Closes the popup and rejects with the signal's reason. */
@@ -139,6 +120,7 @@ export function connect(opts: ConnectOptions = {}): Promise<ConnectResult> {
             ...(opts.network === undefined ? {} : { network: opts.network }),
             ...(opts.appName === undefined ? {} : { appName: opts.appName }),
             ...(opts.cap === undefined ? {} : { cap: opts.cap }),
+            ...(opts.models === undefined ? {} : { models: opts.models }),
         })
         // No 'noopener': the reply is posted to this window as the popup's opener.
         popup = win.open(url.toString(), '_blank', 'popup,width=460,height=720')
@@ -152,7 +134,7 @@ export function connect(opts: ConnectOptions = {}): Promise<ConnectResult> {
 /**
  * The popup's URL, https unless on this machine. Every check on the reply
  * rests on the popup's origin: over http anyone on the path could serve the
- * page and hand the app an account of their choosing that passes them all.
+ * page and hand the app a grant of their choosing that passes them all.
  */
 function popupURL(raw: string): URL {
     const url = new URL(raw)
@@ -202,16 +184,6 @@ function awaitReply(win: ConnectWindow, popup: ConnectPopup, url: URL, nonce: st
     })
 }
 
-/** The signer for a Connect account's seed, as connect() returned it. */
-export function connectSigner(seed: Uint8Array): Signer {
-    if (seed.length !== 32) throw new Error(`connect: a seed is 32 bytes (got ${seed.length})`)
-    const publicKey = ed25519.getPublicKey(seed)
-    const sk = new Uint8Array(64)
-    sk.set(seed)
-    sk.set(publicKey, 32)
-    return algosdkSigner({ addr: new algosdk.Address(publicKey), sk })
-}
-
 /**
  * The result a reply to `nonce` carries, or undefined for a message that is
  * not one: another message type on the page, or another request's reply.
@@ -223,35 +195,17 @@ function readReply(data: unknown, nonce: string, network: NetworkName | undefine
     if (d.v !== CONNECT_VERSION) return { kind: 'invalid', reason: `handoff version ${String(d.v)}` }
     if (d.status === 'denied') return { kind: 'denied' }
     if (d.status !== 'approved') return { kind: 'invalid', reason: `status ${String(d.status)}` }
-    if (d.rail !== 'algorand') return { kind: 'invalid', reason: `rail ${String(d.rail)}` }
-    if (typeof d.network !== 'string' || !(networkNames as readonly string[]).includes(d.network)) {
-        return { kind: 'invalid', reason: `network ${String(d.network)}` }
-    }
-    if (network !== undefined && d.network !== network) {
-        return { kind: 'invalid', reason: `the account is on ${d.network}, not ${network}` }
-    }
-    if (typeof d.generation !== 'number' || !Number.isSafeInteger(d.generation) || d.generation < 0) {
-        return { kind: 'invalid', reason: 'no generation' }
-    }
-    if (typeof d.address !== 'string' || !algosdk.isValidAddress(d.address)) return { kind: 'invalid', reason: 'no address' }
-    let seed: Uint8Array
+    if (typeof d.grantToken !== 'string') return { kind: 'invalid', reason: 'no grant token' }
+    let token: GrantToken
     try {
-        seed = base64urlnopad.decode(typeof d.seed === 'string' ? d.seed : '')
-    } catch {
-        return { kind: 'invalid', reason: 'the seed does not decode' }
+        token = parseGrantToken(d.grantToken)
+    } catch (err) {
+        return { kind: 'invalid', reason: (err as Error).message } // which never quotes the token
     }
-    if (seed.length !== 32) return { kind: 'invalid', reason: 'the seed is not 32 bytes' }
-    // Before anything is paid from it: a key that is not the address's would
-    // sign for an account nobody funded.
-    const signer = connectSigner(seed)
-    if (signer.address !== d.address) return { kind: 'invalid', reason: 'the seed is not the address’s key' }
-    return {
-        kind: 'approved',
-        rail: 'algorand',
-        network: d.network as NetworkName,
-        generation: d.generation,
-        address: d.address,
-        signer,
-        seed,
-    }
+    // A custom network is one the app would also need an endpoint for, which
+    // the reply has no place for.
+    const on = networkNames.find((n) => n === token.network)
+    if (on === undefined) return { kind: 'invalid', reason: `network ${token.network}` }
+    if (network !== undefined && on !== network) return { kind: 'invalid', reason: `the grant is on ${on}, not ${network}` }
+    return { kind: 'approved', grantToken: d.grantToken, network: on }
 }

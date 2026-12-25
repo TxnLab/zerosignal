@@ -41,13 +41,18 @@ type grantWallet struct {
 	key   *grant.Key
 	err   error
 	reads int
+	// waits is how long the last read was allowed.
+	waits time.Duration
 	// change, when set, is what happens on chain after the first read.
 	change func(*grantWallet)
 }
 
 func (w *grantWallet) GrantID() string { return w.id }
 
-func (w *grantWallet) ReadGrant(context.Context) (*grant.Grant, *grant.Key, error) {
+func (w *grantWallet) ReadGrant(ctx context.Context) (*grant.Grant, *grant.Key, error) {
+	if by, ok := ctx.Deadline(); ok {
+		w.waits = time.Until(by)
+	}
 	if w.reads++; w.reads == 2 && w.change != nil {
 		w.change(w)
 	}
@@ -227,6 +232,57 @@ func TestGrantPayer_ReadsAgainWhenStale(t *testing.T) {
 	}
 }
 
+// When the grant is read again after a read that took time or failed.
+func TestGrantPayer_ReadsAreTimed(t *testing.T) {
+	down := errors.New("algod is down")
+	setup := func() (w *grantWallet, now *time.Time, p *grantPayer, wantReads func(what string, want int)) {
+		w, now = newGrantWallet(), new(time.Now())
+		p = newGrantPayer(w, func() time.Time { return *now }, discardLogger())
+		p.standing(t.Context())
+		return w, now, p, func(what string, want int) {
+			t.Helper()
+			if w.reads != want {
+				t.Errorf("%s: %d reads, want %d", what, w.reads, want)
+			}
+		}
+	}
+
+	// It says what was so when it was asked, not when it was answered.
+	w, now, p, wantReads := setup()
+	p.forget()
+	asked := *now
+	w.change = func(*grantWallet) { *now = now.Add(time.Second) }
+	p.standing(t.Context())
+	*now = asked.Add(grantMaxAge)
+	p.standing(t.Context())
+	wantReads("a slow read, once it is stale", 3)
+
+	// A listing that failed holds off the next one from when it failed, and only
+	// until the grant is next read.
+	w, now, p, wantReads = setup()
+	p.forget()
+	w.change = func(w *grantWallet) { w.err, *now = down, now.Add(grantListTimeout) }
+	p.listed(t.Context())
+	*now = now.Add(grantListRetry - 1)
+	p.listed(t.Context())
+	wantReads("a listing soon after one that failed", 2)
+	w.err = nil
+	p.standing(t.Context())
+	p.forget()
+	p.listed(t.Context())
+	wantReads("a listing after a request read the grant", 4)
+
+	// A node contradicted the last read, so no request goes by it, even when it
+	// can't be read again now.
+	w, _, p, wantReads = setup()
+	w.err = down
+	if r := p.recheck(t.Context()); r != grant.Allowed {
+		t.Errorf("recheck = %q, want it left to the nodes", r)
+	}
+	p.standing(t.Context())
+	wantReads("a request after a recheck that failed", 3)
+}
+
 // A node the grant can't pay is passed over unasked, and when that leaves none
 // the request ends with why.
 func TestDispatch_PassesOverNodesTheGrantCannotPay(t *testing.T) {
@@ -337,6 +393,24 @@ func TestGrantTurn_FreeOfferByRail(t *testing.T) {
 	// A payer with its own funds passes over nobody.
 	if own := (&grantTurn{}); own.passOver(ticket.RailAlgorand, op, "gpt-test") || own.failure("m") != nil {
 		t.Error("a payer with no grant was kept from a node by one")
+	}
+}
+
+// The first node passed over names the reason, whatever kept it from the rest.
+func TestGrantTurn_ReportsTheFirstReason(t *testing.T) {
+	unapproved, free := pricedOp(2, 1, 2), pricedOp(1, 0, 0)
+	for want, ops := range map[string][]Operator{
+		"grant_operator_not_approved": {unapproved, free},
+		"grant_free_ticket":           {free, unapproved},
+	} {
+		turn := grantTurn{id: "7", grant: newGrantWallet().grant}
+		turn.grant.Operators[0] = 1
+		for _, op := range ops {
+			turn.passOver(ticket.RailAlgorand, op, "gpt-test")
+		}
+		if e := turn.failure("gpt-test"); e == nil || e.Code != want {
+			t.Errorf("failure = %v, want %s", e, want)
+		}
 	}
 }
 

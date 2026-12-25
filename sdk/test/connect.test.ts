@@ -6,13 +6,9 @@
 // connect() against a fake window: which replies it takes, which it skips,
 // and which it refuses.
 
-import * as ed25519 from '@noble/ed25519'
-import { base64urlnopad } from '@scure/base'
-import algosdk from 'algosdk'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
-    CONNECT_CLIENT_CONFIG,
     CONNECT_MESSAGE_TYPE,
     CONNECT_TICKET_SLOTS,
     type ConnectMessageEvent,
@@ -20,17 +16,15 @@ import {
     type ConnectWindow,
     connect,
     connectRequestQuery,
-    connectSigner,
 } from '../src/connect/index.js'
-import type { NetworkName } from '../src/index.js'
-import { planMbrDeposit } from '../src/mbr.js'
+import { type Network, type NetworkName, mainnet, newGrantToken, resolveConfig, solanaDevnet, testnet } from '../src/index.js'
 
 const APP_ORIGIN = 'https://app.example'
 const ZS_URL = 'https://zerosignal.test/connect'
 const ZS_ORIGIN = 'https://zerosignal.test'
 
 const SEED = new Uint8Array(32).map((_, i) => i + 1)
-const ADDRESS = algosdk.encodeAddress(ed25519.getPublicKey(SEED))
+const TOKEN = newGrantToken(mainnet(), '42', SEED).token
 
 class FakePopup {
     closed = false
@@ -66,14 +60,10 @@ class FakeWindow implements ConnectWindow {
 function approved(nonce: string, over: Record<string, unknown> = {}) {
     return {
         type: CONNECT_MESSAGE_TYPE,
-        v: 1,
+        v: 2,
         nonce,
         status: 'approved',
-        rail: 'algorand',
-        network: 'mainnet',
-        generation: 2,
-        address: ADDRESS,
-        seed: base64urlnopad.encode(SEED),
+        grantToken: TOKEN,
         ...over,
     }
 }
@@ -94,19 +84,20 @@ afterEach(() => vi.useRealTimers())
 describe('connect', () => {
     it('opens the popup synchronously, with the request in its query', () => {
         const win = new FakeWindow()
-        void connect({ url: ZS_URL, window: win, appName: 'Acme Notes', cap: 500_000n })
+        void connect({ url: ZS_URL, window: win, appName: 'Acme Notes', cap: 500_000n, models: ['org/a', 'b'] })
         // Opened inside the call, before any await: a popup opened later is
         // blocked as unprompted.
         expect(win.opened).toHaveLength(1)
         const { url, target, features } = win.opened[0]!
         expect(url.origin + url.pathname).toBe(ZS_URL)
         expect(Object.fromEntries(url.searchParams)).toMatchObject({
-            v: '1',
+            v: '2',
             rail: 'algorand',
             origin: APP_ORIGIN,
             name: 'Acme Notes',
             cap: '500000',
         })
+        expect(url.searchParams.getAll('model')).toEqual(['org/a', 'b'])
         expect(win.nonce).toMatch(/^[A-Za-z0-9_-]{43}$/)
         expect(target).toBe('_blank')
         // noopener would sever the popup from this window: the reply needs it.
@@ -126,6 +117,7 @@ describe('connect', () => {
         const aborted = AbortSignal.abort(new Error('already'))
         const cases: [Parameters<typeof connect>[0], RegExp][] = [
             [{ url: ZS_URL, window: win, cap: 0n }, /cap/],
+            [{ url: ZS_URL, window: win, models: [''] }, /model id/],
             [{ url: 'not a url', window: win }, /Invalid URL/i],
             [{ url: 'http://zerosignal.test/connect', window: win }, /must be https/],
             [{ url: 'javascript:alert(1)', window: win }, /must be https/],
@@ -149,19 +141,16 @@ describe('connect', () => {
         await expect(connect({ url: ZS_URL, window: win })).resolves.toEqual({ kind: 'blocked' })
     })
 
-    it('takes an approval whose key is the address’s, and signs as that address', async () => {
+    // The token is all a Client's config needs.
+    it('takes an approval, whose token a Client is built from', async () => {
         const win = new FakeWindow()
-        const { state, p } = start(win)
+        const { state, p } = start(win, { network: 'mainnet' })
         win.post(approved(win.nonce))
         await p
         const r = state.result!
+        expect(r).toEqual({ kind: 'approved', grantToken: TOKEN, network: 'mainnet' })
         if (r.kind !== 'approved') throw new Error(`got ${r.kind}`)
-        expect(r).toMatchObject({ rail: 'algorand', network: 'mainnet', generation: 2, address: ADDRESS })
-        expect(r.seed).toEqual(SEED)
-        expect(r.signer.address).toBe(ADDRESS)
-        const msg = new TextEncoder().encode('hello')
-        const sig = await r.signer.signBytes(ADDRESS, msg)
-        expect(ed25519.verify(sig, msg, algosdk.decodeAddress(ADDRESS).publicKey)).toBe(true)
+        expect(resolveConfig({ grantToken: r.grantToken })).toMatchObject({ grantId: '42', network: { network: 'mainnet' } })
         expect(win.listeners.size).toBe(0)
         // The closed-popup poll stops with the answer.
         expect(vi.getTimerCount()).toBe(0)
@@ -170,7 +159,7 @@ describe('connect', () => {
     it('takes a denial', async () => {
         const win = new FakeWindow()
         const { state, p } = start(win)
-        win.post({ type: CONNECT_MESSAGE_TYPE, v: 1, nonce: win.nonce, status: 'denied' })
+        win.post({ type: CONNECT_MESSAGE_TYPE, v: 2, nonce: win.nonce, status: 'denied' })
         await p
         expect(state.result).toEqual({ kind: 'denied' })
     })
@@ -186,26 +175,27 @@ describe('connect', () => {
         await vi.advanceTimersByTimeAsync(0)
         expect(state.result).toBeUndefined()
         // None of them cut off the real reply.
-        win.post({ type: CONNECT_MESSAGE_TYPE, v: 1, nonce: win.nonce, status: 'denied' })
+        win.post({ type: CONNECT_MESSAGE_TYPE, v: 2, nonce: win.nonce, status: 'denied' })
         await p
         expect(state.result).toEqual({ kind: 'denied' })
     })
 
     it('refuses a reply for this request that cannot be used', async () => {
-        const otherKey = algosdk.encodeAddress(new Uint8Array(32).fill(9))
+        const on = (n: Network, id = '42') => ({ grantToken: newGrantToken(n, id, SEED).token })
         const cases: [Record<string, unknown>, RegExp, { network: NetworkName }?][] = [
-            [{ v: 2 }, /version 2/],
+            // What a ZeroSignal of before the grants answers with.
+            [{ v: 1, grantToken: undefined, seed: 'x' }, /version 1/],
+            // A later one's fields may mean something else.
+            [{ v: 3 }, /version 3/],
+            [{ v: '2' }, /version 2/],
             [{ status: 'maybe' }, /status maybe/],
-            [{ rail: 'solana' }, /rail solana/],
-            [{ network: '' }, /network $/],
-            [{ network: 'betanet' }, /network betanet/],
-            [{ network: 'testnet' }, /on testnet, not mainnet/, { network: 'mainnet' as const }],
-            [{ generation: -1 }, /generation/],
-            [{ generation: 1.5 }, /generation/],
-            [{ address: 'nope' }, /no address/],
-            [{ seed: '!!!' }, /does not decode/],
-            [{ seed: base64urlnopad.encode(new Uint8Array(31)) }, /32 bytes/],
-            [{ address: otherKey }, /not the address’s key/],
+            [{ grantToken: undefined }, /no grant token/],
+            [{ grantToken: { token: TOKEN } }, /no grant token/],
+            [{ grantToken: 'nope' }, /not a grant token/],
+            [{ grantToken: TOKEN.slice(0, -1) }, /cut short/],
+            [on(testnet()), /on testnet, not mainnet/, { network: 'mainnet' }],
+            [on(solanaDevnet(), '7Rr8NZgsbqYWkKeJPQ5sPC8gBfstLGxZmEw5ePDYTSaN'), /network solana-devnet/],
+            [on({ algodEndpoint: 'https://algod.test', escrowAppId: 5n }), /network custom/],
         ]
         for (const [over, reason, opts] of cases) {
             const win = new FakeWindow()
@@ -213,6 +203,7 @@ describe('connect', () => {
             win.post(approved(win.nonce, over))
             await p
             expect(state.result).toEqual({ kind: 'invalid', reason: expect.stringMatching(reason) })
+            expect(JSON.stringify(state.result)).not.toContain(TOKEN.slice(-43, -30))
         }
     })
 
@@ -231,7 +222,7 @@ describe('connect', () => {
         const second = start(late)
         late.popup!.closed = true
         await vi.advanceTimersByTimeAsync(500)
-        late.post({ type: CONNECT_MESSAGE_TYPE, v: 1, nonce: late.nonce, status: 'denied' })
+        late.post({ type: CONNECT_MESSAGE_TYPE, v: 2, nonce: late.nonce, status: 'denied' })
         await second.p
         expect(second.state.result).toEqual({ kind: 'denied' })
     })
@@ -275,30 +266,21 @@ describe('the handoff', () => {
         expect(name).toBe('x'.repeat(63) + '😀')
     })
 
-    it('rebuilds the signer from a kept seed', () => {
-        expect(connectSigner(SEED).address).toBe(ADDRESS)
-        expect(() => connectSigner(new Uint8Array(31))).toThrow(/32 bytes/)
+    // A model id may hold any separator, so each is a parameter of its own.
+    it('names the models the app needs, whatever is in their ids', () => {
+        const base = { rail: 'algorand' as const, origin: APP_ORIGIN, nonce: 'A'.repeat(43) }
+        const sent = (models?: string[]) => new URLSearchParams(connectRequestQuery({ ...base, ...(models && { models }) })).getAll('model')
+        expect(sent(['org/a,b', 'c&d=e f'])).toEqual(['org/a,b', 'c&d=e f'])
+        expect(sent()).toEqual([])
+        expect(sent([])).toEqual([])
+        expect(sent(Array(16).fill('m'))).toHaveLength(16)
+        expect(() => sent(Array(17).fill('m'))).toThrow(/17 models/)
+        expect(sent(['x'.repeat(128)])).toEqual(['x'.repeat(128)])
+        expect(() => sent(['x'.repeat(129)])).toThrow(/1 to 128/)
+        expect(() => sent(['a', ''])).toThrow(/1 to 128/)
     })
 
-    it('sizes a Client for the pool the popup funds', () => {
+    it('fixes the tickets a grant is made for', () => {
         expect(CONNECT_TICKET_SLOTS).toBe(4)
-        expect(CONNECT_CLIENT_CONFIG).toEqual({ concurrentSlots: 4 })
-    })
-
-    it('plans no deposit and no refusal for an account funded for two slots', () => {
-        // An account connected when the popup funded two slots holds those
-        // and too little ALGO for a third. Below target is served from the
-        // slots the pool backs; unaffordable would refuse every request.
-        const ticketMbr = 115_300n
-        const plan = planMbrDeposit({
-            slots: BigInt(CONNECT_TICKET_SLOTS),
-            ticketMbr,
-            quotaDue: 0n,
-            deposit: { algoBalance: 2n * ticketMbr, openTickets: 0n },
-            optedIn: true,
-            spendable: 30_000n,
-            minFee: 1_000n,
-        })
-        expect(plan).toMatchObject({ amount: 0n, belowTarget: true, unaffordable: false })
     })
 })

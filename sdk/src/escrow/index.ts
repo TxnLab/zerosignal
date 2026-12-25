@@ -16,6 +16,7 @@ export {
     simulateEscrowReads,
 } from './algod.js'
 export * from './calls.js'
+export * from './grant-calls.js'
 export { TOMBSTONE_READ_MAX, readTombstones } from './tombstones.js'
 export {
     APPROVAL_ASSERT,

@@ -12,12 +12,17 @@ import { tombstoneBoxKey } from '@txnlab/zs-proto/escrow'
 import { describe, expect, it } from 'vitest'
 
 import {
+    GRANT_KEY_MBR,
+    GRANT_MBR,
     SimulateFailedError,
     TOMBSTONE_READ_MAX,
     addCloseDeposit,
     addDepositMbr,
+    addGrantCalls,
     addSetTombstone,
     escrowMethod,
+    grantCalls,
+    grantCallsFee,
     readTombstones,
     simulateEscrowReads,
     withReadBudget,
@@ -152,6 +157,60 @@ describe('escrow call builders', () => {
         expect(call!.note).toEqual(new Uint8Array())
         expect(call!.lease).toBeUndefined()
         expect(call!.rekeyTo).toBeUndefined()
+    })
+})
+
+// What each call sends alone is in grant-owner.test.ts, through GrantOwner. Here
+// they share a group with a host's own transaction.
+describe('addGrantCalls', () => {
+    const terms = { expiresAt: 1_900_000_000n, dailyLimit: 5_000_000n, operators: [7n, 9n] }
+    const limits = { expiresAt: 1_800_000_000n, maxPerTicket: 11n, dailyLimit: 22n, totalLimit: 33n, maxOpenTickets: 4n }
+    const [note, lease] = [utf8('sealed'), new Uint8Array(32).fill(5)]
+    const base = { appId: APP, usdcAssetId: 31n, owner: MAIN, signer, suggestedParams: params }
+
+    it('makes a grant with its first key in one group, each call paying for what it does', () => {
+        const calls = [grantCalls.create('42', terms, { usdc: 500n, deposit: 60n }), grantCalls.addKey('42', CARD, limits)]
+        const atc = new algosdk.AtomicTransactionComposer()
+        addGrantCalls(atc, calls, { ...base, note, lease })
+        const txns = built(atc)
+        expect(txns.map((t) => t.applicationCall?.appArgs[0] ?? t.payment?.amount ?? t.assetTransfer?.amount)).toEqual([
+            GRANT_MBR + 60n,
+            500n,
+            Uint8Array.from(Buffer.from('361dec87', 'hex')),
+            GRANT_KEY_MBR,
+            Uint8Array.from(Buffer.from('ecf5ac4d', 'hex')),
+        ])
+        expect(txns.map((t) => t.fee)).toEqual([0n, 0n, 3000n, 0n, 2000n])
+        expect(grantCallsFee(calls, 1000n)).toBe(5000n)
+        for (const t of txns) expect(t.sender.toString()).toBe(MAIN)
+
+        // One lease and one note mark the whole group.
+        expect(txns.map((t) => t.note.length)).toEqual([note.length, 0, 0, 0, 0])
+        expect(txns[0]!.note).toEqual(note)
+        expect(txns.map((t) => t.lease)).toEqual([lease, undefined, undefined, undefined, undefined])
+    })
+
+    // A call without a payment carries the marks itself, and a host's leg
+    // before it keeps its own.
+    it("marks the first of its own transactions, after a host's", () => {
+        const atc = new algosdk.AtomicTransactionComposer()
+        const own = algosdk.makePaymentTxnWithSuggestedParamsFromObject({ sender: CARD, receiver: MAIN, amount: 1n, suggestedParams: params })
+        atc.addTransaction({ txn: own, signer })
+        addGrantCalls(atc, [grantCalls.revokeKey('42', CARD), grantCalls.withdraw('42', { usdc: 5n })], { ...base, note, lease })
+        const txns = built(atc)
+        expect(txns.map((t) => [t.note.length, t.lease !== undefined, t.fee])).toEqual([
+            [0, false, 0n],
+            [note.length, true, 1000n],
+            [0, false, 3000n],
+        ])
+        expect(txns[2]!.applicationCall!.foreignAssets).toEqual([31n])
+    })
+
+    // Cutting the list would leave out an operator the owner approved.
+    it('takes eight operators, and refuses nine', () => {
+        const by = (n: number) => ({ ...terms, operators: Array.from({ length: n }, (_, i) => BigInt(i + 1)) })
+        expect(grantCalls.update('42', by(8)).args.at(-1)).toEqual([1n, 2n, 3n, 4n, 5n, 6n, 7n, 8n])
+        for (const make of [() => grantCalls.update('42', by(9)), () => grantCalls.create('42', by(9), {})]) expect(make).toThrow(/at most 8/)
     })
 })
 

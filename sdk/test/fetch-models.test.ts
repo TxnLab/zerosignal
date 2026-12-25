@@ -99,6 +99,15 @@ describe('catalog routes', () => {
         expect(body.data[2]).toEqual({ id: 'bare', object: 'model', created: 0, owned_by: MODELS_OWNED_BY })
     })
 
+    // A payer on a spending grant is shown less than its registry holds.
+    it('lists the source’s own catalog rather than the registry’s, and knows no other model', async () => {
+        const catalog = { allModels: async () => ['b'], allModelDetails: async () => [] }
+        const f = openAIFetch(Object.assign(target(fleet()), { catalog }))
+        expect(((await (await f(`${BASE}/v1/models`)).json()) as { data: { id: string }[] }).data.map((m) => m.id)).toEqual(['b'])
+        expect((await f(`${BASE}/v1/models/b`)).status).toBe(200)
+        expect((await f(`${BASE}/v1/models/org/a`)).status).toBe(404)
+    })
+
     it('answers /models as an alias, and an id with a slash in it', async () => {
         const f = openAIFetch(target(fleet()))
         expect(((await (await f(`${BASE}/models`)).json()) as { data: unknown[] }).data).toHaveLength(3)

@@ -655,6 +655,12 @@ export class DiscoveryRegistry implements RegistryProvider {
         return aggregateModelGroups(this.#snap?.view.operators ?? [], this.#advertisableNow())
     }
 
+    /** advertisedOperators is the nodes allModels lists the models of. */
+    async advertisedOperators(signal?: AbortSignal): Promise<Operator[]> {
+        await this.#ensureFresh(signal)
+        return (this.#snap?.view.operators ?? []).filter(this.#advertisableNow()).map(copy)
+    }
+
     // One instant for every node an aggregate judges.
     #advertisableNow(): (op: Operator) => boolean {
         const now = this.#clock()

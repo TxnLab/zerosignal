@@ -7,6 +7,7 @@ package zs
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -58,6 +59,51 @@ func TestDynamicRegistry_AllModelsExcludesStaging(t *testing.T) {
 		if !want[m] {
 			t.Errorf("AllModels included %q, served only by a staging node", m)
 		}
+	}
+}
+
+// What a payer on a grant is listed is folded from AdvertisedOperators, so it
+// keeps to AllModels' gate, and hands out nodes the caller may cut down.
+func TestDynamicRegistry_AdvertisedOperatorsKeepToTheGate(t *testing.T) {
+	ids := func(ops []Operator) (out []uint64) {
+		for _, op := range ops {
+			out = append(out, op.ID)
+		}
+		return out
+	}
+	aged := reachableOp(3, "aged")
+	aged.Reachable, aged.ReachableAsOf = false, time.Now().Add(-2*time.Hour)
+	ops := []Operator{reachableOp(1, "m"), stagingOp(2, "staged"), aged}
+
+	reg := stagingRegistry(t, false, ops...)
+	got := reg.AdvertisedOperators(t.Context())
+	if !slices.Equal(ids(got), []uint64{1}) {
+		t.Fatalf("AdvertisedOperators = %v, want 1 alone", ids(got))
+	}
+	got[0].Models = nil
+	if m := reg.AllModels(t.Context()); !slices.Equal(m, []string{"m"}) {
+		t.Errorf("AllModels = %v after a caller cut its own copy", m)
+	}
+	if got := ids(stagingRegistry(t, true, ops...).AdvertisedOperators(t.Context())); !slices.Equal(got, []uint64{1, 2}) {
+		t.Errorf("with staging allowed: %v, want 1 and 2", got)
+	}
+
+	static, err := NewStaticRegistryProvider(ops)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(static.AdvertisedOperators(t.Context())); !slices.Equal(got, []uint64{1}) {
+		t.Errorf("a static registry's: %v, want 1 alone", got)
+	}
+
+	// As AllModels does, it refreshes a stale snapshot before it answers.
+	src := &fakeSource{ops: []Operator{reachableOp(4, "m")}}
+	stale, err := NewDynamicRegistryProvider(src, ops, DynamicRegistryConfig{RefreshInterval: time.Hour, RefreshTimeout: time.Second}, discardLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(stale.AdvertisedOperators(t.Context())); !slices.Equal(got, []uint64{4}) {
+		t.Errorf("a stale registry's: %v, want the 4 it has now", got)
 	}
 }
 
