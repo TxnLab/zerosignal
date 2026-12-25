@@ -321,7 +321,9 @@ type Config struct {
 	// busy re-sweep, the node's Retry-After included.
 	SweepDelay func(sweep int) time.Duration
 
-	// AllowStaging admits staging nodes. Development only.
+	// AllowStaging admits the nodes their operators flagged staging on chain.
+	// Without it they are not probed, relayed through or routed to.
+	// Development only.
 	AllowStaging bool
 	// SplitEquivalentModels keeps every wire id its own model. By default the
 	// catalog lists one model for the ids nodes serve as the same model (one

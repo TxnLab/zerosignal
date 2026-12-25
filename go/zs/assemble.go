@@ -303,6 +303,7 @@ func newDiscoverySource(cfg Config, deployment ticket.DeploymentID) *ChainOperat
 		TEEVerifier:        cfg.TEEVerifier,
 		Log:                cfg.Logger,
 		Privacy:            cfg.Privacy == PrivacyRelayRequired,
+		AllowStaging:       cfg.AllowStaging,
 	}
 }
 

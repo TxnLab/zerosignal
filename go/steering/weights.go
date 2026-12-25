@@ -49,9 +49,9 @@ type DigestClaim struct {
 // pick a villain.
 //
 // Pass every operator that advertises the model, not only this request's
-// candidates: a peer held out by price, staging, or the caller's preferences
-// still says something true about the model's bytes, and a narrow slice could
-// hand the lead to a liar.
+// candidates: a peer held out by price or the caller's preferences still says
+// something true about the model's bytes, and a narrow slice could hand the
+// lead to a liar.
 //
 // Digests compare ASCII-case-insensitively, so a pin hand-written in capitals
 // agrees with the digest it matches. Only ASCII folds: a digest is node-authored

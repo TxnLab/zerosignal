@@ -6,7 +6,8 @@
 // Command discovery reads the fleet the way a payer does, and pays nothing:
 // the operators and nodes registered in the escrow contract, each node's
 // details probe (models, protocol version, reachability) and TEE verdict,
-// and the models a payer would route to now.
+// and the models a payer would route to now. Nodes flagged staging are listed
+// but not probed, as for a payer that hasn't opted in to them.
 //
 //	go run ./examples/discovery
 //	go run ./examples/discovery -network testnet -direct
@@ -121,7 +122,7 @@ func run(network string, appID uint64, sender string, direct, verbose bool) erro
 
 func stagingTag(op zs.Operator) string {
 	if op.Staging {
-		return "  (staging)"
+		return "  (staging, not probed)"
 	}
 	return ""
 }

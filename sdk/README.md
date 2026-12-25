@@ -549,7 +549,9 @@ An app that renders a `DiscoveryRegistry` snapshot reads each node's row verdict
 which gates `allModels` and `/v1/models`) less the staging and signer-funding terms a picker
 filters on itself: `incompatible` for an answer on another wire major or with no version, `ok`
 while the node's answer stands (`answeredWithin`, the liveness half of `advertisable`),
-`probing` until the registry first tries the node, and `failing` after. `carryLapsesAt` says
+`probing` until the registry first tries the node, and `failing` after. Without `allowStaging`
+the registry never tries a staging node, which then reads `probing` for good, so drop those
+(`heldOutStaging`) before asking whether any node is still probing. `carryLapsesAt` says
 when the next carried answer leaves the window, so rows built from one snapshot can age while
 the registry publishes nothing. Pass the `discovery.maxCarryAge` the registry was built with; 0
 or less is the default, as the registry reads it. Dispatch does not consult the verdict: a node

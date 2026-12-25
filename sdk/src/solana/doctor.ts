@@ -413,6 +413,7 @@ export function rpcDoctorChain(cfg: ResolvedConfig, rpc: SolanaRpc, payer: Publi
                 latencyStateMax: cfg.discovery.latencyStateMax,
                 logger: cfg.logger,
                 clock: cfg.clock,
+                allowStaging: cfg.allowStaging,
             })
             const s = bound(signal, DISCOVERY_TIMEOUT_MS)
             const ops = await source.fetchChain(s)

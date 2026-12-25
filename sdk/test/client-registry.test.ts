@@ -41,6 +41,7 @@ import {
     type Signer,
     Wallet,
     type WalletOpener,
+    diagnose,
     isTeeAttested,
     memoryJournal,
     memoryStorage,
@@ -134,8 +135,9 @@ function fakeAlgod(refs: NodeRef[], o: FakeAlgodOptions = {}) {
                 'min-fee': 1000,
             })
         }
+        if (u.pathname === '/v2/status') return Response.json({ 'last-round': 1 })
         await gate?.(init?.signal)
-        const name = (k: string) => hex(Buffer.from(u.searchParams.get(k)!.replace(/^b64:/, ''), 'base64'))
+        const name =(k: string) => hex(Buffer.from(u.searchParams.get(k)!.replace(/^b64:/, ''), 'base64'))
         if (u.pathname === `/v2/applications/${APP}/boxes`) {
             const prefix = name('prefix')
             const page = [...boxes.keys()].filter((n) => n.startsWith(prefix)).sort()
@@ -333,6 +335,34 @@ describe('Client.create building the registry', () => {
         expect((await held.registry.allModels()).sort()).toEqual(['m-n1-1', 'm-n2-1'])
         const allowed = await clientOver(perNode, { privacy: 'direct', allowStaging: true }, { staging: [3] })
         expect((await allowed.registry.allModels()).sort()).toEqual(['m-n1-1', 'm-n2-1', 'm-n3-1'])
+    })
+
+    it('probes a staging node only under allowStaging', async () => {
+        for (const allowStaging of [false, true]) {
+            const { registry, net } = await clientOver(() => details(), { privacy: 'direct', allowStaging }, { staging: [R3.op] })
+            const ops = await registry.allOperators()
+            expect(ops.map((op) => [op.id, op.reachable])).toEqual([
+                [T.op, true],
+                [R2.op, true],
+                [R3.op, allowStaging],
+            ])
+            expect(net.calls.some((call) => call.target === host(R3))).toBe(allowStaging)
+        }
+    })
+
+    // The doctor builds its own source, so the setting has to reach it, or a
+    // payer using staging nodes is told every one is unreachable.
+    it('has the doctor probe a staging node only under allowStaging', async () => {
+        for (const allowStaging of [false, true]) {
+            vi.stubGlobal('fetch', fakeAlgod(FLEET, { staging: [R3.op] }).fetch)
+            const net = fleet(serve)
+            const address = algosdk.encodeAddress(new Uint8Array(32).fill(9))
+            const rep = await diagnose({ network: testnet(), fetch: net.fetch, disableTee: true, privacy: 'direct', allowStaging }, address)
+            expect(net.calls.some((call) => call.target === host(R3))).toBe(allowStaging)
+            expect(rep.checks.find((c) => c.id === 'operators')?.message).toBe(
+                allowStaging ? '3 of 3 nodes can serve a request' : '2 of 3 nodes can serve a request; the rest: 1 staging',
+            )
+        }
     })
 
     // A 9.13 node must present the bound signature for the payer's

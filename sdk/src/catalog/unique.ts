@@ -174,8 +174,8 @@ type AnyServing = AnyRow['servingOperators'][number]
  *
  * allRows is the WHOLE catalog and stays separate from candidateRows: the
  * weights vote runs over every node, as dispatch's does, since a node held out
- * as a target (staging, unattested, an unfunded signer) still says something
- * true about which bytes the model is.
+ * as a target (unattested, an unfunded signer) still says something true about
+ * which bytes the model is.
  *
  * A node whose probe hasn't resolved contributes no models, so a model appears
  * once some node serving it has answered.

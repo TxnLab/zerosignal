@@ -71,7 +71,7 @@ import { DEFAULT_DEMAND_MAX, ModelDemand, selectProbeSet } from '../catalog/prob
 import { answeredWithin } from '../catalog/reachability.js'
 import { type Discovery, defaults } from '../config.js'
 import { quietLogger } from '../log.js'
-import { type BuiltinToolDef, type Operator, refOf, sealRecipientOf } from '../operator.js'
+import { type BuiltinToolDef, type Operator, heldOutStaging, refOf, sealRecipientOf } from '../operator.js'
 import type { RegistryProvider } from '../parts.js'
 import { type Clock, type LogAttrs, type Logger, type StorageAdapter, discardLogger } from '../ports.js'
 import { MAX_TIMER_MS, untilAborted } from '../sleep.js'
@@ -439,16 +439,21 @@ export class DiscoveryRegistry implements RegistryProvider {
     }
 
     // Go's selectProbeSet: the bounded probe set, advancing the sweep cursor.
+    // Held-out staging nodes are left out: the source probes none, so one
+    // picked here would waste its slot, and as a node no refresh ever tries it
+    // would be picked every cycle.
     #selectProbeSet(ops: readonly Operator[]): Set<string> | null {
-        const nodes = ops.map((op) => ({
-            op: op.id,
-            node: op.nodeId,
-            ttftEwmaMs: op.metrics.latencyEwmaMs,
-            tokensPerSecEwma: op.metrics.tokensPerSecEwma,
-            models: op.models,
-            lastRefreshAt: op.lastRefreshAt,
-            reachableAsOf: op.reachableAsOf,
-        }))
+        const nodes = ops
+            .filter((op) => !heldOutStaging(op, this.#allowStaging))
+            .map((op) => ({
+                op: op.id,
+                node: op.nodeId,
+                ttftEwmaMs: op.metrics.latencyEwmaMs,
+                tokensPerSecEwma: op.metrics.tokensPerSecEwma,
+                models: op.models,
+                lastRefreshAt: op.lastRefreshAt,
+                reachableAsOf: op.reachableAsOf,
+            }))
         const { probe, cursor } = selectProbeSet(nodes, this.#demand.snapshot(), this.#probeBudget, this.#targetTopK, this.#sweepCursor)
         this.#sweepCursor = cursor
         return probe === null ? null : new Set(probe.map((n) => nodeRefString({ op: n.op, node: n.node })))
@@ -614,9 +619,9 @@ export class DiscoveryRegistry implements RegistryProvider {
     }
 
     /**
-     * allOperators is every node, staging ones included: a relay forwards
-     * bytes and runs no inference, so a staging node is a good hop, and
-     * leaving it out would shrink the pool relay diffusion depends on.
+     * allOperators is the fleet as registered, staging nodes included, which a
+     * host may list whole. Without allowStaging those were never probed, and
+     * the relay pool leaves them out.
      */
     async allOperators(signal?: AbortSignal): Promise<Operator[]> {
         await this.#ensureFresh(signal)
@@ -799,7 +804,7 @@ function withoutCarriedCaps(op: Operator): Operator {
  * between its probes.
  */
 export function advertisable(op: Operator, nowMs: number, allowStaging: boolean, maxCarryAge: number): boolean {
-    if ((op.staging && !allowStaging) || !protoVersionCompatible(op.protoVersion) || signerUnderfunded(op)) return false
+    if (heldOutStaging(op, allowStaging) || !protoVersionCompatible(op.protoVersion) || signerUnderfunded(op)) return false
     return answeredWithin(op, nowMs, maxCarryAge)
 }
 

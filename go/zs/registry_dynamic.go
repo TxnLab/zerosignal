@@ -475,8 +475,18 @@ func (p *DynamicRegistryProvider) fetchAndProbe(ctx context.Context, prev *regis
 // and new models get discovered. With a budget of 4 or more, at least a quarter
 // of it is reserved for the sweep so coverage always progresses even under
 // heavy demand; demand and unknown nodes share the rest, demand first.
+//
+// Held-out staging nodes are left out: the source probes none, so one picked
+// here would waste its slot, and as a node no refresh ever tries it would be
+// picked by (2) every cycle.
 func (p *DynamicRegistryProvider) selectProbeSet(ops []Operator) map[NodeRef]bool {
-	set, cursor := probeSelection(ops, p.snapshotDemand(), p.probeBudget, p.targetTopK, p.sweepCursor)
+	probeable := make([]Operator, 0, len(ops))
+	for _, op := range ops {
+		if !HeldOutStaging(op, p.allowStaging) {
+			probeable = append(probeable, op)
+		}
+	}
+	set, cursor := probeSelection(probeable, p.snapshotDemand(), p.probeBudget, p.targetTopK, p.sweepCursor)
 	p.sweepCursor = cursor
 	return set
 }
@@ -1004,12 +1014,10 @@ func (p *DynamicRegistryProvider) AllModelDetails(ctx context.Context) []inject.
 // caller can iterate without holding a reference into the registry's
 // internal state.
 //
-// Deliberately NOT staging-filtered, unlike the aggregates above: the proxy
-// builds its relay pool from this (Server.relayPool), and SPEC's staging gate
-// covers target selection only — a relay forwards bytes and runs no inference, so
-// a staging node is a perfectly good hop and excluding it would shrink the pool
-// SPEC §3f diffusion depends on. Callers that want the payer-facing production
-// view apply zs.allow_staging themselves; handleOperators does.
+// Deliberately NOT staging-filtered, unlike the aggregates above: this is the
+// fleet as registered, which a host may list whole. A held-out staging node in
+// it was never probed. Callers that want the payer's production view apply
+// HeldOutStaging themselves, as Client.relayPool and handleOperators do.
 func (p *DynamicRegistryProvider) AllOperators(ctx context.Context) []Operator {
 	p.ensureFresh(ctx)
 	snap := p.snap.Load()

@@ -212,8 +212,9 @@ export function operatorsVerdict(
     coin: string,
 ): [DoctorStatus, string] {
     // A relay must belong to another owner, so a fleet of one owner has none
-    // to probe through, and its nodes read as unreachable for that alone.
-    const oneOwner = new Set(nodes.map((n) => n.owner)).size === 1
+    // to probe through, and its nodes read as unreachable for that alone. A
+    // held-out staging node relays nothing, so its owner doesn't count.
+    const oneOwner = new Set(nodes.filter((n) => !n.staging || allowStaging).map((n) => n.owner)).size === 1
     let usable = 0
     let noRelay = 0
     let unreachable = 0
@@ -223,12 +224,14 @@ export function operatorsVerdict(
     let staging = 0
     let unfunded = 0
     for (const n of nodes) {
-        if (!n.reachable && relayRequired && oneOwner) noRelay++
+        // First: a held-out staging node is never probed, so the checks below
+        // would call it unreachable.
+        if (n.staging && !allowStaging) staging++
+        else if (!n.reachable && relayRequired && oneOwner) noRelay++
         else if (!n.reachable) unreachable++
         else if (!protoVersionCompatible(n.protoVersion)) incompatible++
         else if (granted && !opensFromGrants(n.protoVersion)) grantless++
         else if (n.unapproved) unapproved++
-        else if (n.staging && !allowStaging) staging++
         else if (signerUnderfunded(n)) unfunded++
         else usable++
     }
@@ -457,6 +460,7 @@ function algodDoctorChain(cfg: ResolvedConfig, address: string): DoctorChain {
                 latencyStateMax: cfg.discovery.latencyStateMax,
                 logger: cfg.logger,
                 clock: cfg.clock,
+                allowStaging: cfg.allowStaging,
             })
             const bound = AbortSignal.timeout(DISCOVERY_TIMEOUT_MS)
             const s = signal ? AbortSignal.any([signal, bound]) : bound

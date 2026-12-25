@@ -34,17 +34,19 @@ func relayPoolOf(t *testing.T, allowStaging bool, ops ...Operator) int {
 	return len(s.relayPool(context.Background()))
 }
 
-// TestRelayPoolKeepsStagingNodes is the consumer-side half of the hard
-// constraint (the provider-side half is
-// TestDynamicRegistry_AllOperatorsKeepsStagingForRelayUse). proto/SPEC.md: the
-// staging flag "gates TARGET selection only. Staging nodes remain usable as
-// relays, since a relay forwards bytes and runs no inference." Pinning it at both
-// layers means neither a provider refactor nor a "filter everywhere in the
-// caller" refactor can shrink the relay pool quietly.
-func TestRelayPoolKeepsStagingNodes(t *testing.T) {
+// SPEC.md § 3f "Staging gate": a payer that hasn't opted in sends a staging node
+// nothing, relayed requests included. The registry lists staging nodes either
+// way (TestDynamicRegistry_AllOperatorsKeepsStaging), so the pool is where they
+// are held out.
+func TestRelayPoolHoldsOutStagingNodes(t *testing.T) {
 	staging := func(op *Operator) { op.Staging = true }
-	if n := relayPoolOf(t, false, relayPoolOp(1, staging), relayPoolOp(2, staging)); n != 2 {
-		t.Fatalf("relayPool = %d nodes, want 2 — staging nodes are still valid relay hops", n)
+	production := func(*Operator) {}
+	ops := []Operator{relayPoolOp(1, staging), relayPoolOp(2, production)}
+	if n := relayPoolOf(t, false, ops...); n != 1 {
+		t.Errorf("relayPool = %d nodes, want only the production one", n)
+	}
+	if n := relayPoolOf(t, true, ops...); n != 2 {
+		t.Errorf("relayPool with AllowStaging = %d nodes, want both", n)
 	}
 }
 
