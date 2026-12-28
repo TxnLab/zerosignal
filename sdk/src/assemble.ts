@@ -120,6 +120,7 @@ export function buildDiscovery(
         logger: cfg.logger,
         clock: cfg.clock,
         deployment,
+        allowStaging: cfg.allowStaging,
     })
     const registry = new DiscoveryRegistry({
         source,

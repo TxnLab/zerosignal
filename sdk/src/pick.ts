@@ -30,7 +30,7 @@ import { goDecodeUTF8, goQuote, wellFormed } from './gotext.js'
 import { binaryOf } from './multipart.js'
 import type { Rail } from './network.js'
 import { signerFloorText } from './rail.js'
-import { type Operator, isTeeAttested, isTeeEnclaveOnly, refOf, selectionOf } from './operator.js'
+import { type Operator, heldOutStaging, isTeeAttested, isTeeEnclaveOnly, refOf, selectionOf } from './operator.js'
 import type { RegistryProvider } from './parts.js'
 import type { LogAttrs, Logger } from './ports.js'
 import type { TargetBackoffStore } from './routing/backoff.js'
@@ -639,6 +639,10 @@ function logRanking(
  * unreachable, which moves it to the fallback tier rather than out. Built
  * once per sweep, so a relay that crosses the threshold mid-sweep keeps its
  * tier until the next one.
+ *
+ * A held-out staging node is dropped too: production traffic stays off a node
+ * its operator is still testing, forwarded or served. Discovery doesn't probe
+ * one either, so kept here it would sit in the fallback tier.
  */
 export async function relayPool(deps: PickDeps, signal?: AbortSignal): Promise<SelectionOperator[]> {
     // Go's AllOperators cannot fail: a registry that can't list is an empty
@@ -652,7 +656,7 @@ export async function relayPool(deps: PickDeps, signal?: AbortSignal): Promise<S
     }
     const out: SelectionOperator[] = []
     for (const op of all) {
-        if (excluded(deps, op)) continue
+        if (excluded(deps, op) || heldOutStaging(op, deps.allowStaging)) continue
         const sel = selectionOf(op)
         if (deps.relayReputation?.relayDownranked(refOf(op))) sel.reachable = false
         out.push(sel)

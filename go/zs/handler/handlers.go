@@ -413,10 +413,7 @@ func (s *Server) handleDetails(w http.ResponseWriter, r *http.Request) {
 // /v1/models and the aggregate /v1/zs/details — this is the directory the ids in
 // a `provider` routing preference come from, so listing a node here that
 // selection then refuses would offer an id that can never be honored. The filter
-// is applied HERE rather than in AllOperators because the relay pool is built
-// from that method and a staging node is still a valid relay hop; the accepted
-// consequence is that a staging node the proxy is actively relaying through does
-// not appear on this endpoint while the knob is off.
+// is applied HERE because AllOperators is the fleet as registered.
 func (s *Server) handleOperators(w http.ResponseWriter, r *http.Request) {
 	type modelEntry struct {
 		ID               string   `json:"id"`

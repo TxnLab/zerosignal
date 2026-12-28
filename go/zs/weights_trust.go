@@ -92,10 +92,11 @@ func contradictsWeightsConsensus(op Operator, model, consensus string) bool {
 // — a weights claim carries none, so it can't reach that bar.
 //
 // `evidence` is the wider operator set the consensus is computed over, not just
-// the candidates: a peer held out of this request by price ceiling, staging, or
-// the caller's provider prefs still says something true about which bytes the
+// the candidates: a peer held out of this request by price ceiling or the
+// caller's provider prefs still says something true about which bytes the
 // model is, and narrowing the vote to the candidate set would let a small
-// eligible slice hand the lead to a liar.
+// eligible slice hand the lead to a liar. A held-out staging node is never
+// probed, so it has no digest to add.
 //
 // `preferred`, when non-nil, is exempt — reserved for a genuine SESSION
 // CONTINUATION pin, where the pinned node is the only correct route (the

@@ -41,7 +41,9 @@ export function answeredWithin(op: ReachabilityFields, nowMs: number, maxCarryAg
  * registry's advertisable gate less its staging and signer-funding terms,
  * which a picker applies as filters of its own. Whether a node has been tried
  * is the registry's own record, so a registry built anew reads every node it
- * has not tried as probing.
+ * has not tried as probing. One the source holds out as staging it never
+ * tries, so filter by heldOutStaging before asking whether any node is still
+ * probing.
  *
  * A node that has answered speaks our wire major or is `incompatible`, an
  * answer with no version included, as the registry refuses one. Otherwise it

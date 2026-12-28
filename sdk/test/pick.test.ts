@@ -785,9 +785,10 @@ describe('pickCandidates', () => {
 })
 
 describe('relayPool', () => {
-    it('keeps staging and underfunded nodes, which relay without serving', async () => {
-        const pool = await relayPool(deps([op(1, { staging: true }), op(2, { signerSpendableMicroAlgos: 0 })]))
-        expect(pool.map((s) => s.id)).toEqual([1, 2])
+    it('keeps an underfunded node, which pays no fee to relay, and a staging one only under allowStaging', async () => {
+        const ops = [op(1, { staging: true }), op(2, { signerSpendableMicroAlgos: 0 })]
+        expect((await relayPool(deps(ops))).map((s) => s.id)).toEqual([2])
+        expect((await relayPool(deps(ops, { allowStaging: true }))).map((s) => s.id)).toEqual([1, 2])
     })
 
     it('is empty when the registry cannot list, as Go, whose list cannot fail', async () => {

@@ -144,8 +144,17 @@ type ChainOperatorSource struct {
 	// protocol, or sits in its /16) is skipped, cold or warm.
 	Privacy bool
 
-	// reachMu guards lastReachable.
+	// AllowStaging opts in to nodes their operator flagged staging on chain
+	// (Config.AllowStaging). False, the default, neither probes them nor
+	// routes a probe through one. They are still returned, never probed, so
+	// a host can list them.
+	AllowStaging bool
+
+	// reachMu guards lastReachable and warnedAt.
 	reachMu sync.Mutex
+	// warnedAt is when each node that has not answered since was last warned
+	// about, by how its probe failed: see failureLevel.
+	warnedAt map[NodeRef]map[probeOutcome]time.Time
 	// lastReachable remembers each node's most recent probe outcome across
 	// refresh cycles (the per-cycle records start fresh with Reachable=false).
 	// In privacy mode it lets the relay-candidate set prefer relays that were
@@ -329,6 +338,34 @@ func (s *ChainOperatorSource) recordReachable(ref NodeRef, reachable bool) {
 		s.lastReachable = make(map[NodeRef]bool)
 	}
 	s.lastReachable[ref] = reachable
+	if reachable {
+		delete(s.warnedAt, ref)
+	}
+}
+
+// repeatWarnInterval is how often a node whose probes keep failing the same way
+// is warned about again.
+const repeatWarnInterval = time.Hour
+
+// failureLevel is the level to log ref's failed probe at: a warning for the
+// first failure of its kind since the node last answered, then for one per
+// repeatWarnInterval, and debug for the rest. A node can stay down for days,
+// and a warning at every refresh would bury the next one to go. The kinds are
+// apart so that relays failing doesn't hide the node itself going down.
+func (s *ChainOperatorSource) failureLevel(ref NodeRef, outcome probeOutcome, now time.Time) slog.Level {
+	s.reachMu.Lock()
+	defer s.reachMu.Unlock()
+	if last, ok := s.warnedAt[ref][outcome]; ok && now.Sub(last) < repeatWarnInterval {
+		return slog.LevelDebug
+	}
+	if s.warnedAt == nil {
+		s.warnedAt = make(map[NodeRef]map[probeOutcome]time.Time)
+	}
+	if s.warnedAt[ref] == nil {
+		s.warnedAt[ref] = make(map[probeOutcome]time.Time)
+	}
+	s.warnedAt[ref][outcome] = now
+	return slog.LevelWarn
 }
 
 // Fetch implements OperatorSource. Runs the chain read and the
@@ -539,6 +576,9 @@ func (s *ChainOperatorSource) enrich(ctx context.Context, operators []Operator, 
 		if probeSet != nil && !probeSet[RefOf(operators[i])] {
 			continue
 		}
+		if HeldOutStaging(operators[i], s.AllowStaging) {
+			continue
+		}
 		wg.Add(1)
 		sem <- struct{}{}
 		go func(i int) {
@@ -587,16 +627,22 @@ func (s *ChainOperatorSource) probeDeps() (*DetailsClient, *AttestationClient, *
 // Seeding the full version is a live trap: at 9.1 every never-probed relay
 // would read as wire.RelayHopHeader-capable and its first code-less 5xx would
 // be charged to it for omitting a header nobody had established it could set.
+//
+// A held-out staging node is left out altogether: never probed, it would
+// otherwise sit in the fallback tier a cold start draws from.
 func (s *ChainOperatorSource) buildSelAll(operators []Operator) []selection.Operator {
-	selAll := make([]selection.Operator, len(operators))
+	selAll := make([]selection.Operator, 0, len(operators))
 	for i := range operators {
+		if HeldOutStaging(operators[i], s.AllowStaging) {
+			continue
+		}
 		sel := operators[i].Selection()
 		if sel.ProtoVersion == "" {
 			sel.ProtoVersion = wire.BootstrapProtoVersion()
 		}
 		ref := RefOf(operators[i])
 		sel.Reachable = s.recallReachable(ref) && !s.RelayDownranked(ref)
-		selAll[i] = sel
+		selAll = append(selAll, sel)
 	}
 	return selAll
 }
@@ -636,14 +682,15 @@ func (s *ChainOperatorSource) probeOne(ctx context.Context, client *DetailsClien
 				slog.Uint64("node_id", op.NodeID),
 				slog.Any("err", err))
 		case probeHopFailed:
-			log.Warn("operator details probe: all relay hops failed this cycle; target status unknown",
+			log.LogAttrs(ctx, s.failureLevel(RefOf(*op), outcome, now),
+				"operator details probe: all relay hops failed this cycle; target status unknown",
 				slog.Uint64("operator_id", op.ID),
 				slog.Uint64("node_id", op.NodeID),
 				slog.String("base_url", op.BaseURL),
 				slog.Any("err", err),
 			)
 		default:
-			log.Warn("operator details probe failed",
+			log.LogAttrs(ctx, s.failureLevel(RefOf(*op), outcome, now), "operator details probe failed",
 				slog.Uint64("operator_id", op.ID),
 				slog.Uint64("node_id", op.NodeID),
 				slog.String("base_url", op.BaseURL),

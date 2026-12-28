@@ -237,13 +237,15 @@ since zs-node has no Solana register command.
 ## Releasing
 
 Go, `@txnlab/zs-proto` and the `@txnlab/zerosignal` SDK release in lockstep: one version
-number, all three tags on the same commit. Three commands do it:
+number, all three tags on the same commit. Four commands do it:
 
 ```bash
 make release-pr VERSION=X.Y.Z   # version commit on release/vX.Y.Z, pushed, PR opened
 # squash-merge the PR
 make release-tag                # tags the version commit, after a y/N confirmation
 make release-status             # tags, release.yml runs, npm, Go module
+# approve both packages on npm
+make release-announce           # posts it to Discord, after a y/N confirmation
 ```
 
 What they do, step by step:
@@ -272,6 +274,17 @@ What they do, step by step:
    Packages* tab on npmjs.com or with `npm stage approve <id>`. Only then is it installable.
    Approve `@txnlab/zs-proto` first: the SDK can't be installed until the version it pins is.
    If the zs-proto job failed, reject the staged SDK too.
+5. `release-announce` posts the release to the ZeroSignal **#releases** Discord channel, where
+   zs-proxy and zs-node announce theirs. It is a step of its own because the approval in step 4
+   starts nothing here, and it refuses until npm serves both packages and the module proxy serves
+   the Go module. The post lists the titles of the commits since the last `go/v*` tag, without
+   version and dependency bumps, and you see it before you confirm. It announces `main`'s
+   version; `VERSION=X.Y.Z` names another. Running it twice posts twice.
+
+`release-announce` reads the channel's webhook, `https://discord.com/api/webhooks/<ID>/<TOKEN>`,
+as `DISCORD_WEBHOOK_ID` and `DISCORD_WEBHOOK_TOKEN` from the environment or from a gitignored
+`.env.release` in the repo root; the environment wins when it sets both. It is the file zs-proxy
+and zs-node releases read, so a copy of theirs works.
 
 A new package needs a one-time setup before its first tag: npmjs.com lets a trusted publisher be
 added only to a package that exists, so publish its first version by hand with

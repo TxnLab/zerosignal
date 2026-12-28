@@ -249,7 +249,10 @@ export interface Config {
      */
     sweepDelay?: (sweep: number) => number
 
-    /** Development only. */
+    /**
+     * Admits the nodes their operators flagged staging on chain. Without it
+     * they are not probed, relayed through or routed to. Development only.
+     */
     allowStaging?: boolean
     /**
      * Keep every wire id its own model. By default the catalog lists one model
@@ -285,9 +288,9 @@ export interface Config {
      * storage, reserveTimeout, allowPrivateHosts) do not reach it. A built
      * registry is the Client's, which close stops; a supplied one is the
      * caller's, which may share it across Clients and stops it itself. A
-     * supplied registry must apply the same staging gate as allowStaging: it
-     * lists staging nodes, as Go's does, and routing holds them out as
-     * targets unless allowStaging, while the relay pool keeps them.
+     * supplied registry, and the source it probes with, must apply the same
+     * staging gate as allowStaging: allOperators lists staging nodes, as Go's
+     * does, and routing uses them as targets or relays only under it.
      */
     registry?: RegistryProvider
     reserveClient?: ReserveClient

@@ -7,6 +7,8 @@ sdk/*.tgz
 .claude/
 ts/*.tgz
 /go/zschat
+# The Discord webhook `make release-announce` posts to.
+/.env.release
 # What the examples write when run.
 examples/*/dist/
 examples/*/catalog.json*

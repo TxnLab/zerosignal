@@ -258,14 +258,21 @@ func DoctorChecks(r DoctorReadings) []DoctorCheck {
 // a signing account runs short of, and granted is whether a spending grant pays.
 func operatorsVerdict(nodes []DoctorNode, relayRequired, allowStaging, granted bool, coin string) (DoctorStatus, string) {
 	// A relay must belong to another owner, so a fleet of one owner has none
-	// to probe through, and its nodes read as unreachable for that alone.
+	// to probe through, and its nodes read as unreachable for that alone. A
+	// held-out staging node relays nothing, so its owner doesn't count.
 	owners := map[string]bool{}
 	for _, n := range nodes {
-		owners[n.Owner] = true
+		if !n.Staging || allowStaging {
+			owners[n.Owner] = true
+		}
 	}
 	var usable, noRelay, unreachable, incompatible, grantless, unapproved, staging, unfunded int
 	for _, n := range nodes {
 		switch {
+		// First: a held-out staging node is never probed, so the checks below
+		// would call it unreachable.
+		case n.Staging && !allowStaging:
+			staging++
 		case !n.Reachable && relayRequired && len(owners) == 1:
 			noRelay++
 		case !n.Reachable:
@@ -276,8 +283,6 @@ func operatorsVerdict(nodes []DoctorNode, relayRequired, allowStaging, granted b
 			grantless++
 		case n.Unapproved:
 			unapproved++
-		case n.Staging && !allowStaging:
-			staging++
 		case selection.SignerReadingsUnderfunded(n.SignerSpendable, n.SignerSpendableLamports):
 			unfunded++
 		default:

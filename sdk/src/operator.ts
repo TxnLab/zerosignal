@@ -232,6 +232,15 @@ export function refOf(o: Pick<Operator, 'id' | 'nodeId'>): NodeRef {
 }
 
 /**
+ * heldOutStaging is whether op is a node its operator flagged staging on chain
+ * that the payer has not opted in to: not probed, not relayed through, not
+ * listed on the discovery aggregates. Go's HeldOutStaging.
+ */
+export function heldOutStaging(op: Pick<Operator, 'staging'>, allowStaging: boolean): boolean {
+    return op.staging && !allowStaging
+}
+
+/**
  * isTeeAttested is whether a node counts as TEE-attested for routing: its
  * verdict passed AND rested on both reference checks. Mirrors Go's
  * TEEStatus.Attested, pinned by operator_vectors.json.

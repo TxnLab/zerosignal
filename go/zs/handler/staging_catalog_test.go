@@ -373,18 +373,13 @@ func detailsModelIDs(t *testing.T, s *Server) map[string]bool {
 	return ids
 }
 
-// proto/SPEC.md: the staging flag "gates TARGET selection only. Staging nodes
-// remain usable as relays, since a relay forwards bytes and runs no
-// inference." The relay pool keeping them is pinned in zs
-// (TestRelayPoolKeepsStagingNodes); this is the payer-facing directory, which
-// hides them.
+// The registry lists staging nodes whatever the setting, so the payer-facing
+// directory has to hide them itself.
 func TestOperatorsDirectoryHidesStagingNodes(t *testing.T) {
 	s := catalogServer(t, false,
 		catalogOp(1, "staging-only", true),
 		catalogOp(2, "staging-only", true),
 	)
-	// The payer-facing directory hides them while relaying keeps them, so this
-	// is the deliberate asymmetry rather than a missing filter.
 	if ops := operatorsPayload(t, s); len(ops) != 0 {
 		t.Fatalf("/v1/zs/operators = %d entries, want 0 while allow_staging is off", len(ops))
 	}

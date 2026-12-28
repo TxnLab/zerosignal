@@ -3102,10 +3102,17 @@ func (s *Client) relayHopFor(ctx context.Context, target Operator, usePrivacy bo
 // between sweeps, so a relay proven dead early doesn't ride the full 60s window
 // at full weight. The latency weighting is NOT frozen even within a sweep —
 // relayHopForPool's latencyOf reads the live store per candidate.
+//
+// A held-out staging node is dropped: production traffic stays off a node its
+// operator is still testing, forwarded or served. Discovery doesn't probe one
+// either, so kept here it would sit in the fallback tier.
 func (s *Client) relayPool(ctx context.Context) []selection.Operator {
 	all := s.registryProvider.AllOperators(ctx)
 	sel := make([]selection.Operator, 0, len(all))
 	for _, op := range all {
+		if HeldOutStaging(op, s.cfg.AllowStaging) {
+			continue
+		}
 		// Proven-malicious node: a true DROP, not RelayDownranked's soft demote to
 		// the fallback tier. A node that tried to take the payer's account or
 		// overcharge is not trusted to forward traffic either (see

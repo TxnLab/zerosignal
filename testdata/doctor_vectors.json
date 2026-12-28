@@ -2280,6 +2280,231 @@
       ]
     },
     {
+      "name": "only staging, never probed",
+      "readings": {
+        "network": "testnet",
+        "address": "AEBAGBAFAYDQQCIKBMGA2DQPCAIREEYUCULBOGAZDINRYHI6D4QDTYK3BA",
+        "slots": "10",
+        "relayRequired": true,
+        "allowStaging": false,
+        "lastRound": "51234567",
+        "minFee": "1000",
+        "escrowAppId": "765860477",
+        "ticketMbr": "115000",
+        "quotaDue": "0",
+        "usdcAssetId": "10458941",
+        "escrowPaused": false,
+        "amount": "5000000",
+        "minBalance": "471000",
+        "usdcOptedIn": true,
+        "usdcBalance": "2500000",
+        "poolOptedIn": true,
+        "algoBalance": "1150000",
+        "openTickets": "2",
+        "nodes": [
+          {
+            "owner": "OWNER-A",
+            "reachable": false,
+            "protoVersion": "",
+            "staging": true
+          },
+          {
+            "owner": "OWNER-B",
+            "reachable": false,
+            "protoVersion": "",
+            "staging": true
+          }
+        ]
+      },
+      "checks": [
+        {
+          "id": "algod",
+          "status": "pass",
+          "message": "algod on testnet answers at round 51234567"
+        },
+        {
+          "id": "escrow",
+          "status": "pass",
+          "message": "escrow app 765860477: 0.115 ALGO per ticket, USDC asset 10458941"
+        },
+        {
+          "id": "algo",
+          "status": "pass",
+          "message": "AEBAGBAFAYDQQCIKBMGA2DQPCAIREEYUCULBOGAZDINRYHI6D4QDTYK3BA holds 5 ALGO, 4.529 spendable"
+        },
+        {
+          "id": "usdc_opt_in",
+          "status": "pass",
+          "message": "opted in to USDC (asset 10458941)"
+        },
+        {
+          "id": "usdc_balance",
+          "status": "pass",
+          "message": "holds 2.5 USDC"
+        },
+        {
+          "id": "prepaid_pool",
+          "status": "pass",
+          "message": "1.15 ALGO deposited, backing 10 of 10 tickets, 2 in use"
+        },
+        {
+          "id": "operators",
+          "status": "fail",
+          "message": "no node can serve a request: 2 staging"
+        }
+      ]
+    },
+    {
+      "name": "one operator and another's staging node under relay privacy",
+      "readings": {
+        "network": "testnet",
+        "address": "AEBAGBAFAYDQQCIKBMGA2DQPCAIREEYUCULBOGAZDINRYHI6D4QDTYK3BA",
+        "slots": "10",
+        "relayRequired": true,
+        "allowStaging": false,
+        "lastRound": "51234567",
+        "minFee": "1000",
+        "escrowAppId": "765860477",
+        "ticketMbr": "115000",
+        "quotaDue": "0",
+        "usdcAssetId": "10458941",
+        "escrowPaused": false,
+        "amount": "5000000",
+        "minBalance": "471000",
+        "usdcOptedIn": true,
+        "usdcBalance": "2500000",
+        "poolOptedIn": true,
+        "algoBalance": "1150000",
+        "openTickets": "2",
+        "nodes": [
+          {
+            "owner": "OWNER-A",
+            "reachable": false,
+            "protoVersion": "9.16",
+            "staging": false
+          },
+          {
+            "owner": "OWNER-B",
+            "reachable": false,
+            "protoVersion": "",
+            "staging": true
+          }
+        ]
+      },
+      "checks": [
+        {
+          "id": "algod",
+          "status": "pass",
+          "message": "algod on testnet answers at round 51234567"
+        },
+        {
+          "id": "escrow",
+          "status": "pass",
+          "message": "escrow app 765860477: 0.115 ALGO per ticket, USDC asset 10458941"
+        },
+        {
+          "id": "algo",
+          "status": "pass",
+          "message": "AEBAGBAFAYDQQCIKBMGA2DQPCAIREEYUCULBOGAZDINRYHI6D4QDTYK3BA holds 5 ALGO, 4.529 spendable"
+        },
+        {
+          "id": "usdc_opt_in",
+          "status": "pass",
+          "message": "opted in to USDC (asset 10458941)"
+        },
+        {
+          "id": "usdc_balance",
+          "status": "pass",
+          "message": "holds 2.5 USDC"
+        },
+        {
+          "id": "prepaid_pool",
+          "status": "pass",
+          "message": "1.15 ALGO deposited, backing 10 of 10 tickets, 2 in use"
+        },
+        {
+          "id": "operators",
+          "status": "fail",
+          "message": "no node can serve a request: 1 with no relay of another operator, 1 staging"
+        }
+      ]
+    },
+    {
+      "name": "one operator and another's staging node, staging allowed",
+      "readings": {
+        "network": "testnet",
+        "address": "AEBAGBAFAYDQQCIKBMGA2DQPCAIREEYUCULBOGAZDINRYHI6D4QDTYK3BA",
+        "slots": "10",
+        "relayRequired": true,
+        "allowStaging": true,
+        "lastRound": "51234567",
+        "minFee": "1000",
+        "escrowAppId": "765860477",
+        "ticketMbr": "115000",
+        "quotaDue": "0",
+        "usdcAssetId": "10458941",
+        "escrowPaused": false,
+        "amount": "5000000",
+        "minBalance": "471000",
+        "usdcOptedIn": true,
+        "usdcBalance": "2500000",
+        "poolOptedIn": true,
+        "algoBalance": "1150000",
+        "openTickets": "2",
+        "nodes": [
+          {
+            "owner": "OWNER-A",
+            "reachable": false,
+            "protoVersion": "9.16",
+            "staging": false
+          },
+          {
+            "owner": "OWNER-B",
+            "reachable": false,
+            "protoVersion": "",
+            "staging": true
+          }
+        ]
+      },
+      "checks": [
+        {
+          "id": "algod",
+          "status": "pass",
+          "message": "algod on testnet answers at round 51234567"
+        },
+        {
+          "id": "escrow",
+          "status": "pass",
+          "message": "escrow app 765860477: 0.115 ALGO per ticket, USDC asset 10458941"
+        },
+        {
+          "id": "algo",
+          "status": "pass",
+          "message": "AEBAGBAFAYDQQCIKBMGA2DQPCAIREEYUCULBOGAZDINRYHI6D4QDTYK3BA holds 5 ALGO, 4.529 spendable"
+        },
+        {
+          "id": "usdc_opt_in",
+          "status": "pass",
+          "message": "opted in to USDC (asset 10458941)"
+        },
+        {
+          "id": "usdc_balance",
+          "status": "pass",
+          "message": "holds 2.5 USDC"
+        },
+        {
+          "id": "prepaid_pool",
+          "status": "pass",
+          "message": "1.15 ALGO deposited, backing 10 of 10 tickets, 2 in use"
+        },
+        {
+          "id": "operators",
+          "status": "fail",
+          "message": "no node can serve a request: 2 unreachable"
+        }
+      ]
+    },
+    {
       "name": "one operator under relay privacy",
       "readings": {
         "network": "testnet",
@@ -2592,7 +2817,7 @@
         {
           "id": "operators",
           "status": "pass",
-          "message": "1 of 4 nodes can serve a request; the rest: 1 unreachable, 1 on an incompatible protocol version, 1 staging"
+          "message": "1 of 4 nodes can serve a request; the rest: 3 staging"
         }
       ]
     },
@@ -3555,7 +3780,7 @@
         {
           "id": "operators",
           "status": "fail",
-          "message": "no node can serve a request: 1 on an incompatible protocol version, 2 too old to take a spending grant, 1 of an operator the grant doesn't approve"
+          "message": "no node can serve a request: 1 on an incompatible protocol version, 2 too old to take a spending grant, 1 staging"
         }
       ]
     },
@@ -7017,7 +7242,7 @@
         {
           "id": "operators",
           "status": "fail",
-          "message": "no node can serve a request: 1 on an incompatible protocol version, 2 too old to take a spending grant, 1 of an operator the grant doesn't approve"
+          "message": "no node can serve a request: 1 on an incompatible protocol version, 2 too old to take a spending grant, 1 staging"
         }
       ]
     },

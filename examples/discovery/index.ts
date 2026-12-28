@@ -87,7 +87,8 @@ const row = (op: Operator) => {
     const tee = op.tee === undefined ? '-' : isTeeAttested(op) ? 'attested' : `unattested (${op.tee.failureTag || 'checks'})`
     return {
         node: `${op.id}/${op.nodeId}`,
-        reachability: reachabilityOf(op, now, discovery.maxCarryAge),
+        // Without allowStaging the source never probes a staging node.
+        reachability: op.staging ? 'not probed' : reachabilityOf(op, now, discovery.maxCarryAge),
         version: op.protoVersion || '-',
         tee,
         staging: op.staging ? 'yes' : '',

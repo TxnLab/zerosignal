@@ -872,6 +872,25 @@ describe('DiscoveryRegistry', () => {
             expect(source.probeSets[1]).toEqual(['1/1', '2/1', '21/1', '3/1'])
         })
 
+        // The source probes no held-out staging node, so one given a slot would
+        // waste it, and would take it again every cycle as a node never tried.
+        it('gives a staging node a slot only under allowStaging', async () => {
+            source.chain = Array.from({ length: 20 }, (_, i) => row(i + 1, 1, { staging: i < 10 }))
+            const slots = async (allowStaging: boolean) => {
+                source.probeSets.length = 0
+                const reg = registry({ allowStaging, discovery: { probeBudget: 4 } })
+                for (let i = 0; i < 4; i++) {
+                    await reg.allOperators()
+                    now += defaults.discovery.maxCacheAge
+                }
+                const sets = source.probeSets.slice(1)
+                expect(sets.map((s) => s?.length)).toEqual([4, 4, 4])
+                return sets.flatMap((s) => s!).filter((ref) => Number(ref.split('/')[0]) <= 10).length
+            }
+            expect(await slots(false)).toBe(0)
+            expect(await slots(true)).toBeGreaterThan(0)
+        })
+
         it('probes every node of a fleet within the budget', async () => {
             source.chain = [row(2), row(1)]
             const reg = registry({ discovery: { probeBudget: 4 } })
@@ -1099,7 +1118,7 @@ describe('DiscoveryRegistry', () => {
             expect(Object.isFrozen(snap.operators[0])).toBe(true)
         })
 
-        it('lists only what it can route to on the aggregates, and every node to the relay pool', async () => {
+        it('lists only what it can route to on the aggregates, and every node in allOperators', async () => {
             source.chain = [row(1), row(2, 1, { staging: true }), row(3)]
             source.answers.set('1/1', { models: ['m'], tools: ['zs_web_search'] })
             source.answers.set('2/1', { models: ['staged'], tools: ['zs_web_read'] })

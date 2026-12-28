@@ -89,8 +89,9 @@ export interface Operator {
     // on-chain `staging` flag (NodeRecord.staging): a node held out of
     // production target selection. selectTargets drops it unless
     // Constraints.allow_staging is set. Absent ⇒ false (Go omitempty), so any
-    // descriptor predating the field routes as production. Target-only, like the
-    // other node-attribute gates — never consulted for relay eligibility.
+    // descriptor predating the field routes as production. selectRelay does not
+    // read it: a caller that hasn't opted in leaves staging nodes out of the
+    // pool it passes (SPEC.md § 3f "Staging gate").
     staging?: boolean
     // the node signing account's spendable ALGO (amount − min-balance) in
     // microAlgos, read by each app from algod. That account pays the pooled fees

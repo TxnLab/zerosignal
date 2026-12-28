@@ -316,7 +316,7 @@ interface RegistryAccount {
 const registry = JSON.parse(readFileSync(new URL('../../testdata/solana_registry_vectors.json', import.meta.url), 'utf8')) as {
     operator_params: [string, { filters: { memcmp: { bytes: string } }[] }]
     node_params: [string, { filters: { memcmp: { bytes: string } }[] }]
-    cases: { operators: RegistryAccount[]; nodes: RegistryAccount[]; want: { ownerAddr: string; signingAddr: string; staging: boolean }[] }[]
+    cases: { operators: RegistryAccount[]; nodes: RegistryAccount[]; want: { ownerAddr: string; signingAddr: string; baseUrl: string; staging: boolean }[] }[]
 }
 
 /**
@@ -522,6 +522,31 @@ describe('diagnose on Solana', () => {
         const r = await gatherSolanaDoctorReadings(rpcDoctorChain(cfg, solanaRpc(cfg), PAYER), solanaDoctorBase(cfg, PAYER))
         expect(r.operatorsErr).toBeUndefined()
         expect(r.nodes).toEqual(c.want.map((w) => ({ owner: w.ownerAddr, reachable: false, protoVersion: '', staging: w.staging, signerSpendableLamports: short })))
+    })
+
+    // The doctor builds its own source, so the setting has to reach it, or a
+    // payer using staging nodes is told every one is unreachable.
+    it('probes the staging nodes only under allowStaging', async () => {
+        const c = registry.cases[0]!
+        expect(c.want.map((w) => w.staging)).toEqual([false, true])
+        for (const allowStaging of [false, true]) {
+            stubCluster(CONFIG.genesisHash, new Map(), c, new Map(c.want.map((w) => [w.signingAddr, SOLANA_SIGNER_RESERVE_LAMPORTS])))
+            const probed = new Set<string>()
+            const cfg = resolveConfig({
+                network: { ...network, program: registry.operator_params[0] },
+                solanaSigner: readOnlySolanaSigner(PAYER),
+                disableTee: true,
+                privacy: 'direct',
+                allowStaging,
+                fetch: (async (url: string) => {
+                    probed.add(new URL(url).origin)
+                    return new Response('{}', { status: 503 })
+                }) as typeof globalThis.fetch,
+            })
+            await gatherSolanaDoctorReadings(rpcDoctorChain(cfg, solanaRpc(cfg), PAYER), solanaDoctorBase(cfg, PAYER))
+            const want = c.want.filter((w) => allowStaging || !w.staging).map((w) => w.baseUrl)
+            expect([...probed].sort()).toEqual(want.sort())
+        }
     })
 })
 

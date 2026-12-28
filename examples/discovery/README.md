@@ -2,11 +2,11 @@
 
 Lists the network's nodes and the models a payer could route to, the way the SDK's router sees
 them. Nothing is paid and no key is needed. It reads the escrow's operator and node records from
-chain, probes each node once (through a relay, so no node sees your address), checks TEE evidence,
-and prints:
+chain, probes each production node once (through a relay, so no node sees your address), checks TEE
+evidence, and prints:
 
-- one row per node, with its reachability (`ok`, `probing`, `failing`, `incompatible`), wire
-  version, TEE verdict, staging flag, model count and URL;
+- one row per node, with its reachability (`ok`, `probing`, `failing`, `incompatible`, or `not
+  probed` for a staging node), wire version, TEE verdict, staging flag, model count and URL;
 - the merged model list that `/v1/models` would serve.
 
 ```bash

@@ -67,7 +67,7 @@ import {
     RelayUpstreamUnreachableError,
     probeDetails,
 } from '../details.js'
-import { type Operator, detailsFieldsOf, refOf, selectionOf } from '../operator.js'
+import { type Operator, detailsFieldsOf, heldOutStaging, refOf, selectionOf } from '../operator.js'
 import { quietLogger } from '../log.js'
 import { type Clock, type Fetch, type Logger, discardLogger } from '../ports.js'
 import { RelayLatencyStore } from '../routing/latency.js'
@@ -78,6 +78,10 @@ import { type NodeRef, type Privacy, nodeRefString } from '../types.js'
 
 /** DEFAULT_DETAILS_CONCURRENCY is Go's DefaultDetailsConcurrency. */
 export const DEFAULT_DETAILS_CONCURRENCY = defaults.discovery.detailsConcurrency
+
+// How often a node whose probes keep failing the same way is warned about
+// again: Go's repeatWarnInterval.
+const REPEAT_WARN_INTERVAL_MS = 60 * 60 * 1000
 
 /**
  * How one details probe ended, as far as what it says about the target:
@@ -191,6 +195,12 @@ export interface ProbeOptions {
      * until then every node is refused.
      */
     deployment?: Uint8Array | undefined
+    /**
+     * Opts in to nodes their operator flagged staging on chain
+     * (Config.allowStaging). Absent, they are neither probed nor used to relay
+     * a probe. They are still returned, never probed, so a host can list them.
+     */
+    allowStaging?: boolean | undefined
 }
 
 /**
@@ -208,12 +218,16 @@ export class NodeProber {
     readonly #latency: RelayLatencyStore
     readonly #log: Logger
     readonly #clock: Clock
+    readonly #allowStaging: boolean
     #deployment: Uint8Array | undefined
     // Each node's most recent probe outcome across cycles, keyed by
     // nodeRefString: an operator's nodes are up and down independently. The
     // fresh rows a cycle probes all start unreachable, so this is what lets
     // the relay pool prefer a relay that answered last cycle.
     readonly #lastReachable = new Map<string, boolean>()
+    // When each node that has not answered since was last warned about, by
+    // nodeRefString and how its probe failed: see #failureLevel.
+    readonly #warnedAt = new Map<string, Map<ProbeOutcome, number>>()
     readonly #stores: DetailsProbeStores
 
     /** The id bound ephemeral signatures are checked against; undefined checks legacy only. */
@@ -244,6 +258,7 @@ export class NodeProber {
         // a node half applied.
         this.#log = quietLogger(o.logger ?? discardLogger)
         this.#clock = o.clock ?? Date.now
+        this.#allowStaging = o.allowStaging ?? false
         this.#deployment = knownDeployment(o.deployment)
         this.#reputation =
             o.relayReputation ??
@@ -286,15 +301,32 @@ export class NodeProber {
 
     #recordReachable(ref: NodeRef, reachable: boolean): void {
         this.#lastReachable.set(nodeRefString(ref), reachable)
+        if (reachable) this.#warnedAt.delete(nodeRefString(ref))
+    }
+
+    // The level to log ref's failed probe at: a warning for the first failure
+    // of its kind since the node last answered, then for one per
+    // REPEAT_WARN_INTERVAL_MS, and debug for the rest. A node can stay down for
+    // days, and a warning at every refresh would bury the next one to go. The
+    // kinds are apart so that relays failing doesn't hide the node itself
+    // going down.
+    #failureLevel(ref: NodeRef, outcome: ProbeOutcome, now: number): 'warn' | 'debug' {
+        const key = nodeRefString(ref)
+        const byOutcome = this.#warnedAt.get(key) ?? new Map<ProbeOutcome, number>()
+        const last = byOutcome.get(outcome)
+        if (last !== undefined && now - last < REPEAT_WARN_INTERVAL_MS) return 'debug'
+        this.#warnedAt.set(key, byOutcome.set(outcome, now))
+        return 'warn'
     }
 
     /**
      * enrichSubset probes the nodes of ops whose nodeRefString is in probeSet,
-     * every node when it is null, and updates them in place. The rest are left
-     * as the caller seeded them. A probe's failure is written onto its node,
-     * never thrown. An abort leaves the nodes it cut off as they were, except
-     * that a node with no eligible relay is still stamped, as in Go: no relay
-     * is decided before anything is sent.
+     * every node when it is null, and updates them in place. The rest, and
+     * staging nodes without allowStaging, are left as the caller seeded them.
+     * A probe's failure is written onto its node, never thrown. An abort
+     * leaves the nodes it cut off as they were, except that a node with no
+     * eligible relay is still stamped, as in Go: no relay is decided before
+     * anything is sent.
      */
     async enrichSubset(ops: Operator[], probeSet: ReadonlySet<string> | null, signal?: AbortSignal): Promise<void> {
         const fetch = this.#requireFetch()
@@ -305,7 +337,9 @@ export class NodeProber {
         // Bounded: a large fleet probing at once cannot finish inside the
         // refresh timeout, and every probe the deadline cuts off learns
         // nothing.
-        const queue = probeSet === null ? ops : ops.filter((op) => probeSet.has(nodeRefString(refOf(op))))
+        const queue = ops.filter(
+            (op) => (probeSet === null || probeSet.has(nodeRefString(refOf(op)))) && !heldOutStaging(op, this.#allowStaging),
+        )
         let next = 0
         const worker = async () => {
             while (next < queue.length) {
@@ -345,16 +379,21 @@ export class NodeProber {
      * build's major with minor 0: same major keeps it eligible, and minor 0
      * claims no capability it never showed, such as setting the relay-hop
      * header it would otherwise be charged for omitting.
+     *
+     * A held-out staging node is left out altogether: never probed, it would
+     * otherwise sit in the fallback tier a cold start draws from.
      */
     buildSelAll(ops: readonly Operator[]): SelectionOperator[] {
-        return ops.map((op) => {
-            const sel = selectionOf(op)
-            if (sel.proto_version === '') sel.proto_version = bootstrapProtoVersion()
-            const ref = refOf(op)
-            // Go's order: a relay never seen up does not age its reputation.
-            sel.reachable = this.recallReachable(ref) && !this.#reputation.relayDownranked(ref)
-            return sel
-        })
+        return ops
+            .filter((op) => !heldOutStaging(op, this.#allowStaging))
+            .map((op) => {
+                const sel = selectionOf(op)
+                if (sel.proto_version === '') sel.proto_version = bootstrapProtoVersion()
+                const ref = refOf(op)
+                // Go's order: a relay never seen up does not age its reputation.
+                sel.reachable = this.recallReachable(ref) && !this.#reputation.relayDownranked(ref)
+                return sel
+            })
     }
 
     async #probeOne(fetch: Fetch, selAll: SelectionOperator[] | null, op: Operator, now: number, signal?: AbortSignal): Promise<void> {
@@ -420,7 +459,7 @@ export class NodeProber {
                     : hop === null
                       ? null
                       : relayRef(hop)
-            this.#logFailure(op, outcome, err, via)
+            this.#logFailure(op, outcome, err, via, now)
             return
         }
 
@@ -503,7 +542,7 @@ export class NodeProber {
         }
     }
 
-    #logFailure(op: Operator, outcome: ProbeOutcome, err: unknown, via: NodeRef | null): void {
+    #logFailure(op: Operator, outcome: ProbeOutcome, err: unknown, via: NodeRef | null, now: number): void {
         switch (outcome) {
             case 'no_relay':
                 this.#log.debug('privacy mode: no eligible relay to probe operator; skipping details probe', nodeAttrs(op))
@@ -512,14 +551,13 @@ export class NodeProber {
                 this.#log.debug('operator details probe cancelled', { ...nodeAttrs(op), err: message(err) })
                 return
             case 'hop_failed':
-                this.#log.warn('operator details probe: all relay hops failed this cycle; target status unknown', {
-                    ...nodeAttrs(op),
-                    base_url: op.baseUrl,
-                    err: message(err),
-                })
+                this.#log[this.#failureLevel(refOf(op), outcome, now)](
+                    'operator details probe: all relay hops failed this cycle; target status unknown',
+                    { ...nodeAttrs(op), base_url: op.baseUrl, err: message(err) },
+                )
                 return
             default:
-                this.#log.warn('operator details probe failed', {
+                this.#log[this.#failureLevel(refOf(op), outcome, now)]('operator details probe failed', {
                     ...nodeAttrs(op),
                     base_url: op.baseUrl,
                     ...(via !== null && { relay_operator_id: via.op, relay_node_id: via.node }),

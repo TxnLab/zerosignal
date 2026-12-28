@@ -139,6 +139,24 @@ func TestDoctorVectors(t *testing.T) {
 			r.AllowStaging = true
 			r.Nodes = []DoctorNode{{Reachable: true, ProtoVersion: wire.ProtoVersion, Staging: true}}
 		}},
+		// Discovery never probes a held-out staging node, so it always reads as
+		// unreachable, which is not what is wrong with it.
+		{"only staging, never probed", func(r *DoctorReadings) {
+			r.Nodes = []DoctorNode{{Owner: "OWNER-A", Staging: true}, {Owner: "OWNER-B", Staging: true}}
+		}},
+		{"one operator and another's staging node under relay privacy", func(r *DoctorReadings) {
+			r.Nodes = []DoctorNode{
+				{Owner: "OWNER-A", Reachable: false, ProtoVersion: wire.ProtoVersion},
+				{Owner: "OWNER-B", Staging: true},
+			}
+		}},
+		{"one operator and another's staging node, staging allowed", func(r *DoctorReadings) {
+			r.AllowStaging = true
+			r.Nodes = []DoctorNode{
+				{Owner: "OWNER-A", Reachable: false, ProtoVersion: wire.ProtoVersion},
+				{Owner: "OWNER-B", Staging: true},
+			}
+		}},
 		{"one operator under relay privacy", func(r *DoctorReadings) {
 			r.Nodes = []DoctorNode{
 				{Owner: "OWNER-A", Reachable: false, ProtoVersion: wire.ProtoVersion},
