@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Cuts a lockstep release of the Go module, @txnlab/zs-proto and @txnlab/zerosignal
-# (README "Releasing"). Three steps, each one command:
+# (README "Releasing"). Four steps, each one command:
 #
 #   release.sh prepare X.Y.Z   Branch release/vX.Y.Z off the remote's main, set both
 #                              package.json versions, relabel the CHANGELOG's
@@ -9,10 +9,13 @@
 #                              the version go/ ts/ sdk/ vX.Y.Z and push exactly those.
 #   release.sh status [X.Y.Z]  What is live: the tags, the release.yml runs, npm and
 #                              the Go module.
+#   release.sh announce [X.Y.Z]
+#                              Once all of that is live: post the release to the shared
+#                              #releases Discord channel, as zs-proxy and zs-node do.
 #
 # REMOTE names the TxnLab/zerosignal remote (default origin). Set YES=1 to skip the
-# confirmation before tags are pushed. scripts/release.test.sh exercises all three
-# against a scratch remote.
+# confirmation before tags are pushed or the announcement is posted.
+# scripts/release.test.sh exercises them against a scratch remote.
 #
 # `tag` takes no version: it reads it from main's package.json files and tags the
 # commit that set it, not main's tip, so a PR merged after the release PR stays out
@@ -182,11 +185,23 @@ tag() {
   git push --quiet --atomic --no-follow-tags "$remote" "${todo[@]/#/refs/tags/}"
   echo "Pushed ${todo[*]}. release.yml stages each npm package whose tag was pushed."
   echo "Approve @txnlab/zs-proto first, then @txnlab/zerosignal (npmjs.com Staged Packages, or 'npm stage approve <id>')."
-  echo "Check progress with 'make release-status'."
+  echo "Check progress with 'make release-status'. Once both are live, 'make release-announce' posts it to Discord."
+}
+
+# npm_version <package> <version>: that version if it is installable, else empty.
+npm_version() { npm view "$1@$2" version --userconfig /dev/null 2>/dev/null || true; }
+
+# go_module <version>: the Go module at that version if it resolves, else empty.
+# Asks as an anonymous consumer would: the maintainer's own go env usually carries
+# GOPRIVATE for the private consumers, which would read the tag straight from GitHub
+# and report it before the public proxy serves it.
+go_module() {
+  (cd go && GOWORK=off GOFLAGS=-mod=mod GOPROXY=https://proxy.golang.org \
+    GOPRIVATE= GONOPROXY= GONOSUMDB= go list -m "github.com/TxnLab/zerosignal/go@v$1" 2>/dev/null) || true
 }
 
 status() {
-  local v=${1:-} tip t c repo
+  local v=${1:-} tip t c repo live
   if [ -z "$v" ]; then
     tip=$(fetch_main)
     v=$(version_at "$tip" ts)
@@ -204,13 +219,107 @@ status() {
   fi
   echo "npm:"
   for p in @txnlab/zs-proto @txnlab/zerosignal; do
-    printf '  %-20s %s\n' "$p" "$(npm view "$p@$v" version --userconfig /dev/null 2>/dev/null || echo 'not installable yet')"
+    live=$(npm_version "$p" "$v")
+    printf '  %-20s %s\n' "$p" "${live:-not installable yet}"
   done
-  # Ask as an anonymous consumer would: the maintainer's own go env usually
-  # carries GOPRIVATE for the private consumers, which would read the tag
-  # straight from GitHub and report it before the public proxy serves it.
-  printf 'go:\n  %s\n' "$(cd go && GOWORK=off GOFLAGS=-mod=mod GOPROXY=https://proxy.golang.org \
-    GOPRIVATE= GONOPROXY= GONOSUMDB= go list -m "github.com/TxnLab/zerosignal/go@v$v" 2>/dev/null || echo 'not resolvable yet')"
+  live=$(go_module "$v")
+  printf 'go:\n  %s\n' "${live:-not resolvable yet}"
+}
+
+# discord_payload <version> <previous version, or empty>: the webhook's JSON body, with
+# the commit subjects on stdin as its notes. The author line and colour are what tell
+# this post from the zs-proxy and zs-node ones in the shared channel.
+discord_payload() {
+  V=$1 PREV=$2 node -e '
+    const { V: v, PREV: prev } = process.env
+    const repo = "https://github.com/TxnLab/zerosignal"
+    let s = ""
+    process.stdin.on("data", d => (s += d)).on("end", () => {
+      // The version bump is the release itself, whether it was a PR of its own or the
+      // tail of another one ("tee: trust zs-node v0.45.0; ts, sdk: 0.30.0 (#196)"). Its
+      // squash commit takes the PR title, "ZeroSignal SDK X.Y.Z", when the PR has more
+      // than one commit.
+      const changes = s.split("\n")
+        .map(l => l.replace(/(^|; )(ts, sdk:|ZeroSignal SDK) \d\S*/, "").replace(` (${v})`, "").trim())
+        .filter(l => l && !/^\(#\d+\)$/.test(l) && !/^(build\(deps|deps:)/.test(l))
+        .map(l => "- " + l.replace(/\(#(\d+)\)$/, `([#$1](${repo}/pull/$1))`))
+      // Discord refuses a description over 4096 characters.
+      const notes = []
+      let room = 3000
+      for (const l of changes) {
+        if ((room -= l.length + 1) < 0) break
+        notes.push(l)
+      }
+      if (notes.length < changes.length) notes.push(`- …and ${changes.length - notes.length} more`)
+      const links = [
+        `[npm](https://www.npmjs.com/package/@txnlab/zerosignal/v/${v})`,
+        `[Go docs](https://pkg.go.dev/github.com/TxnLab/zerosignal/go@v${v}/zs)`,
+        prev && `[All changes](${repo}/compare/go/v${prev}...go/v${v})`,
+      ]
+      const description = [
+        `## ZeroSignal SDK v${v}`,
+        notes.join("\n"),
+        `**TypeScript:** \`npm install @txnlab/zerosignal@${v}\`\n**Go:** \`go get github.com/TxnLab/zerosignal/go@v${v}\``,
+        "📦 " + links.filter(Boolean).join(" · "),
+      ].filter(Boolean).join("\n\n")
+      console.log(JSON.stringify({
+        // Commit subjects can hold an @everyone.
+        allowed_mentions: { parse: [] },
+        embeds: [{
+          author: {
+            name: "ZeroSignal SDK releases",
+            icon_url: "https://raw.githubusercontent.com/txnlab/zs-proxy/main/logo.png",
+          },
+          color: 15844367,
+          description,
+        }],
+      }))
+    })'
+}
+
+announce() {
+  local v=${1:-} tip
+  tip=$(fetch_main)
+  [ -n "$v" ] || v=$(version_at "$tip" ts)
+  [[ $v =~ $semver ]] || die "usage: release.sh announce [X.Y.Z]"
+
+  # The environment wins, so a run pointed at a test channel can't reach the real one.
+  if [ -z "${DISCORD_WEBHOOK_ID:-}" ] || [ -z "${DISCORD_WEBHOOK_TOKEN:-}" ]; then
+    if [ -f .env.release ]; then . ./.env.release; fi
+  fi
+  if [ -z "${DISCORD_WEBHOOK_ID:-}" ] || [ -z "${DISCORD_WEBHOOK_TOKEN:-}" ]; then
+    die "set DISCORD_WEBHOOK_ID and DISCORD_WEBHOOK_TOKEN, in the environment or .env.release (README \"Releasing\")"
+  fi
+  # npm, go, node and git have no use for the token.
+  export -n DISCORD_WEBHOOK_ID DISCORD_WEBHOOK_TOKEN
+
+  # The npm packages wait for a maintainer's approval after the tags are pushed, and
+  # nobody reading the post could install them before it.
+  local p missing=()
+  for p in @txnlab/zs-proto @txnlab/zerosignal; do
+    [ "$(npm_version "$p" "$v")" = "$v" ] || missing+=("$p")
+  done
+  [ -n "$(go_module "$v")" ] || missing+=("the Go module")
+  [ ${#missing[@]} -eq 0 ] || die "v$v isn't live yet, nothing posted. Missing: ${missing[*]}"
+
+  local prev payload
+  prev=$(git describe --tags --abbrev=0 --match 'go/v*' "go/v$v^" 2>/dev/null || true)
+  payload=$(git log --format=%s "${prev:+$prev..}go/v$v" | discord_payload "$v" "${prev#go/v}")
+
+  node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).embeds[0].description))' <<<"$payload"
+  if [ "${YES:-}" != 1 ]; then
+    local ok=
+    read -r -p "Post this to the #releases Discord channel? [y/N] " ok || true
+    case $ok in y | Y | yes | YES) ;; *) die "nothing posted" ;; esac
+  fi
+
+  # The URL holds the token, so it goes in through -K, where ps can't show it. No
+  # retry: a post that timed out may have landed, and a second one would repeat it.
+  local out
+  out=$(curl -sS --fail-with-body --max-time 30 -H 'Content-Type: application/json' --data-binary @- \
+    -K <(printf 'url = "https://discord.com/api/webhooks/%s/%s?wait=true"\n' "$DISCORD_WEBHOOK_ID" "$DISCORD_WEBHOOK_TOKEN") \
+    <<<"$payload" 2>&1) || die "the post failed; check the channel before running this again: $out"
+  echo "Announced v$v on Discord."
 }
 
 cmd=${1:-}
@@ -219,5 +328,6 @@ case $cmd in
   prepare) prepare "$@" ;;
   tag) tag ;;
   status) status "$@" ;;
-  *) die "usage: release.sh prepare X.Y.Z | tag | status [X.Y.Z]" ;;
+  announce) announce "$@" ;;
+  *) die "usage: release.sh prepare X.Y.Z | tag | status [X.Y.Z] | announce [X.Y.Z]" ;;
 esac
