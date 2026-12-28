@@ -66,7 +66,7 @@ const modelsOwnedBy = "zerosignal"
 // one and not the other must still be listed, bare.
 func (s *Server) modelDetailsByID(ctx context.Context) map[string]inject.OperatorDetailsModel {
 	byID := make(map[string]inject.OperatorDetailsModel)
-	for _, d := range s.registryProvider.AllModelDetails(ctx) {
+	for _, d := range s.Catalog().AllModelDetails(ctx) {
 		byID[d.ID] = d
 	}
 	return byID
@@ -192,7 +192,7 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(out)
 		return
 	}
-	models := s.registryProvider.AllModels(r.Context())
+	models := s.Catalog().AllModels(r.Context())
 	byID := s.modelDetailsByID(r.Context())
 	out := inject.NewOpenAIModelList(len(models))
 	for _, id := range models {
@@ -373,7 +373,7 @@ func (s *Server) handleDetails(w http.ResponseWriter, r *http.Request) {
 			WeightsMismatch:              d.WeightsMismatch,
 		})
 	}
-	for _, t := range s.registryProvider.AllBuiltinTools(r.Context()) {
+	for _, t := range s.Catalog().AllBuiltinTools(r.Context()) {
 		out.BuiltinTools = append(out.BuiltinTools, builtinToolEntry{Type: t.Type})
 	}
 	out.NodeVersions = s.registryProvider.AllNodeVersions(r.Context())
@@ -726,7 +726,7 @@ func (s *Server) handleGetModel(w http.ResponseWriter, r *http.Request) {
 		notFound()
 		return
 	}
-	if !slices.Contains(s.registryProvider.AllModels(r.Context()), id) {
+	if !slices.Contains(s.Catalog().AllModels(r.Context()), id) {
 		notFound()
 		return
 	}
@@ -750,7 +750,7 @@ func (s *Server) handleGetModel(w http.ResponseWriter, r *http.Request) {
 func (s *Server) aggregateModelDetails(ctx context.Context) []inject.OperatorDetailsModel {
 	groups, ok := s.ModelGroups(ctx)
 	if !ok {
-		return s.registryProvider.AllModelDetails(ctx)
+		return s.Catalog().AllModelDetails(ctx)
 	}
 	out := make([]inject.OperatorDetailsModel, 0, len(groups))
 	for _, g := range groups {

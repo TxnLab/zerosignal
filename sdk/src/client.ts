@@ -22,9 +22,12 @@ import { configError } from './errors.js'
 import type { EstimatePolicy } from './estimate.js'
 import { FeeRateCache } from './fee-rate.js'
 import { GrantPayer, noGrantsError } from './grant.js'
+import { catalogFor } from './grant-catalog.js'
 import type { NodeRef } from './types.js'
 import { FETCH_BASE_URL, type FetchTarget, openAIFetch } from './fetch/serve.js'
 import {
+    type GrantReading,
+    type ModelCatalog,
     type RegistryProvider,
     type ReserveClient,
     type Stores,
@@ -411,21 +414,42 @@ export class Client {
         return this.#p.cfg
     }
 
-    /** The operator catalog the Client routes from. */
+    /** The operator catalog the Client routes from. `catalog` is the one to show the payer. */
     get registry(): RegistryProvider {
         return this.#p.registry
     }
 
     /**
-     * The catalog grouped by identity, one entry per model however many wire
+     * The models to show the payer: the registry's, or on a spending grant only
+     * those the grant can pay for, at the nodes it can pay. Whether the grant
+     * is revoked, expired or spent changes nothing here; a request then says so.
+     * Go's Client.Catalog.
+     */
+    get catalog(): ModelCatalog {
+        return catalogFor(this.#p.registry, this.#p.grant, this.#p.cfg.network.rail)
+    }
+
+    /**
+     * `catalog` grouped by identity, one entry per model however many wire
      * ids its nodes spell it with; undefined when it is listed one entry per
      * id: the registry can't group, or splitEquivalentModels. Go's
      * Client.ModelGroups.
      */
     async modelGroups(signal?: AbortSignal): Promise<ModelGroup[] | undefined> {
-        const r = this.#p.registry
-        if (r.modelGroups === undefined || this.#p.cfg.splitEquivalentModels) return undefined
-        return r.modelGroups(signal)
+        const c = this.catalog
+        if (c.modelGroups === undefined || this.#p.cfg.splitEquivalentModels) return undefined
+        return c.modelGroups(signal)
+    }
+
+    /**
+     * The spending grant this Client pays from and its own key on it, read from
+     * chain now, each null when it isn't there; undefined for a payer with its
+     * own funds. `grant.balance` is what the grant can still pay, in
+     * micro-USDC, and the key's limits can hold a payer to less. Go's
+     * Client.Grant.
+     */
+    async grant(signal?: AbortSignal): Promise<GrantReading | undefined> {
+        return this.#p.grant?.fetch(signal)
     }
 
     /** The watchdog that recovers escrow for tickets whose settlement never arrived. */

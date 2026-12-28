@@ -24,9 +24,8 @@ import (
 // names the agent as its payer, and returns the payer's share to the grant.
 
 // The ARC-4 signatures of the two calls that open a grant ticket: the agent's
-// approval and the node's open. They are written out because the ABI these
-// bindings embed is the deployed contract's, which gains them only once it is
-// updated, and nodes and payers must run this code before that.
+// approval and the node's open. OpenFromGrantSignature is also what tells an app
+// deployed before spending grants from one that has them (ProgramHasMethod).
 const (
 	ApproveGrantSpendSignature = "approveGrantSpend()void"
 	OpenFromGrantSignature     = "openFromGrant(appl,byte[],uint64,uint64,uint64,uint64,uint64,uint64)void"

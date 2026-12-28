@@ -18,7 +18,7 @@ import type { SendParams, SendSingleTransactionResult, SendAtomicTransactionComp
 import { encodeAddress, modelsv2, OnApplicationComplete } from 'algosdk'
 import type { Address, Transaction, TransactionSigner } from 'algosdk'
 
-export const APP_SPEC: Arc56Contract = {"name":"ZeroSignalEscrow","structs":{"FreeQuotaRecord":[{"name":"used","type":"uint64"},{"name":"windowStart","type":"uint64"}],"NodeKey":[{"name":"operatorId","type":"uint64"},{"name":"nodeId","type":"uint64"}],"NodeRecord":[{"name":"status","type":"uint8"},{"name":"signing","type":"address"},{"name":"baseUrlLen","type":"uint8"},{"name":"baseUrl","type":"byte[248]"},{"name":"lastActivityAt","type":"uint64"},{"name":"ticketsOpened","type":"uint64"},{"name":"ticketsSettled","type":"uint64"},{"name":"ticketsLapsedSettled","type":"uint64"},{"name":"ticketsRefundedInactive","type":"uint64"},{"name":"totalRefundedInactiveUsdc","type":"uint64"},{"name":"ticketsProtested","type":"uint64"},{"name":"totalProtestedUsdc","type":"uint64"},{"name":"ticketsFrozenDispute","type":"uint64"},{"name":"totalFrozenDisputeUsdc","type":"uint64"},{"name":"latencyTotalMs","type":"uint64"},{"name":"latencyEwmaMs","type":"uint64"},{"name":"totalRevenueGross","type":"uint64"},{"name":"bucketsLastDay","type":"uint64"},{"name":"revenueBuckets","type":"uint64[30]"},{"name":"totalInputTokens","type":"uint64"},{"name":"outputUnits","type":"uint64[8]"},{"name":"tokensPerSecEwma","type":"uint64"},{"name":"usdcEscrowed","type":"uint64"},{"name":"staging","type":"uint8"},{"name":"ticketsResolvedAdmin","type":"uint16"},{"name":"totalResolvedUsdc","type":"uint64"},{"name":"reservedSlots","type":"byte[14]"},{"name":"latencySamples","type":"uint64"}],"OperatorRecord":[{"name":"owner","type":"address"},{"name":"status","type":"uint8"},{"name":"nfdAppId","type":"uint64"},{"name":"nextNodeId","type":"uint64"},{"name":"liveNodeCount","type":"uint64"},{"name":"lastActivityAt","type":"uint64"},{"name":"ticketsOpened","type":"uint64"},{"name":"ticketsSettled","type":"uint64"},{"name":"ticketsLapsedSettled","type":"uint64"},{"name":"ticketsRefundedInactive","type":"uint64"},{"name":"totalRefundedInactiveUsdc","type":"uint64"},{"name":"ticketsProtested","type":"uint64"},{"name":"totalProtestedUsdc","type":"uint64"},{"name":"ticketsFrozenDispute","type":"uint64"},{"name":"totalFrozenDisputeUsdc","type":"uint64"},{"name":"latencyTotalMs","type":"uint64"},{"name":"latencyEwmaMs","type":"uint64"},{"name":"totalRevenueGross","type":"uint64"},{"name":"bucketsLastDay","type":"uint64"},{"name":"revenueBuckets","type":"uint64[30]"},{"name":"totalInputTokens","type":"uint64"},{"name":"outputUnits","type":"uint64[8]"},{"name":"tokensPerSecEwma","type":"uint64"},{"name":"usdcEscrowed","type":"uint64"},{"name":"ticketsResolvedAdmin","type":"uint16"},{"name":"totalResolvedUsdc","type":"uint64"},{"name":"reservedSlots","type":"byte[14]"},{"name":"latencySamples","type":"uint64"}],"TicketRecord":[{"name":"payer","type":"address"},{"name":"operatorId","type":"uint64"},{"name":"nodeId","type":"uint64"},{"name":"operatorOwner","type":"address"},{"name":"nodeSigning","type":"address"},{"name":"maxPrice","type":"uint64"},{"name":"openedAt","type":"uint64"},{"name":"expiresAt","type":"uint64"},{"name":"settlementGraceSeconds","type":"uint64"},{"name":"status","type":"uint8"},{"name":"pendingAmount","type":"uint64"},{"name":"pendingBy","type":"uint8"},{"name":"pendingDigest","type":"byte[32]"},{"name":"pendingTtftMs","type":"uint64"},{"name":"pendingDecodeMs","type":"uint64"},{"name":"pendingInputCount","type":"uint64"},{"name":"pendingOutputCount","type":"uint64"},{"name":"pendingOutputUsageType","type":"uint8"},{"name":"pendingAuxOutputUsageType","type":"uint8"},{"name":"pendingAuxOutputCount","type":"uint64"},{"name":"feeBps","type":"uint16"},{"name":"discountBps","type":"uint16"},{"name":"frozenAt","type":"uint64"},{"name":"freezeOrigin","type":"uint8"},{"name":"reservedSlots","type":"byte[23]"}],"TombstoneKey":[{"name":"account","type":"address"}]},"methods":[{"name":"createApplication","args":[{"type":"uint64","name":"adminToken"},{"type":"uint64","name":"settlementGraceDefault"},{"type":"uint64","name":"usdcAsset"},{"type":"address","name":"treasury"},{"type":"uint64","name":"hayOracleAppId"},{"type":"uint64","name":"hayAssetId"},{"type":"uint64","name":"stakingAppId"},{"type":"uint64","name":"protocolFeeBps"},{"type":"uint64","name":"operatorStakeUsd6"},{"type":"uint64","name":"nodeStakeUsd6"}],"returns":{"type":"void"},"actions":{"create":["NoOp"],"call":[]},"readonly":false,"events":[],"recommendations":{}},{"name":"updateApplication","args":[],"returns":{"type":"void"},"actions":{"create":[],"call":["UpdateApplication"]},"readonly":false,"events":[],"recommendations":{}},{"name":"init","args":[],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Post-create initialization. Opts the escrow's account into the\nconfigured USDC asset so it can hold and disburse USDC at settle time.\nThe bootstrap funds 0.1 ALGO of ASA-MBR + 1 × min-fee on the app\naddress before calling this. Single-shot — second call reverts on the\n`app already opted into USDC` assertion.","events":[],"recommendations":{}},{"name":"setPaused","args":[{"type":"uint64","name":"flag"}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"events":[],"recommendations":{}},{"name":"setSettlementGraceDefault","args":[{"type":"uint64","name":"grace"}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"events":[],"recommendations":{}},{"name":"setMaxDisputeExcerptBytes","args":[{"type":"uint64","name":"n"}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"events":[],"recommendations":{}},{"name":"setTreasury","args":[{"type":"address","name":"newTreasury"}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"events":[],"recommendations":{}},{"name":"setProtocolFeeBps","args":[{"type":"uint64","name":"bps"}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"events":[],"recommendations":{}},{"name":"setOperatorStakeUsd6","args":[{"type":"uint64","name":"usd6"}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"events":[],"recommendations":{}},{"name":"setNodeStakeUsd6","args":[{"type":"uint64","name":"usd6"}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"events":[],"recommendations":{}},{"name":"adminUnregisterOperator","args":[{"type":"uint64","name":"operatorId"}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"events":[],"recommendations":{}},{"name":"createOperator","args":[{"type":"pay","name":"mbrPayment","desc":"Funds the operator's box MBR. sender == Txn.sender, receiver == app, amount == mbrForOperator()."},{"type":"axfer","name":"usdcStake","desc":"Escrows the base operator stake in USDC. sender == Txn.sender, assetReceiver == app, xferAsset == usdcAssetId, assetAmount == requiredOperatorStakeUsdc() (== operatorStakeUsd6, since USDC is 6-decimal). When the configured stake is 0 (e.g. localnet/testnet) registration is free and this leg is ignored — callers still pass a dummy 0-amount axfer to keep the group shape uniform."},{"type":"uint64","name":"nfdAppId","desc":"Optional NFD app id for this operator's published name; 0 if unset."}],"returns":{"type":"uint64","desc":"The newly-assigned operator id."},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Allocates a fresh operator id and creates the operator's box.\nTxn.sender becomes the registered owner account — the only account\nthat can later call updateOperator / unregisterOperator / createNode\nfor this id. Returns the assigned id; off-chain composers parse it\nfrom the method-result return so they can persist the id alongside\ntheir config. The operator has no nodes until createNode is called, so\na freshly-created operator is not yet reachable or openable.","events":[],"recommendations":{}},{"name":"updateOperator","args":[{"type":"uint64","name":"operatorId","desc":"The operator id to update."},{"type":"address","name":"operatorOwner","desc":"The new owner account (may equal the current one if only nfd is rotating)."},{"type":"uint64","name":"nfdAppId","desc":"The new NFD app id (0 to clear)."}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Rotates an operator's owner and/or NFD app id. Only the currently\nregistered owner account can call this — today's owner signs the txn\nnaming tomorrow's owner. The id, status, node counters, and all\nrolled-up metrics carry forward unchanged (in-place write). Node-level\nfields (signing key, URL) rotate via updateNode / updateNodeUrl instead.","events":[],"recommendations":{}},{"name":"reinstateOperator","args":[{"type":"uint64","name":"operatorId","desc":"The operator id to reinstate."}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Clears the evicted tombstone, returning the operator to ACTIVE.\nAdmin-only — eviction is now an admin moderation action, so only an\nadmin can undo it (e.g. a mistaken eviction). Already-slashed USDC stays\nwith the treasury; this does not restore any stake. ids, nodes, and\nmetrics survive eviction, so a reinstated operator picks up exactly where\nit left off.","events":[],"recommendations":{}},{"name":"createNode","args":[{"type":"pay","name":"mbrPayment","desc":"Funds the node's box MBR. sender == Txn.sender, receiver == app, amount == mbrForNode()."},{"type":"axfer","name":"usdcStake","desc":"Escrows this node's incremental stake in USDC. sender == Txn.sender, assetReceiver == app, xferAsset == usdcAssetId, assetAmount == requiredNodeStakeUsdc(operatorId) — 0 for the operator's first node (covered by the base operator stake), else nodeStakeUsd6 (== micro-USDC). A 0-amount transfer is still required so the group shape is uniform."},{"type":"uint64","name":"operatorId","desc":"The operator that will own this node."},{"type":"address","name":"signing","desc":"The node's signing account (hot key) used to sign tickets / receipts and authorize open/settle."},{"type":"byte[]","name":"baseUrl","desc":"The node's HTTP base URL (max 248 bytes)."}],"returns":{"type":"uint64","desc":"The newly-assigned node id (unique within the operator)."},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Creates a new node box under `operatorId` and returns its node id.\nOnly the operator's owner may call this, and only while the operator\nis ACTIVE. The MBR payment funds the node box.","events":[],"recommendations":{}},{"name":"updateNode","args":[{"type":"uint64","name":"operatorId","desc":"The owning operator id."},{"type":"uint64","name":"nodeId","desc":"The node id to update."},{"type":"address","name":"signing","desc":"The new node signing account."},{"type":"byte[]","name":"baseUrl","desc":"The new HTTP base URL (max 248 bytes)."}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Rotates a node's signing key and/or base URL. Only the operator's owner\nmay call this, while the operator is ACTIVE. The node's metrics carry\nforward unchanged (in-place write) so a node can't reset its reliability\nscore by rotating its signing key.","events":[],"recommendations":{}},{"name":"updateNodeUrl","args":[{"type":"uint64","name":"operatorId","desc":"The owning operator id."},{"type":"uint64","name":"nodeId","desc":"The node id to update."},{"type":"byte[]","name":"baseUrl","desc":"The new HTTP base URL (max 248 bytes)."}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Updates only a node's base URL. Callable by the operator's owner OR\nthe node's current signing account (mirrors the convenience the old\nupdateOperatorUrl gave the hot key), while the operator is ACTIVE.","events":[],"recommendations":{}},{"name":"setNodeStaging","args":[{"type":"uint64","name":"operatorId","desc":"The owning operator id."},{"type":"uint64","name":"nodeId","desc":"The node id to update."},{"type":"bool","name":"staging","desc":"True to mark the node as staging, false (the\ncreateNode default) for production."}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Sets a node's `staging` flag. A staging node still advertises on-chain but\nis meant to be held out of normal routing/selection, so an operator can\nbring a node up for testing without serving production traffic. Callable\nby the operator's owner OR the node's current signing account (mirrors\nupdateNodeUrl), while the operator is ACTIVE. The node's metrics and other\nfields carry forward unchanged.","events":[],"recommendations":{}},{"name":"unregisterNode","args":[{"type":"uint64","name":"operatorId","desc":"The owning operator id."},{"type":"uint64","name":"nodeId","desc":"The node id to remove."}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Deletes a node box and refunds its MBR (ALGO) plus its incremental USDC\nstake to the owner. Only the operator's owner may call this. Decrements\nthe operator's liveNodeCount — all nodes must be removed before\nunregisterOperator can run. Works regardless of operator status (you must\nbe able to tear down an evicted operator's nodes) and is not gated on\n`paused` (teardown / MBR reclaim stays available during a halt).\n\nThe USDC refund is clamped to the operator's remaining escrowed total, so\na prior eviction slash (which reduced usdcEscrowed below the sum of node\nincrements) can never over-refund — the owner can reclaim at most what is\nactually still escrowed.","events":[],"recommendations":{}},{"name":"unregisterOperator","args":[{"type":"uint64","name":"operatorId","desc":"The operator id to remove."}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Voluntarily removes an operator and refunds its box MBR to the owner.\nAll node boxes must be torn down first (unregisterNode) — asserted via\nliveNodeCount — since the contract can't delete an unbounded number of\nboxes in one call.","events":[],"recommendations":{}},{"name":"evictOperator","args":[{"type":"uint64","name":"operatorId","desc":"The operator id to evict."},{"type":"uint64","name":"slashBps","desc":"Basis points (0..BPS_DENOMINATOR) of the\noperator's current usdcEscrowed to slash. 0 evicts without slashing."},{"type":"byte[]","name":"reason","desc":"Free-form moderation note (UTF-8, ≤ 1024 bytes) —\nthe admin's stated cause for the eviction. When a slash occurs it\nrides as the `note` on the USDC transfer to the treasury, so the\nreason is permanently recorded on-chain against the slashed funds.\nHas no on-chain effect when the resulting slash is 0 (no transfer to\nannotate); pass empty bytes in that case."}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Admin-only SOFT eviction with slashing — the protocol moderation lever\nfor a misbehaving operator. Marks the operator EVICTED (a tombstone: the\noperator box and all its node boxes persist and in-flight tickets still\nsettle, but discovery hides it and open() reverts against its nodes) and\nslashes `slashBps` basis points of its currently-escrowed USDC stake.\n\nSlashed USDC is sent to the protocol treasury directly — it is never\nburned. The non-slashed remainder stays escrowed on the operator box and\nis reclaimable by the owner via unregister (clamped so a slash can never be\nundone by per-node refunds). Reinstatement back to ACTIVE is a separate\nadmin action (reinstateOperator); it does not restore slashed stake.","events":[],"recommendations":{}},{"name":"resolveFrozen","args":[{"type":"byte[]","name":"ticketId","desc":"The frozen ticket to resolve."},{"type":"uint64","name":"operatorShareBps","desc":"The operator's share (0..BPS_DENOMINATOR)\nof the pre-fee ceiling: 0 = full payer refund, BPS_DENOMINATOR = the\noperator takes the whole base ceiling plus the matching protocol fee\nto the treasury. Note that BPS_DENOMINATOR does NOT generally leave\nthe payer with zero: this inversion floors, so a small remainder\nfalls to the payer on any maxPrice that is not an exact gross-up\n(at most 1 microUSDC for the SDK's rounded-up gross-up; a\npayer-chosen maxPrice can leave more). Only feeBps == 0 or an\nexactly-divisible price refunds nothing."},{"type":"byte[]","name":"reason","desc":"Free-form arbitration note (UTF-8, ≤ 1024 bytes) —\nthe admin's stated basis for the split. This arg is durable on chain\nunconditionally, as an application arg of the resolveFrozen txn — it\nis never \"lost\", whatever the split. It is ADDITIONALLY copied as the\n`note` on each party payout that fires (payer refund and operator\naward both), so the receiver reads the cause on their own transfer\nrather than having to correlate back to the app call. A 0-amount leg\nfires no transfer, and a leg forfeited to the treasury (payOrForfeit)\ncarries the forfeit note instead; the app arg still records it."}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Admin-arbitrated resolution of a FROZEN ticket: split the escrow between\nthe operator and the payer at the admin's discretion, delete the box, and\nrelease the payer's MBR pool slot.\n\nThis is the ONLY method that consumes a STATUS_FROZEN ticket. Without it\nfreeze is terminal — no other method accepts a frozen ticket, so its USDC,\nits box MBR, and the payer's openTickets slot lock forever (and\ncloseDeposit, which requires openTickets == 0, is blocked for good).\n\nA human arbiter is a deliberate trade. The deterministic alternative —\nresolving from the operator's own signed receipt — can only adjudicate\ndisputes the contract can actually verify, and two frozen shapes are\npermanently outside that set: a payer-side pending claim (no operator\nclaim to check a receipt against) and a receipt-less operator claim (the\npayer was never given a receipt to contradict it with). Those need a\njudgement call, and this is where it goes. The guardrail is the status\ngate, and it is narrower than \"both parties deadlocked\": either party can\nfreeze a ticket alone before the deadline (the payer by protesting, or\neither side by answering the other's pending claim with a mismatched\nsettle). So the admin's discretion reaches any ticket one party chose to\nfreeze, never an OPEN or PENDING_SETTLE one, and the funds can only go\nto the payer, the operator owner, or the treasury.","events":[],"recommendations":{}},{"name":"depositMbr","args":[{"type":"pay","name":"payment","desc":"ALGO funding the deposit. sender == caller, receiver == app, amount > 0."}],"returns":{"type":"void"},"actions":{"create":[],"call":["OptIn","NoOp"]},"readonly":false,"desc":"Payer funds (or tops up) their prepaid ticket-MBR pool. The first call is\nan OptIn that allocates the payer's local state — the local-schema MBR is\nlocked in the PAYER's own account by the opt-in itself, it is NOT sent\nhere; later calls are NoOp top-ups. The accompanying ALGO payment goes to\nthe app and raises both app free balance (which backs ticket boxes) and\nthe payer's credited algoBalance. open() draws box-MBR headroom against\nthis balance instead of a per-turn payer-signed feePayment leg.","events":[],"recommendations":{}},{"name":"withdrawMbr","args":[{"type":"uint64","name":"amount","desc":"microALGO to withdraw. Must be <= available."}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Payer reclaims unreserved ALGO from their pool. available = algoBalance −\nopenTickets * ticketMbrOnly(); the reserved part backs live ticket boxes\n(including frozen) and is locked until those boxes are deleted. Sends\n`amount` back via inner payment (caller sizes the outer fee to cover the\n1 inner). Does not change opt-in status or openTickets.","events":[],"recommendations":{}},{"name":"closeDeposit","args":[],"returns":{"type":"void"},"actions":{"create":[],"call":["CloseOut"]},"readonly":false,"desc":"Payer closes their pool entirely and opts out. Reverts while any ticket\nbox (including frozen) is still live (openTickets != 0). Inner-refunds the\nremaining algoBalance; the CloseOut then returns the local-schema MBR to\nthe payer natively (no inner needed for it). Caller sizes the outer fee to\ncover the refund inner.","events":[],"recommendations":{}},{"name":"open","args":[{"type":"axfer","name":"usdcPayment","desc":"USDC asset transfer locking the maxPrice into escrow. sender == payerAddr, assetReceiver == app, xferAsset == usdcAssetId, assetAmount == maxPrice, fee == 0, and rekeyTo / assetCloseTo / assetSender all zero. The app must already be opted into USDC via init()."},{"type":"byte[]","name":"ticketId","desc":"The unique identifier for the ticket. Must be 16 bytes in length."},{"type":"uint64","name":"operatorId","desc":"The id of the operator serving this ticket. Must resolve to a registered, ACTIVE operator box."},{"type":"uint64","name":"nodeId","desc":"The id of the serving node under operatorId. Must resolve to a registered, ACTIVE node box; that node's signing key must equal Txn.sender."},{"type":"address","name":"payerAddr","desc":"The Algorand address that will be recorded as the ticket's payer and that must equal both funding txns' senders."},{"type":"uint64","name":"maxPrice","desc":"The maximum USDC (microUSDC) escrowed for the ticket. Must equal usdcPayment.assetAmount. Under the additive fee model this is grossed up at reserve to cover the operator's base charge PLUS the protocol fee, so settlement can pay operator=amountCharged, treasury=netFee, and refund the rest to the payer. (The HAY fee discount is retired, so netFee equals the gross fee — there is no discount portion in the refund.)"},{"type":"uint64","name":"expiresAt","desc":"The unix timestamp (seconds) at which the ticket expires."},{"type":"uint64","name":"settlementGraceSeconds","desc":"The number of grace seconds allowed for the ticket settlement. Defaults to the application-defined value if not provided or zero."}],"returns":{"type":"void","desc":"This method does not return a value but updates the application state with the new ticket record."},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Opens a new ticket with the specified parameters for a payment transaction.\n\nThe operator's owner and signing addresses are read from the\noperator box (resolved by operatorId) and snapshotted into the\nticket — the payer cannot pass arbitrary addresses, and a\nsubsequent updateOperator does not retroactively redirect this\nticket's settlement.\n\nSender model: this method is a 2-tx group whose AppCall (this method)\nis signed by the serving node's signing key (Txn.sender == nodeSigning).\nThe single funding txn (usdcPayment) is signed by the payer. The\noperator's signature on the AppCall is consensus-verified at pool\nadmission, which binds them to the exact ABI args (operatorId,\nmaxPrice, expiresAt, payerAddr, ...). The contract additionally pins\nthe funding-txn sender to payerAddr so a third party can't co-opt the\nticket by substituting their own funding txn.\n\nMBR model: the ticket-box MBR is no longer funded per-turn by a\npayer-signed feePayment leg. The payer pre-deposited ALGO into their\nper-payer pool (depositMbr → local state), and open() draws one box-MBR\nslot against it: assert headroom, openTickets++. No ALGO moves here —\nthe deposit already raised app free balance and the new ticket box\nconsumes it. See proto/SPEC.md \"Settlement asset model\".\n\nFee model: fee responsibility shifts entirely to the operator. The\npayer-signed usdcPayment carries fee=0; the node-signed AppCall\ncarries fee=2*minTxnFee, fee-pooling to cover both outer txns. There is\nno settlement-inner-txn pre-fund — disbursements at settle time draw\nfrom the settle group's outer fee pool instead.","events":[],"recommendations":{}},{"name":"settle","args":[{"type":"byte[]","name":"ticketId","desc":"- The unique identifier of the ticket to be settled."},{"type":"uint64","name":"amountCharged","desc":"- The amount to be paid to the operator for the ticket."},{"type":"byte[]","name":"receiptDigest","desc":"- The 32-byte sha256(\"zs-receipt-v2\\x00\" || canonical_receipt_bytes) digest."},{"type":"uint64","name":"ttftMs","desc":"- Operator-measured time-to-first-token (ms). On a non-stream / no-first-token settle this is the total service time and decodeMs is 0. Co-signed via the same match-or-freeze primitive as amountCharged (must match across both halves or the ticket freezes). On finalization it folds into the per-operator latency aggregates. The receipt digest commits to it too (see proto/SPEC.md \"Receipt canonical bytes\")."},{"type":"uint64","name":"decodeMs","desc":"- Operator-measured decode time (ms from first token to completion); 0 on non-stream / no-first-token settles. Co-signed via match-or-freeze. On finalization decodeMs + outputCount drive tokensPerSecEwma (only when outputUsageType==Tokens). Committed by the receipt digest."},{"type":"uint64","name":"inputCount","desc":"- Operator-claimed actual input count (currently always tokens). Co-signed via match-or-freeze. On finalization it credits the operator's totalInputTokens and the protocol-wide aggregate. Committed by the receipt digest."},{"type":"uint64","name":"outputCount","desc":"- Operator-claimed actual PRIMARY output count, in units of outputUsageType. Co-signed via match-or-freeze. On finalization it credits outputUnits[outputUsageType], the protocol-wide token aggregate (when type==Tokens), and (with decodeMs, when type==Tokens) the throughput EWMA. Committed by the receipt digest."},{"type":"uint64","name":"outputUsageType","desc":"- UsageType of outputCount (1=Tokens, 2=Images, …). Co-signed via match-or-freeze. Selects the outputUnits slot and gates the latency/throughput EWMAs (folded only when ==Tokens). Must be < OUTPUT_UNITS_LEN. Committed by the receipt digest."},{"type":"uint64","name":"auxOutputUsageType","desc":"- UsageType of the AUX output slot (Images on a text+image tool turn; None=0 otherwise). Co-signed via match-or-freeze. When != None, auxOutputCount additionally credits outputUnits[auxOutputUsageType]. Must be < OUTPUT_UNITS_LEN. Committed by the receipt digest."},{"type":"uint64","name":"auxOutputCount","desc":"- Count for the AUX output slot (e.g. images produced by the zs_image_* tools alongside chat tokens). Co-signed via match-or-freeze. 0 when auxOutputUsageType == None. Committed by the receipt digest."},{"type":"bool","name":"asOperator","desc":"- true if the caller is acting as the operator side, false for the payer side. Must match the actual Txn.sender."}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Co-signed settle. Callable by either the serving node (node_signing only)\nor the payer. The first call records a pending claim;\nthe second call must come from the other side.\n\nIf the second call's (amountCharged, receiptDigest) match the pending\nclaim, funds are released and the ticket box is deleted. If they\ndisagree, the ticket is frozen, and the admin's resolveFrozen decides\nit from both sides' signed receipts.\n\nIf the payer never responds, the operator's pending claim can be\nforce-finalized after the deadline via settleLapsed.\n\nSender model: when called by the serving node's signing key, Algorand\nconsensus has already verified the per-txn Ed25519 signature at pool\nadmission — that bind operator-side authority to the exact\n(amountCharged, receiptDigest) ABI args. When called by the payer,\nthe call is in a 2-txn group whose gtxn[0] is the operator's\npre-signed first-half (with consensus-verified args matching the\npayer's gtxn[1] ack); the contract's match-check ensures the payer\ncannot fabricate args. No in-contract ed25519verify here.\n\nCaller role: the `asOperator` arg explicitly disambiguates which\nside is calling (true = operator, false = payer). The contract\nverifies Txn.sender matches the claimed role and dispatches the\npending-claim accounting accordingly. This is load-bearing in the\nedge case where an operator uses their own signing account as a\npayer (legal in this design — see open()): without the explicit\narg, the address-equality dispatch would silently treat both\nhalves of the atomic group as the same side and revert with a\nconfusing \"same side\" error.\n\nIdempotent first-half: if status is already PENDING_SETTLE with the\nSAME side as caller AND identical (amountCharged, receiptDigest),\nthis call is a no-op. This lets the atomic settle group\n[op_first_half, payer_ack] succeed even when the operator's\nsettlement-driver watchdog has already fired a standalone first-half\nwith the same args. Mismatched args still revert.\n\nFee model: callers pay the disbursement inner-txn fees via outer\nfee-pooling, and size that fee to the disbursements finalizeSettlement\nwill actually submit (each is gated independently below — see\nfinalizeSettlement). The atomic group's gtxn[0] (operator first-half)\ncarries fee = (2 outers + inners + gapOpUps) * minTxnFee: 5 on a paid\nsteady-state settle (USDC refund, operator payout, treasury fee), 2 on a\nfree model, which disburses nothing. The old ALGO MBR-refund inner is\ngone, released via openTickets--. A standalone watchdog-fired settle\ncarries (1 outer + inners + one base op-up + gapOpUps) * minTxnFee; the\nack fires later from the other side with its own fee. settleLapsed is\nsized the same way.","events":[],"recommendations":{}},{"name":"settleLapsed","args":[{"type":"byte[]","name":"ticketId","desc":"- The unique identifier of the ticket to be finalized."}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Force-finalizes a pending operator claim after the refund deadline has\npassed and the payer has neither acknowledged nor protested. Callable by\nanyone — the operator normally posts the tx, but a watcher bot can do it\ninstead if the operator is unavailable.\n\nOnly operator-initiated pending claims are eligible; a pending payer\nclaim with no operator counterpart goes through refundInactive instead.","events":[],"recommendations":{}},{"name":"refundInactive","args":[{"type":"byte[]","name":"ticketId","desc":"- The unique identifier of the ticket to be refunded."}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Payer escape hatch for a ticket that was never matched by an operator\nclaim. Legal when:\n  - status is OPEN (no claim at all), or\n  - status is PENDING_SETTLE but the pending side is the payer (operator\n    never responded).\nTickets with an operator-side pending claim time out via settleLapsed,\nnot refundInactive, so the two paths are disjoint.","events":[],"recommendations":{}},{"name":"protest","args":[{"type":"byte[]","name":"ticketId","desc":"The unique identifier of the ticket being protested."},{"type":"uint64","name":"amountCharged","desc":"The amount that was charged, which is being disputed in the protest."},{"type":"byte[]","name":"receiptDigest","desc":"The 32-byte sha256(\"zs-receipt-v2\\x00\" || canonical_receipt_bytes) digest of the node-signed receipt."},{"type":"byte[]","name":"receiptSig","desc":"The operator's 64-byte Ed25519 signature over receiptDigest. Verified against the ticket's nodeSigning."},{"type":"byte[]","name":"disputeExcerpt","desc":"A brief excerpt explaining the reason for the dispute."},{"type":"uint64","name":"reasonCode","desc":"Payer-asserted protest reason (see proto/SPEC.md \"Protest reason codes\"). Must be non-zero. Not part of the receipt digest; carried as an indexable transaction arg for off-chain arbiters and analytics."}],"returns":{"type":"void","desc":"Does not return a value. Updates the state of the ticket persistently.\n\nLegal only up to `expiresAt + settlementGraceSeconds`, the same ceiling\nsettle() enforces — past it the ticket belongs to the timeout paths. See\nthe deadline assert below for why that gate is required rather than\noptional."},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Processes a ticket protest by validating the provided data, ensuring proper signature information,\nand updating the ticket record to a frozen state if all conditions are met.","events":[],"recommendations":{}},{"name":"setTombstone","args":[{"type":"pay","name":"mbrPayment","desc":"Funds the box MBR. receiver == app, amount == mbrForTombstone(); any sender."}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Writes the sender's tombstone: an empty box, 'r' + the sender's public\nkey, that nothing in this contract deletes. ZeroSignal Connect derives a\ntombstone key per (app origin, generation), never hands it to the app,\nand calls this to revoke that generation; the generation walk then reads\nhasTombstone().\n\nThe record is the sender's own by construction: no argument names the\naccount, so only a signature for that key (or its auth-addr) can write\nit. The sender needs no balance; the group's other legs pay its fee, and\nthe payment covers the box.\n\nNot gated on `paused`: a halt must never stop a user revoking a key.","events":[],"recommendations":{}},{"name":"hasTombstone","args":[{"type":"address","name":"account"}],"returns":{"type":"bool"},"actions":{"create":[],"call":["NoOp"]},"readonly":true,"events":[],"recommendations":{}},{"name":"mbrForTombstone","args":[],"returns":{"type":"uint64"},"actions":{"create":[],"call":["NoOp"]},"readonly":true,"events":[],"recommendations":{}},{"name":"nextOperatorIdValue","args":[],"returns":{"type":"uint64"},"actions":{"create":[],"call":["NoOp"]},"readonly":true,"events":[],"recommendations":{}},{"name":"ticket","args":[{"type":"byte[]","name":"ticketId"}],"returns":{"type":"(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,byte[23])","struct":"TicketRecord"},"actions":{"create":[],"call":["NoOp"]},"readonly":true,"events":[],"recommendations":{}},{"name":"operator","args":[{"type":"uint64","name":"operatorId"}],"returns":{"type":"(address,uint8,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64[30],uint64,uint64[8],uint64,uint64,uint16,uint64,byte[14],uint64)","struct":"OperatorRecord"},"actions":{"create":[],"call":["NoOp"]},"readonly":true,"events":[],"recommendations":{}},{"name":"node","args":[{"type":"uint64","name":"operatorId"},{"type":"uint64","name":"nodeId"}],"returns":{"type":"(uint8,address,uint8,byte[248],uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64[30],uint64,uint64[8],uint64,uint64,uint8,uint16,uint64,byte[14],uint64)","struct":"NodeRecord"},"actions":{"create":[],"call":["NoOp"]},"readonly":true,"events":[],"recommendations":{}},{"name":"mbrForOperator","args":[],"returns":{"type":"uint64"},"actions":{"create":[],"call":["NoOp"]},"readonly":true,"events":[],"recommendations":{}},{"name":"mbrForNode","args":[],"returns":{"type":"uint64"},"actions":{"create":[],"call":["NoOp"]},"readonly":true,"events":[],"recommendations":{}},{"name":"mbrForTicket","args":[],"returns":{"type":"uint64"},"actions":{"create":[],"call":["NoOp"]},"readonly":true,"events":[],"recommendations":{}},{"name":"payerDeposit","args":[{"type":"address","name":"payer"}],"returns":{"type":"(uint64,uint64)"},"actions":{"create":[],"call":["NoOp"]},"readonly":true,"events":[],"recommendations":{}},{"name":"freeTicketAllowance","args":[{"type":"address","name":"payer"}],"returns":{"type":"(uint64,uint64,uint64)"},"actions":{"create":[],"call":["NoOp"]},"readonly":true,"events":[],"recommendations":{}},{"name":"mbrForFreeQuota","args":[],"returns":{"type":"uint64"},"actions":{"create":[],"call":["NoOp"]},"readonly":true,"events":[],"recommendations":{}},{"name":"protocolFeeBpsValue","args":[],"returns":{"type":"uint64"},"actions":{"create":[],"call":["NoOp"]},"readonly":true,"events":[],"recommendations":{}},{"name":"operatorStakeUsd6Value","args":[],"returns":{"type":"uint64"},"actions":{"create":[],"call":["NoOp"]},"readonly":true,"events":[],"recommendations":{}},{"name":"nodeStakeUsd6Value","args":[],"returns":{"type":"uint64"},"actions":{"create":[],"call":["NoOp"]},"readonly":true,"events":[],"recommendations":{}},{"name":"requiredOperatorStakeUsdc","args":[],"returns":{"type":"uint64"},"actions":{"create":[],"call":["NoOp"]},"readonly":true,"events":[],"recommendations":{}},{"name":"requiredNodeStakeUsdc","args":[{"type":"uint64","name":"operatorId"}],"returns":{"type":"uint64"},"actions":{"create":[],"call":["NoOp"]},"readonly":true,"events":[],"recommendations":{}},{"name":"feeAndDiscountFor","args":[{"type":"address","name":"account"}],"returns":{"type":"(uint64,uint64)"},"actions":{"create":[],"call":["NoOp"]},"readonly":true,"events":[],"recommendations":{}}],"arcs":[22,28],"desc":"ZeroSignalEscrow — payment escrow contract for the ZeroSignal rollout.\n\nTwo control hats:\n  - creator (Global.creatorAddress) gates updateApplication — bytecode control\n  - admin (holder of adminTokenId ASA, 1-unit balance) gates runtime knobs (pause, config)\n\nOperator / node identity: an OPERATOR is tracked by a monotonic uint64\nid allocated by createOperator and is the economic entity — it holds the\ncold `owner` payout address and the rolled-up metrics. An operator owns\nmany NODES (createNode), each a running endpoint with its own hot\n`signing` key and `baseUrl`, keyed by the\ncompound box key (operatorId, nodeId) and carrying its own per-node\nmetrics. The owner can rotate the operator (updateOperator) or any node\n(updateNode) without changing ids. Tickets snapshot the operator id, node\nid, operator owner (payout), and the node's signing key at open() time so\na rotation never redirects an in-flight ticket's payout or the key its\nreceipts verify under, and so each settlement can bump both the serving\nnode's box and the operator rollup.\n\nOperator authentication: `open` and `settle` rely on **consensus-verified\nsender authentication** — the contract asserts `Txn.sender` is the node's\ncurrent signing key (settle falls back to the ticket's snapshot once the\nnode is unregistered),\nwhich leverages Algorand's standard per-txn Ed25519 signature check at\npool admission time. This eliminates the in-contract `ed25519verify_bare`\n(and its ~3 × min-fee OpUp pool) that those two methods previously called.\n`protest()` keeps an in-contract `ed25519verify_bare` because it is the\npayer's unilateral freeze primitive (no node-signed Algorand txn\navailable to gate it on); see protest() for the full rationale.\n\nWhy consensus-verified sender authentication is sufficient:\n\n  1. Term-binding at open(). The operator pre-signs an Algorand\n     ApplicationCall whose ABI args are the ticket's maxPrice / expiresAt /\n     operatorId / payerAddr. The Algorand consensus signature on that txn\n     body binds the operator to those exact values; the contract just\n     reads them from the call args. A malicious payer cannot substitute\n     different terms without invalidating the operator's signature.\n\n  2. Squat-DoS protection at open(). ticketId becomes observable as soon\n     as the open() group hits the mempool, but the operator's signed\n     gtxn[1] is bound to a specific group hash that ties it to the\n     proxy's specific funding txn. An attacker scraping the wire\n     cannot rewrite the funding txn or reuse the operator's signature\n     without forging Ed25519, same as before.\n\n  3. Anti-fabrication on settle(). The first-half claim's\n     (amountCharged, receiptDigest) are ABI args of an node-signed\n     Algorand txn (gtxn[0] of the atomic group, or the operator's\n     standalone watchdog settle). Algorand consensus binds those args\n     to the serving node's signing key. A payer cannot fabricate first-half\n     args; the only authority they have is to ack with matching args\n     (gtxn[1] of the atomic group) or freeze via protest().\n\n  4. Domain disjointness. For consensus-verified sites, this comes from\n     ABI method-name disjointness (an `open()` AppCall txn cannot be\n     mistaken for a `settle()` AppCall txn — different first-arg ABI\n     selectors). For protest(), the existing \"zs-receipt-v2\\x00\"\n     digest tag continues to keep the receipt-sig domain separated from\n     ticket signatures.\n\nThe off-chain ticket / receipt Ed25519 signatures (digest =\nsha256(domain_tag || canonical_bytes)) are still produced by the\nnode for off-chain audit and for the receipt sig consumed by protest(),\nbut they are no longer the contract's primary verification surface for\nopen() / settle().\n\nSee proto/SPEC.md \"Operator authentication\" for the full design.","networks":{},"state":{"schema":{"global":{"ints":29,"bytes":5},"local":{"ints":6,"bytes":0}},"keys":{"global":{"adminTokenId":{"keyType":"AVMString","valueType":"AVMUint64","key":"YWlk"},"paused":{"keyType":"AVMString","valueType":"AVMUint64","key":"cGF1cw=="},"settlementGraceDefault":{"keyType":"AVMString","valueType":"AVMUint64","key":"Z3JhY2U="},"maxDisputeExcerptBytes":{"keyType":"AVMString","valueType":"AVMUint64","key":"bWF4REU="},"nextOperatorId":{"keyType":"AVMString","valueType":"AVMUint64","key":"bnh0bw=="},"usdcAssetId":{"keyType":"AVMString","valueType":"AVMUint64","key":"dXNkYw=="},"treasury":{"keyType":"AVMString","valueType":"address","key":"dHJlYQ=="},"hayOracleAppId":{"keyType":"AVMString","valueType":"AVMUint64","key":"aGF5T3JhY2xlQXBwSWQ="},"hayAssetId":{"keyType":"AVMString","valueType":"AVMUint64","key":"aGF5QXNzZXRJZA=="},"stakingAppId":{"keyType":"AVMString","valueType":"AVMUint64","key":"c3Rha2luZ0FwcElk"},"protocolFeeBps":{"keyType":"AVMString","valueType":"AVMUint64","key":"cGZlZQ=="},"operatorStakeUsd6":{"keyType":"AVMString","valueType":"AVMUint64","key":"b3NrdQ=="},"nodeStakeUsd6":{"keyType":"AVMString","valueType":"AVMUint64","key":"bnNrdQ=="},"protoTicketsOpened":{"keyType":"AVMString","valueType":"AVMUint64","key":"cHRv"},"protoTicketsSettled":{"keyType":"AVMString","valueType":"AVMUint64","key":"cHRz"},"protoTicketsLapsedSettled":{"keyType":"AVMString","valueType":"AVMUint64","key":"cHRs"},"protoTicketsRefundedInactive":{"keyType":"AVMString","valueType":"AVMUint64","key":"cHRy"},"protoTicketsProtested":{"keyType":"AVMString","valueType":"AVMUint64","key":"cHRw"},"protoTicketsFrozenDispute":{"keyType":"AVMString","valueType":"AVMUint64","key":"cHRm"},"protoRevenueGross":{"keyType":"AVMString","valueType":"AVMUint64","key":"cHJn","desc":"Σ amountCharged across every finalized settlement."},"protoFeesNetCollected":{"keyType":"AVMString","valueType":"AVMUint64","key":"cGZu","desc":"Σ netFee transferred to treasury over every finalized settlement — the gross fee after the HAY-tier discount. Under the additive fee model the fee is paid by the PAYER on top of the operator's base charge (their net cost = amountCharged + netFee); the operator's payout is the full amountCharged. The HAY-tier discount reduces this collected fee and is returned to the payer as a larger refund."},"protoActiveTickets":{"keyType":"AVMString","valueType":"AVMUint64","key":"cGF0","desc":"Count of ticket boxes currently alive on chain (OPEN+PENDING+FROZEN). Increments at open(), decrements only on box deletion (settle finalize, refundInactive). Freeze does NOT decrement — frozen funds are still in custody."},"protoEscrowedUsdc":{"keyType":"AVMString","valueType":"AVMUint64","key":"cGV1","desc":"Σ maxPrice locked in alive ticket boxes. Mirrors protoActiveTickets's increment/decrement sites — i.e. TVL of escrowed USDC in the app."},"protoDiscountGrantedUsdc":{"keyType":"AVMString","valueType":"AVMUint64","key":"cGRn","desc":"Σ (grossFee − netFee) over every finalized settlement — total USDC value forgone by the protocol due to fee discounts. DEPRECATED: the HAY fee discount is retired (discountBps is always 0), so netFee always equals grossFee and this accumulates 0. Kept for state-layout stability and a possible future discount mechanism."},"protoTotalInputTokens":{"keyType":"AVMString","valueType":"AVMUint64","key":"cHRpbg==","desc":"Σ actual input tokens across every finalized settlement (clean + lapsed)."},"protoTotalOutputTokens":{"keyType":"AVMString","valueType":"AVMUint64","key":"cHRvbg==","desc":"Σ actual output tokens across every finalized settlement."},"protoTicketsResolved":{"keyType":"AVMString","valueType":"AVMUint64","key":"cHRyYQ==","desc":"Count of frozen tickets closed out by the admin discretionary resolver (resolveFrozen), whatever the split. Read through hasValue-defaulting-0 (see resolveFrozen) — an app updated in place has never written this key, and a bare .value read of an unset global panics."},"placeholder1":{"keyType":"AVMString","valueType":"AVMBytes","key":"bnUx"},"placeholder2":{"keyType":"AVMString","valueType":"AVMBytes","key":"bnUy"},"placeholder3":{"keyType":"AVMString","valueType":"AVMBytes","key":"bnUz"},"placeholder4":{"keyType":"AVMString","valueType":"AVMBytes","key":"bnU0"},"placeholder6":{"keyType":"AVMString","valueType":"AVMUint64","key":"bnU2"},"placeholder7":{"keyType":"AVMString","valueType":"AVMUint64","key":"bnU3"},"placeholder8":{"keyType":"AVMString","valueType":"AVMUint64","key":"bnU4"}},"local":{"algoBalance":{"keyType":"AVMString","valueType":"AVMUint64","key":"YQ=="},"openTickets":{"keyType":"AVMString","valueType":"AVMUint64","key":"bw=="},"mbrResv1":{"keyType":"AVMString","valueType":"AVMUint64","key":"cjE="},"mbrResv2":{"keyType":"AVMString","valueType":"AVMUint64","key":"cjI="},"mbrResv3":{"keyType":"AVMString","valueType":"AVMUint64","key":"cjM="},"mbrResv4":{"keyType":"AVMString","valueType":"AVMUint64","key":"cjQ="}},"box":{}},"maps":{"global":{},"local":{},"box":{"tickets":{"keyType":"AVMBytes","valueType":"TicketRecord","prefix":"dDo="},"operators":{"keyType":"uint64","valueType":"OperatorRecord","prefix":"bzo="},"nodes":{"keyType":"NodeKey","valueType":"NodeRecord","prefix":"bjo="},"freeQuotas":{"keyType":"address","valueType":"FreeQuotaRecord","prefix":"cTo="},"tombstones":{"keyType":"TombstoneKey","valueType":"AVMBytes","prefix":"cg=="}}}},"bareActions":{"create":[],"call":[]},"sourceInfo":{"approval":{"sourceInfo":[{"pc":[3645,4317,6088,6474,6500,6822,7104,7858,7917],"errorMessage":"Box must have value"},{"pc":[6429],"errorMessage":"Only admin can call this method"},{"pc":[1076],"errorMessage":"Only the creator can update the application"},{"pc":[6412],"errorMessage":"account opted into asset"},{"pc":[3359],"errorMessage":"amount exceeds available"},{"pc":[4229,6570],"errorMessage":"amountCharged + fee exceeds maxPrice"},{"pc":[5519],"errorMessage":"amountCharged exceeds maxPrice"},{"pc":[1098],"errorMessage":"app already opted into USDC"},{"pc":[4991],"errorMessage":"asOperator=false but sender is not payer"},{"pc":[4324],"errorMessage":"asOperator=true but sender is not node signing"},{"pc":[3088],"errorMessage":"award exceeds escrow"},{"pc":[1856,2232,2378],"errorMessage":"baseUrl too long"},{"pc":[7403,7586],"errorMessage":"block timestamp regressed"},{"pc":[1088,1125,1219,1405,1441,1470,1501,1657,1810,1917,2192,2346,2511,2906,2911,3158,3181,3192,3203,3214,3524,3702,3781,3880,3891,3902,3957,4951,5314,5325,5336,5527,5780,5878,6137,6149,6161,6173,6225,6279,6293,6327,6352,6389,6409,6534,6542,6709,6720,6732,6744,6758,6769,6781,6803,7739],"errorMessage":"check GlobalState exists"},{"pc":[3115,3286,3337,3343,3391,3404,3677,3690,3985,4000,5247,6008,6017,6597],"errorMessage":"check LocalState exists"},{"pc":[3968],"errorMessage":"daily free ticket limit reached"},{"pc":[3268],"errorMessage":"deposit must be positive"},{"pc":[3257],"errorMessage":"deposit payment sender must be caller"},{"pc":[3264],"errorMessage":"deposit receiver must be app"},{"pc":[5529],"errorMessage":"disputeExcerpt too long"},{"pc":[3550],"errorMessage":"expiresAt must be in the future"},{"pc":[6890,6916,7084,7164,7190,7351,7388,7444,7491,7569,7631,7684],"errorMessage":"index access is out of bounds"},{"pc":[1738,2593],"errorMessage":"index out of bounds"},{"pc":[3692],"errorMessage":"insufficient MBR deposit"},{"pc":[4005],"errorMessage":"insufficient MBR deposit for free-quota box"},{"pc":[1789,2173,2327,2832,2960,2986,3442,4031,4059,5008,5156,5370,5397,5416,5435,5891],"errorMessage":"invalid array length header"},{"pc":[2502,4155],"errorMessage":"invalid number of bytes for arc4.bool"},{"pc":[1797,2181,2335,2840,2968,2994,3450,4039,4067,5016,5164,5378,5405,5424,5443,5899],"errorMessage":"invalid number of bytes for arc4.dynamic_array<arc4.uint8>"},{"pc":[868,1212,1642,1783,2167,3482,5853,5994,6046,6220],"errorMessage":"invalid number of bytes for arc4.static_array<arc4.uint8, 32>"},{"pc":[841,850,859,876,885,894,903,912,921,1157,1175,1193,1252,1275,1293,1311,1396,1633,1650,1712,1772,2147,2156,2311,2320,2484,2493,2607,2616,2750,2816,2825,2979,3323,3461,3470,3490,3504,3516,4051,4080,4091,4102,4113,4124,4134,4144,5389,5455,5927,5953,5962,6188],"errorMessage":"invalid number of bytes for arc4.uint64"},{"pc":[1992,2292,2460],"errorMessage":"invalid size"},{"pc":[3351],"errorMessage":"invariant: reserved exceeds balance"},{"pc":[1430,1879,5837],"errorMessage":"mbrPayment amount mismatch"},{"pc":[1424,1872,5829],"errorMessage":"mbrPayment receiver mismatch"},{"pc":[1417,1864],"errorMessage":"mbrPayment sender mismatch"},{"pc":[6259],"errorMessage":"nfd owner not readable"},{"pc":[3330],"errorMessage":"no MBR deposit"},{"pc":[2251,2397,2551,2664],"errorMessage":"no node"},{"pc":[1324,1670,1725,2206,2360,2524,2631,2760,2874],"errorMessage":"no operator"},{"pc":[1961],"errorMessage":"node id collision"},{"pc":[3608],"errorMessage":"node not active"},{"pc":[5977],"errorMessage":"node not found"},{"pc":[3597],"errorMessage":"node not registered"},{"pc":[1084],"errorMessage":"only creator can init"},{"pc":[2772],"errorMessage":"only current operator owner can unregister"},{"pc":[1682],"errorMessage":"only current operator owner can update"},{"pc":[5046],"errorMessage":"only operator claims can lapse into settle"},{"pc":[1841],"errorMessage":"only operator owner can create node"},{"pc":[2645],"errorMessage":"only operator owner can unregister node"},{"pc":[2217],"errorMessage":"only operator owner can update node"},{"pc":[2578],"errorMessage":"only operator owner or node signer can change staging"},{"pc":[2423],"errorMessage":"only operator owner or node signer can change url"},{"pc":[5508],"errorMessage":"only payer can protest"},{"pc":[3619],"errorMessage":"open must be sent by node signing"},{"pc":[1688,1847,2222,2368,2532,3578],"errorMessage":"operator evicted"},{"pc":[1513],"errorMessage":"operator id collision"},{"pc":[2885],"errorMessage":"operator not active"},{"pc":[1734],"errorMessage":"operator not evicted"},{"pc":[5937],"errorMessage":"operator not found"},{"pc":[1827,3568,6198],"errorMessage":"operator not registered"},{"pc":[1333,2778],"errorMessage":"operator still has nodes"},{"pc":[3009],"errorMessage":"operatorShareBps over 100%"},{"pc":[1982,2280,2445,2585,3788,4370,4381,4392,8045,8179],"errorMessage":"overflow"},{"pc":[1407,1659,1812,2194,2348,2513,3526],"errorMessage":"paused"},{"pc":[3623],"errorMessage":"payer has no MBR deposit"},{"pc":[5555],"errorMessage":"protest after deadline"},{"pc":[928,1261],"errorMessage":"protocolFeeBps over cap"},{"pc":[5532],"errorMessage":"reason required"},{"pc":[2861,3015],"errorMessage":"reason too long"},{"pc":[5586],"errorMessage":"receipt signature invalid"},{"pc":[4235,5562],"errorMessage":"receiptDigest must be 32 bytes"},{"pc":[5603],"errorMessage":"receiptDigest must match the pending claim"},{"pc":[5570],"errorMessage":"receiptSig must be 64 bytes"},{"pc":[4665],"errorMessage":"same side cannot re-claim with different args"},{"pc":[6263],"errorMessage":"sender must own nfd"},{"pc":[4273],"errorMessage":"settle after refund deadline"},{"pc":[4279],"errorMessage":"settle must not rekey"},{"pc":[2855],"errorMessage":"slashBps over 100%"},{"pc":[3546],"errorMessage":"ticket already open"},{"pc":[3028,4170,5029,5177,5469,5911],"errorMessage":"ticket not found"},{"pc":[3041],"errorMessage":"ticket not frozen"},{"pc":[5039],"errorMessage":"ticket not pending settle"},{"pc":[5493],"errorMessage":"ticket not protestable"},{"pc":[5211],"errorMessage":"ticket not refundable"},{"pc":[4195],"errorMessage":"ticket not settleable"},{"pc":[3533],"errorMessage":"ticketId must be 16 bytes"},{"pc":[3393],"errorMessage":"tickets still open"},{"pc":[5821],"errorMessage":"tombstone exists"},{"pc":[5226],"errorMessage":"too early for refund"},{"pc":[5060],"errorMessage":"too early to lapse settle"},{"pc":[1388,1764,3436],"errorMessage":"transaction type is axfer"},{"pc":[1375,1751,3250,5809],"errorMessage":"transaction type is pay"},{"pc":[1234],"errorMessage":"treasury must hold unfrozen USDC"},{"pc":[7829],"errorMessage":"unknown operator counter kind"},{"pc":[4251],"errorMessage":"usage type out of range"},{"pc":[3732],"errorMessage":"usdcPayment amount must equal maxPrice"},{"pc":[3725],"errorMessage":"usdcPayment asset mismatch"},{"pc":[3757],"errorMessage":"usdcPayment fee must be 0"},{"pc":[3753],"errorMessage":"usdcPayment must not be a clawback"},{"pc":[3746],"errorMessage":"usdcPayment must not close out"},{"pc":[3739],"errorMessage":"usdcPayment must not rekey"},{"pc":[3718],"errorMessage":"usdcPayment receiver must be app"},{"pc":[3711],"errorMessage":"usdcPayment sender must equal payerAddr"},{"pc":[1481,1928],"errorMessage":"usdcStake amount mismatch"},{"pc":[1472,1919],"errorMessage":"usdcStake asset mismatch"},{"pc":[1463,1910],"errorMessage":"usdcStake receiver mismatch"},{"pc":[1456,1903],"errorMessage":"usdcStake sender mismatch"}],"pcOffsetMethod":"none"},"clear":{"sourceInfo":[],"pcOffsetMethod":"none"}},"events":[]} as unknown as Arc56Contract
+export const APP_SPEC: Arc56Contract = {"name":"ZeroSignalEscrow","structs":{"FreeQuotaRecord":[{"name":"used","type":"uint64"},{"name":"windowStart","type":"uint64"}],"GrantKeyId":[{"name":"grantId","type":"uint64"},{"name":"agent","type":"address"}],"GrantKeyRecord":[{"name":"status","type":"uint8"},{"name":"expiresAt","type":"uint64"},{"name":"maxPerTicket","type":"uint64"},{"name":"dailyLimit","type":"uint64"},{"name":"windowStart","type":"uint64"},{"name":"windowSpent","type":"uint64"},{"name":"totalLimit","type":"uint64"},{"name":"totalSpent","type":"uint64"},{"name":"maxOpenTickets","type":"uint64"},{"name":"openTickets","type":"uint64"},{"name":"reservedSlots","type":"byte[32]"}],"GrantRecord":[{"name":"owner","type":"address"},{"name":"status","type":"uint8"},{"name":"usdcBalance","type":"uint64"},{"name":"algoBalance","type":"uint64"},{"name":"openTickets","type":"uint64"},{"name":"keyCount","type":"uint64"},{"name":"expiresAt","type":"uint64"},{"name":"dailyLimit","type":"uint64"},{"name":"windowStart","type":"uint64"},{"name":"windowSpent","type":"uint64"},{"name":"operators","type":"uint64[8]"},{"name":"reservedSlots","type":"byte[32]"}],"NodeKey":[{"name":"operatorId","type":"uint64"},{"name":"nodeId","type":"uint64"}],"NodeRecord":[{"name":"status","type":"uint8"},{"name":"signing","type":"address"},{"name":"baseUrlLen","type":"uint8"},{"name":"baseUrl","type":"byte[248]"},{"name":"lastActivityAt","type":"uint64"},{"name":"ticketsOpened","type":"uint64"},{"name":"ticketsSettled","type":"uint64"},{"name":"ticketsLapsedSettled","type":"uint64"},{"name":"ticketsRefundedInactive","type":"uint64"},{"name":"totalRefundedInactiveUsdc","type":"uint64"},{"name":"ticketsProtested","type":"uint64"},{"name":"totalProtestedUsdc","type":"uint64"},{"name":"ticketsFrozenDispute","type":"uint64"},{"name":"totalFrozenDisputeUsdc","type":"uint64"},{"name":"latencyTotalMs","type":"uint64"},{"name":"latencyEwmaMs","type":"uint64"},{"name":"totalRevenueGross","type":"uint64"},{"name":"bucketsLastDay","type":"uint64"},{"name":"revenueBuckets","type":"uint64[30]"},{"name":"totalInputTokens","type":"uint64"},{"name":"outputUnits","type":"uint64[8]"},{"name":"tokensPerSecEwma","type":"uint64"},{"name":"usdcEscrowed","type":"uint64"},{"name":"staging","type":"uint8"},{"name":"ticketsResolvedAdmin","type":"uint16"},{"name":"totalResolvedUsdc","type":"uint64"},{"name":"reservedSlots","type":"byte[14]"},{"name":"latencySamples","type":"uint64"}],"OperatorRecord":[{"name":"owner","type":"address"},{"name":"status","type":"uint8"},{"name":"nfdAppId","type":"uint64"},{"name":"nextNodeId","type":"uint64"},{"name":"liveNodeCount","type":"uint64"},{"name":"lastActivityAt","type":"uint64"},{"name":"ticketsOpened","type":"uint64"},{"name":"ticketsSettled","type":"uint64"},{"name":"ticketsLapsedSettled","type":"uint64"},{"name":"ticketsRefundedInactive","type":"uint64"},{"name":"totalRefundedInactiveUsdc","type":"uint64"},{"name":"ticketsProtested","type":"uint64"},{"name":"totalProtestedUsdc","type":"uint64"},{"name":"ticketsFrozenDispute","type":"uint64"},{"name":"totalFrozenDisputeUsdc","type":"uint64"},{"name":"latencyTotalMs","type":"uint64"},{"name":"latencyEwmaMs","type":"uint64"},{"name":"totalRevenueGross","type":"uint64"},{"name":"bucketsLastDay","type":"uint64"},{"name":"revenueBuckets","type":"uint64[30]"},{"name":"totalInputTokens","type":"uint64"},{"name":"outputUnits","type":"uint64[8]"},{"name":"tokensPerSecEwma","type":"uint64"},{"name":"usdcEscrowed","type":"uint64"},{"name":"ticketsResolvedAdmin","type":"uint16"},{"name":"totalResolvedUsdc","type":"uint64"},{"name":"reservedSlots","type":"byte[14]"},{"name":"latencySamples","type":"uint64"}],"TicketRecord":[{"name":"payer","type":"address"},{"name":"operatorId","type":"uint64"},{"name":"nodeId","type":"uint64"},{"name":"operatorOwner","type":"address"},{"name":"nodeSigning","type":"address"},{"name":"maxPrice","type":"uint64"},{"name":"openedAt","type":"uint64"},{"name":"expiresAt","type":"uint64"},{"name":"settlementGraceSeconds","type":"uint64"},{"name":"status","type":"uint8"},{"name":"pendingAmount","type":"uint64"},{"name":"pendingBy","type":"uint8"},{"name":"pendingDigest","type":"byte[32]"},{"name":"pendingTtftMs","type":"uint64"},{"name":"pendingDecodeMs","type":"uint64"},{"name":"pendingInputCount","type":"uint64"},{"name":"pendingOutputCount","type":"uint64"},{"name":"pendingOutputUsageType","type":"uint8"},{"name":"pendingAuxOutputUsageType","type":"uint8"},{"name":"pendingAuxOutputCount","type":"uint64"},{"name":"feeBps","type":"uint16"},{"name":"discountBps","type":"uint16"},{"name":"frozenAt","type":"uint64"},{"name":"freezeOrigin","type":"uint8"},{"name":"grantId","type":"uint64"},{"name":"reservedSlots","type":"byte[15]"}],"TombstoneKey":[{"name":"account","type":"address"}]},"methods":[{"name":"createApplication","args":[{"type":"uint64","name":"adminToken"},{"type":"uint64","name":"settlementGraceDefault"},{"type":"uint64","name":"usdcAsset"},{"type":"address","name":"treasury"},{"type":"uint64","name":"hayOracleAppId"},{"type":"uint64","name":"hayAssetId"},{"type":"uint64","name":"stakingAppId"},{"type":"uint64","name":"protocolFeeBps"},{"type":"uint64","name":"operatorStakeUsd6"},{"type":"uint64","name":"nodeStakeUsd6"}],"returns":{"type":"void"},"actions":{"create":["NoOp"],"call":[]},"readonly":false,"events":[],"recommendations":{}},{"name":"updateApplication","args":[],"returns":{"type":"void"},"actions":{"create":[],"call":["UpdateApplication"]},"readonly":false,"events":[],"recommendations":{}},{"name":"init","args":[],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Post-create initialization. Opts the escrow's account into the\nconfigured USDC asset so it can hold and disburse USDC at settle time.\nThe bootstrap funds 0.1 ALGO of ASA-MBR + 1 × min-fee on the app\naddress before calling this. Single-shot — second call reverts on the\n`app already opted into USDC` assertion.","events":[],"recommendations":{}},{"name":"setPaused","args":[{"type":"uint64","name":"flag"}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"events":[],"recommendations":{}},{"name":"setSettlementGraceDefault","args":[{"type":"uint64","name":"grace"}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"events":[],"recommendations":{}},{"name":"setMaxDisputeExcerptBytes","args":[{"type":"uint64","name":"n"}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"events":[],"recommendations":{}},{"name":"setTreasury","args":[{"type":"address","name":"newTreasury"}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"events":[],"recommendations":{}},{"name":"setProtocolFeeBps","args":[{"type":"uint64","name":"bps"}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"events":[],"recommendations":{}},{"name":"setOperatorStakeUsd6","args":[{"type":"uint64","name":"usd6"}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"events":[],"recommendations":{}},{"name":"setNodeStakeUsd6","args":[{"type":"uint64","name":"usd6"}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"events":[],"recommendations":{}},{"name":"adminUnregisterOperator","args":[{"type":"uint64","name":"operatorId"}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"events":[],"recommendations":{}},{"name":"createOperator","args":[{"type":"pay","name":"mbrPayment","desc":"Funds the operator's box MBR. sender == Txn.sender, receiver == app, amount == mbrForOperator()."},{"type":"axfer","name":"usdcStake","desc":"Escrows the base operator stake in USDC. sender == Txn.sender, assetReceiver == app, xferAsset == usdcAssetId, assetAmount == requiredOperatorStakeUsdc() (== operatorStakeUsd6, since USDC is 6-decimal). When the configured stake is 0 (e.g. localnet/testnet) registration is free and this leg is ignored — callers still pass a dummy 0-amount axfer to keep the group shape uniform."},{"type":"uint64","name":"nfdAppId","desc":"Optional NFD app id for this operator's published name; 0 if unset."}],"returns":{"type":"uint64","desc":"The newly-assigned operator id."},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Allocates a fresh operator id and creates the operator's box.\nTxn.sender becomes the registered owner account — the only account\nthat can later call updateOperator / unregisterOperator / createNode\nfor this id. Returns the assigned id; off-chain composers parse it\nfrom the method-result return so they can persist the id alongside\ntheir config. The operator has no nodes until createNode is called, so\na freshly-created operator is not yet reachable or openable.","events":[],"recommendations":{}},{"name":"updateOperator","args":[{"type":"uint64","name":"operatorId","desc":"The operator id to update."},{"type":"address","name":"operatorOwner","desc":"The new owner account (may equal the current one if only nfd is rotating)."},{"type":"uint64","name":"nfdAppId","desc":"The new NFD app id (0 to clear)."}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Rotates an operator's owner and/or NFD app id. Only the currently\nregistered owner account can call this — today's owner signs the txn\nnaming tomorrow's owner. The id, status, node counters, and all\nrolled-up metrics carry forward unchanged (in-place write). Node-level\nfields (signing key, URL) rotate via updateNode / updateNodeUrl instead.","events":[],"recommendations":{}},{"name":"reinstateOperator","args":[{"type":"uint64","name":"operatorId","desc":"The operator id to reinstate."}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Clears the evicted tombstone, returning the operator to ACTIVE.\nAdmin-only — eviction is now an admin moderation action, so only an\nadmin can undo it (e.g. a mistaken eviction). Already-slashed USDC stays\nwith the treasury; this does not restore any stake. ids, nodes, and\nmetrics survive eviction, so a reinstated operator picks up exactly where\nit left off.","events":[],"recommendations":{}},{"name":"createNode","args":[{"type":"pay","name":"mbrPayment","desc":"Funds the node's box MBR. sender == Txn.sender, receiver == app, amount == mbrForNode()."},{"type":"axfer","name":"usdcStake","desc":"Escrows this node's incremental stake in USDC. sender == Txn.sender, assetReceiver == app, xferAsset == usdcAssetId, assetAmount == requiredNodeStakeUsdc(operatorId) — 0 for the operator's first node (covered by the base operator stake), else nodeStakeUsd6 (== micro-USDC). A 0-amount transfer is still required so the group shape is uniform."},{"type":"uint64","name":"operatorId","desc":"The operator that will own this node."},{"type":"address","name":"signing","desc":"The node's signing account (hot key) used to sign tickets / receipts and authorize open/settle."},{"type":"byte[]","name":"baseUrl","desc":"The node's HTTP base URL (max 248 bytes)."}],"returns":{"type":"uint64","desc":"The newly-assigned node id (unique within the operator)."},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Creates a new node box under `operatorId` and returns its node id.\nOnly the operator's owner may call this, and only while the operator\nis ACTIVE. The MBR payment funds the node box.","events":[],"recommendations":{}},{"name":"updateNode","args":[{"type":"uint64","name":"operatorId","desc":"The owning operator id."},{"type":"uint64","name":"nodeId","desc":"The node id to update."},{"type":"address","name":"signing","desc":"The new node signing account."},{"type":"byte[]","name":"baseUrl","desc":"The new HTTP base URL (max 248 bytes)."}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Rotates a node's signing key and/or base URL. Only the operator's owner\nmay call this, while the operator is ACTIVE. The node's metrics carry\nforward unchanged (in-place write) so a node can't reset its reliability\nscore by rotating its signing key.","events":[],"recommendations":{}},{"name":"updateNodeUrl","args":[{"type":"uint64","name":"operatorId","desc":"The owning operator id."},{"type":"uint64","name":"nodeId","desc":"The node id to update."},{"type":"byte[]","name":"baseUrl","desc":"The new HTTP base URL (max 248 bytes)."}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Updates only a node's base URL. Callable by the operator's owner OR\nthe node's current signing account (mirrors the convenience the old\nupdateOperatorUrl gave the hot key), while the operator is ACTIVE.","events":[],"recommendations":{}},{"name":"setNodeStaging","args":[{"type":"uint64","name":"operatorId","desc":"The owning operator id."},{"type":"uint64","name":"nodeId","desc":"The node id to update."},{"type":"bool","name":"staging","desc":"True to mark the node as staging, false (the\ncreateNode default) for production."}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Sets a node's `staging` flag. A staging node still advertises on-chain but\nis meant to be held out of normal routing/selection, so an operator can\nbring a node up for testing without serving production traffic. Callable\nby the operator's owner OR the node's current signing account (mirrors\nupdateNodeUrl), while the operator is ACTIVE. The node's metrics and other\nfields carry forward unchanged.","events":[],"recommendations":{}},{"name":"unregisterNode","args":[{"type":"uint64","name":"operatorId","desc":"The owning operator id."},{"type":"uint64","name":"nodeId","desc":"The node id to remove."}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Deletes a node box and refunds its MBR (ALGO) plus its incremental USDC\nstake to the owner. Only the operator's owner may call this. Decrements\nthe operator's liveNodeCount — all nodes must be removed before\nunregisterOperator can run. Works regardless of operator status (you must\nbe able to tear down an evicted operator's nodes) and is not gated on\n`paused` (teardown / MBR reclaim stays available during a halt).\n\nThe USDC refund is clamped to the operator's remaining escrowed total, so\na prior eviction slash (which reduced usdcEscrowed below the sum of node\nincrements) can never over-refund — the owner can reclaim at most what is\nactually still escrowed.","events":[],"recommendations":{}},{"name":"unregisterOperator","args":[{"type":"uint64","name":"operatorId","desc":"The operator id to remove."}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Voluntarily removes an operator and refunds its box MBR to the owner.\nAll node boxes must be torn down first (unregisterNode) — asserted via\nliveNodeCount — since the contract can't delete an unbounded number of\nboxes in one call.","events":[],"recommendations":{}},{"name":"evictOperator","args":[{"type":"uint64","name":"operatorId","desc":"The operator id to evict."},{"type":"uint64","name":"slashBps","desc":"Basis points (0..BPS_DENOMINATOR) of the\noperator's current usdcEscrowed to slash. 0 evicts without slashing."},{"type":"byte[]","name":"reason","desc":"Free-form moderation note (UTF-8, ≤ 1024 bytes) —\nthe admin's stated cause for the eviction. When a slash occurs it\nrides as the `note` on the USDC transfer to the treasury, so the\nreason is permanently recorded on-chain against the slashed funds.\nHas no on-chain effect when the resulting slash is 0 (no transfer to\nannotate); pass empty bytes in that case."}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Admin-only SOFT eviction with slashing — the protocol moderation lever\nfor a misbehaving operator. Marks the operator EVICTED (a tombstone: the\noperator box and all its node boxes persist and in-flight tickets still\nsettle, but discovery hides it and open() reverts against its nodes) and\nslashes `slashBps` basis points of its currently-escrowed USDC stake.\n\nSlashed USDC is sent to the protocol treasury directly — it is never\nburned. The non-slashed remainder stays escrowed on the operator box and\nis reclaimable by the owner via unregister (clamped so a slash can never be\nundone by per-node refunds). Reinstatement back to ACTIVE is a separate\nadmin action (reinstateOperator); it does not restore slashed stake.","events":[],"recommendations":{}},{"name":"resolveFrozen","args":[{"type":"byte[]","name":"ticketId","desc":"The frozen ticket to resolve."},{"type":"uint64","name":"operatorShareBps","desc":"The operator's share (0..BPS_DENOMINATOR)\nof the pre-fee ceiling: 0 = full payer refund, BPS_DENOMINATOR = the\noperator takes the whole base ceiling plus the matching protocol fee\nto the treasury. Note that BPS_DENOMINATOR does NOT generally leave\nthe payer with zero: this inversion floors, so a small remainder\nfalls to the payer on any maxPrice that is not an exact gross-up\n(at most 1 microUSDC for the SDK's rounded-up gross-up; a\npayer-chosen maxPrice can leave more). Only feeBps == 0 or an\nexactly-divisible price refunds nothing."},{"type":"byte[]","name":"reason","desc":"Free-form arbitration note (UTF-8, ≤ 1024 bytes) —\nthe admin's stated basis for the split. This arg is durable on chain\nunconditionally, as an application arg of the resolveFrozen txn — it\nis never \"lost\", whatever the split. It is ADDITIONALLY copied as the\n`note` on each party payout that fires (payer refund and operator\naward both), so the receiver reads the cause on their own transfer\nrather than having to correlate back to the app call. A 0-amount leg\nfires no transfer, and a leg forfeited to the treasury (payOrForfeit)\ncarries the forfeit note instead; the app arg still records it."}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Admin-arbitrated resolution of a FROZEN ticket: split the escrow between\nthe operator and the payer at the admin's discretion, delete the box, and\nrelease the payer's MBR pool slot.\n\nThis is the ONLY method that consumes a STATUS_FROZEN ticket. Without it\nfreeze is terminal — no other method accepts a frozen ticket, so its USDC,\nits box MBR, and the payer's openTickets slot lock forever (and\ncloseDeposit, which requires openTickets == 0, is blocked for good).\n\nA human arbiter is a deliberate trade. The deterministic alternative —\nresolving from the operator's own signed receipt — can only adjudicate\ndisputes the contract can actually verify, and two frozen shapes are\npermanently outside that set: a payer-side pending claim (no operator\nclaim to check a receipt against) and a receipt-less operator claim (the\npayer was never given a receipt to contradict it with). Those need a\njudgement call, and this is where it goes. The guardrail is the status\ngate, and it is narrower than \"both parties deadlocked\": either party can\nfreeze a ticket alone before the deadline (the payer by protesting, or\neither side by answering the other's pending claim with a mismatched\nsettle). So the admin's discretion reaches any ticket one party chose to\nfreeze, never an OPEN or PENDING_SETTLE one, and the funds can only go\nto the payer, the operator owner, or the treasury.","events":[],"recommendations":{}},{"name":"depositMbr","args":[{"type":"pay","name":"payment","desc":"ALGO funding the deposit. sender == caller, receiver == app, amount > 0."}],"returns":{"type":"void"},"actions":{"create":[],"call":["OptIn","NoOp"]},"readonly":false,"desc":"Payer funds (or tops up) their prepaid ticket-MBR pool. The first call is\nan OptIn that allocates the payer's local state — the local-schema MBR is\nlocked in the PAYER's own account by the opt-in itself, it is NOT sent\nhere; later calls are NoOp top-ups. The accompanying ALGO payment goes to\nthe app and raises both app free balance (which backs ticket boxes) and\nthe payer's credited algoBalance. open() draws box-MBR headroom against\nthis balance instead of a per-turn payer-signed feePayment leg.","events":[],"recommendations":{}},{"name":"withdrawMbr","args":[{"type":"uint64","name":"amount","desc":"microALGO to withdraw. Must be <= available."}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Payer reclaims unreserved ALGO from their pool. available = algoBalance −\nopenTickets * ticketMbrOnly(); the reserved part backs live ticket boxes\n(including frozen) and is locked until those boxes are deleted. Sends\n`amount` back via inner payment (caller sizes the outer fee to cover the\n1 inner). Does not change opt-in status or openTickets.","events":[],"recommendations":{}},{"name":"closeDeposit","args":[],"returns":{"type":"void"},"actions":{"create":[],"call":["CloseOut"]},"readonly":false,"desc":"Payer closes their pool entirely and opts out. Reverts while any ticket\nbox (including frozen) is still live (openTickets != 0). Inner-refunds the\nremaining algoBalance; the CloseOut then returns the local-schema MBR to\nthe payer natively (no inner needed for it). Caller sizes the outer fee to\ncover the refund inner.","events":[],"recommendations":{}},{"name":"open","args":[{"type":"axfer","name":"usdcPayment","desc":"USDC asset transfer locking the maxPrice into escrow. sender == payerAddr, assetReceiver == app, xferAsset == usdcAssetId, assetAmount == maxPrice, fee == 0, and rekeyTo / assetCloseTo / assetSender all zero. The app must already be opted into USDC via init()."},{"type":"byte[]","name":"ticketId","desc":"The unique identifier for the ticket. Must be 16 bytes in length."},{"type":"uint64","name":"operatorId","desc":"The id of the operator serving this ticket. Must resolve to a registered, ACTIVE operator box."},{"type":"uint64","name":"nodeId","desc":"The id of the serving node under operatorId. Must resolve to a registered, ACTIVE node box; that node's signing key must equal Txn.sender."},{"type":"address","name":"payerAddr","desc":"The Algorand address that will be recorded as the ticket's payer and that must equal both funding txns' senders."},{"type":"uint64","name":"maxPrice","desc":"The maximum USDC (microUSDC) escrowed for the ticket. Must equal usdcPayment.assetAmount. Under the additive fee model this is grossed up at reserve to cover the operator's base charge PLUS the protocol fee, so settlement can pay operator=amountCharged, treasury=netFee, and refund the rest to the payer. (The HAY fee discount is retired, so netFee equals the gross fee — there is no discount portion in the refund.)"},{"type":"uint64","name":"expiresAt","desc":"The unix timestamp (seconds) at which the ticket expires."},{"type":"uint64","name":"settlementGraceSeconds","desc":"The number of grace seconds allowed for the ticket settlement. Defaults to the application-defined value if not provided or zero."}],"returns":{"type":"void","desc":"This method does not return a value but updates the application state with the new ticket record."},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Opens a new ticket with the specified parameters for a payment transaction.\n\nThe operator's owner and signing addresses are read from the\noperator box (resolved by operatorId) and snapshotted into the\nticket — the payer cannot pass arbitrary addresses, and a\nsubsequent updateOperator does not retroactively redirect this\nticket's settlement.\n\nSender model: this method is a 2-tx group whose AppCall (this method)\nis signed by the serving node's signing key (Txn.sender == nodeSigning).\nThe single funding txn (usdcPayment) is signed by the payer. The\noperator's signature on the AppCall is consensus-verified at pool\nadmission, which binds them to the exact ABI args (operatorId,\nmaxPrice, expiresAt, payerAddr, ...). The contract additionally pins\nthe funding-txn sender to payerAddr so a third party can't co-opt the\nticket by substituting their own funding txn.\n\nMBR model: the ticket-box MBR is no longer funded per-turn by a\npayer-signed feePayment leg. The payer pre-deposited ALGO into their\nper-payer pool (depositMbr → local state), and open() draws one box-MBR\nslot against it: assert headroom, openTickets++. No ALGO moves here —\nthe deposit already raised app free balance and the new ticket box\nconsumes it. See proto/SPEC.md \"Settlement asset model\".\n\nFee model: fee responsibility shifts entirely to the operator. The\npayer-signed usdcPayment carries fee=0; the node-signed AppCall\ncarries fee=2*minTxnFee, fee-pooling to cover both outer txns. There is\nno settlement-inner-txn pre-fund — disbursements at settle time draw\nfrom the settle group's outer fee pool instead.","events":[],"recommendations":{}},{"name":"approveGrantSpend","args":[],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"The agent's approval of an openFromGrant. It does nothing on its own:\nopenFromGrant reads its sender as the agent key, and the agent's\nsignature on it covers the group, so it can't be lifted into another one.\nAn app call rather than a payment so it adds its opcode budget and box\nreferences to the group, and so it can't be any other action.","events":[],"recommendations":{}},{"name":"openFromGrant","args":[{"type":"appl","name":"agentAuth","desc":"The agent's approveGrantSpend() call to this app: NoOp, fee 0, no rekey."},{"type":"byte[]","name":"ticketId"},{"type":"uint64","name":"operatorId"},{"type":"uint64","name":"nodeId"},{"type":"uint64","name":"grantId","desc":"The grant to pay from. The agent must hold an active key on it."},{"type":"uint64","name":"maxPrice","desc":"Must be > 0: free tickets are rationed per payer, and an agent key costs nothing to make."},{"type":"uint64","name":"expiresAt","desc":"As open()'s, but with the grace it must end within 24 hours, so a ticket can't hold the grant for good unless it is frozen."},{"type":"uint64","name":"settlementGraceSeconds"}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Opens a ticket paid from a grant. A 2-txn group:\n  gtxn[0] approveGrantSpend(), sent by the agent key with fee 0\n  gtxn[1] this call, sent by the serving node's signing key, whose fee\n          pools both, as open()'s does\nThe agent needs no ALGO and no USDC, and can't send the grant's money\nanywhere but a ticket within the limits below. The ticket's payer is\nthe agent, so it acks settle() and protest()s as a payer does; every\nending credits the payer's share back to the grant.\n\nReplay needs nothing here: the agent's signature covers the group id,\nwhich commits to every argument of this call, and a transaction can't\nland twice.","events":[],"recommendations":{}},{"name":"settle","args":[{"type":"byte[]","name":"ticketId","desc":"- The unique identifier of the ticket to be settled."},{"type":"uint64","name":"amountCharged","desc":"- The amount to be paid to the operator for the ticket."},{"type":"byte[]","name":"receiptDigest","desc":"- The 32-byte sha256(\"zs-receipt-v2\\x00\" || canonical_receipt_bytes) digest."},{"type":"uint64","name":"ttftMs","desc":"- Operator-measured time-to-first-token (ms). On a non-stream / no-first-token settle this is the total service time and decodeMs is 0. Co-signed via the same match-or-freeze primitive as amountCharged (must match across both halves or the ticket freezes). On finalization it folds into the per-operator latency aggregates. The receipt digest commits to it too (see proto/SPEC.md \"Receipt canonical bytes\")."},{"type":"uint64","name":"decodeMs","desc":"- Operator-measured decode time (ms from first token to completion); 0 on non-stream / no-first-token settles. Co-signed via match-or-freeze. On finalization decodeMs + outputCount drive tokensPerSecEwma (only when outputUsageType==Tokens). Committed by the receipt digest."},{"type":"uint64","name":"inputCount","desc":"- Operator-claimed actual input count (currently always tokens). Co-signed via match-or-freeze. On finalization it credits the operator's totalInputTokens and the protocol-wide aggregate. Committed by the receipt digest."},{"type":"uint64","name":"outputCount","desc":"- Operator-claimed actual PRIMARY output count, in units of outputUsageType. Co-signed via match-or-freeze. On finalization it credits outputUnits[outputUsageType], the protocol-wide token aggregate (when type==Tokens), and (with decodeMs, when type==Tokens) the throughput EWMA. Committed by the receipt digest."},{"type":"uint64","name":"outputUsageType","desc":"- UsageType of outputCount (1=Tokens, 2=Images, …). Co-signed via match-or-freeze. Selects the outputUnits slot and gates the latency/throughput EWMAs (folded only when ==Tokens). Must be < OUTPUT_UNITS_LEN. Committed by the receipt digest."},{"type":"uint64","name":"auxOutputUsageType","desc":"- UsageType of the AUX output slot (Images on a text+image tool turn; None=0 otherwise). Co-signed via match-or-freeze. When != None, auxOutputCount additionally credits outputUnits[auxOutputUsageType]. Must be < OUTPUT_UNITS_LEN. Committed by the receipt digest."},{"type":"uint64","name":"auxOutputCount","desc":"- Count for the AUX output slot (e.g. images produced by the zs_image_* tools alongside chat tokens). Co-signed via match-or-freeze. 0 when auxOutputUsageType == None. Committed by the receipt digest."},{"type":"bool","name":"asOperator","desc":"- true if the caller is acting as the operator side, false for the payer side. Must match the actual Txn.sender."}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Co-signed settle. Callable by either the serving node (node_signing only)\nor the payer. The first call records a pending claim;\nthe second call must come from the other side.\n\nIf the second call's (amountCharged, receiptDigest) match the pending\nclaim, funds are released and the ticket box is deleted. If they\ndisagree, the ticket is frozen, and the admin's resolveFrozen decides\nit from both sides' signed receipts.\n\nIf the payer never responds, the operator's pending claim can be\nforce-finalized after the deadline via settleLapsed.\n\nSender model: when called by the serving node's signing key, Algorand\nconsensus has already verified the per-txn Ed25519 signature at pool\nadmission — that bind operator-side authority to the exact\n(amountCharged, receiptDigest) ABI args. When called by the payer,\nthe call is in a 2-txn group whose gtxn[0] is the operator's\npre-signed first-half (with consensus-verified args matching the\npayer's gtxn[1] ack); the contract's match-check ensures the payer\ncannot fabricate args. No in-contract ed25519verify here.\n\nCaller role: the `asOperator` arg explicitly disambiguates which\nside is calling (true = operator, false = payer). The contract\nverifies Txn.sender matches the claimed role and dispatches the\npending-claim accounting accordingly. This is load-bearing in the\nedge case where an operator uses their own signing account as a\npayer (legal in this design — see open()): without the explicit\narg, the address-equality dispatch would silently treat both\nhalves of the atomic group as the same side and revert with a\nconfusing \"same side\" error.\n\nIdempotent first-half: if status is already PENDING_SETTLE with the\nSAME side as caller AND identical (amountCharged, receiptDigest),\nthis call is a no-op. This lets the atomic settle group\n[op_first_half, payer_ack] succeed even when the operator's\nsettlement-driver watchdog has already fired a standalone first-half\nwith the same args. Mismatched args still revert.\n\nFee model: callers pay the disbursement inner-txn fees via outer\nfee-pooling, and size that fee to the disbursements finalizeSettlement\nwill actually submit (each is gated independently below — see\nfinalizeSettlement). The atomic group's gtxn[0] (operator first-half)\ncarries fee = (2 outers + inners + ringOpUps) * minTxnFee: 5 on a paid\nsteady-state settle (USDC refund, operator payout, treasury fee), 2 on a\nfree model, which disburses nothing. The old ALGO MBR-refund inner is\ngone, released via openTickets--. A standalone watchdog-fired settle\ncarries (1 outer + inners + one base op-up + ringOpUps) * minTxnFee; the\nack fires later from the other side with its own fee. settleLapsed is\nsized the same way. ringOpUps is 0 while the node and operator boxes were\nboth last written today, and at least 1 on the node's first settle of a\nday (see SETTLE_BASE_BUDGET).","events":[],"recommendations":{}},{"name":"settleLapsed","args":[{"type":"byte[]","name":"ticketId","desc":"- The unique identifier of the ticket to be finalized."}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Force-finalizes a pending operator claim after the refund deadline has\npassed and the payer has neither acknowledged nor protested. Callable by\nanyone — the operator normally posts the tx, but a watcher bot can do it\ninstead if the operator is unavailable.\n\nOnly operator-initiated pending claims are eligible; a pending payer\nclaim with no operator counterpart goes through refundInactive instead.","events":[],"recommendations":{}},{"name":"refundInactive","args":[{"type":"byte[]","name":"ticketId","desc":"- The unique identifier of the ticket to be refunded."}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Payer escape hatch for a ticket that was never matched by an operator\nclaim. Legal when:\n  - status is OPEN (no claim at all), or\n  - status is PENDING_SETTLE but the pending side is the payer (operator\n    never responded).\nTickets with an operator-side pending claim time out via settleLapsed,\nnot refundInactive, so the two paths are disjoint.","events":[],"recommendations":{}},{"name":"protest","args":[{"type":"byte[]","name":"ticketId","desc":"The unique identifier of the ticket being protested."},{"type":"uint64","name":"amountCharged","desc":"The amount that was charged, which is being disputed in the protest."},{"type":"byte[]","name":"receiptDigest","desc":"The 32-byte sha256(\"zs-receipt-v2\\x00\" || canonical_receipt_bytes) digest of the node-signed receipt."},{"type":"byte[]","name":"receiptSig","desc":"The operator's 64-byte Ed25519 signature over receiptDigest. Verified against the ticket's nodeSigning."},{"type":"byte[]","name":"disputeExcerpt","desc":"A brief excerpt explaining the reason for the dispute."},{"type":"uint64","name":"reasonCode","desc":"Payer-asserted protest reason (see proto/SPEC.md \"Protest reason codes\"). Must be non-zero. Not part of the receipt digest; carried as an indexable transaction arg for off-chain arbiters and analytics."}],"returns":{"type":"void","desc":"Does not return a value. Updates the state of the ticket persistently.\n\nLegal only up to `expiresAt + settlementGraceSeconds`, the same ceiling\nsettle() enforces — past it the ticket belongs to the timeout paths. See\nthe deadline assert below for why that gate is required rather than\noptional."},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Processes a ticket protest by validating the provided data, ensuring proper signature information,\nand updating the ticket record to a frozen state if all conditions are met.","events":[],"recommendations":{}},{"name":"setTombstone","args":[{"type":"pay","name":"mbrPayment","desc":"Funds the box MBR. receiver == app, amount == mbrForTombstone(); any sender."}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Writes the sender's tombstone: an empty box, 'r' + the sender's public\nkey, that nothing in this contract deletes. ZeroSignal Connect derives a\ntombstone key per (app origin, generation), never hands it to the app,\nand calls this to revoke that generation; the generation walk then reads\nhasTombstone().\n\nThe record is the sender's own by construction: no argument names the\naccount, so only a signature for that key (or its auth-addr) can write\nit. The sender needs no balance; the group's other legs pay its fee, and\nthe payment covers the box.\n\nNot gated on `paused`: a halt must never stop a user revoking a key.","events":[],"recommendations":{}},{"name":"createGrant","args":[{"type":"pay","name":"algoPayment","desc":"sender == caller, receiver == app, amount >= the grant box's MBR (2500 + 400 × (10-byte name + 193-byte value) µALGO)."},{"type":"axfer","name":"usdcPayment","desc":"sender == caller, receiver == app, USDC, any amount (0 allowed)."},{"type":"uint64","name":"expiresAt","desc":"No new tickets at or after this unix second. Must be in the future."},{"type":"uint64","name":"dailyLimit","desc":"Most micro-USDC all keys together may commit in one 24-hour window. Must be > 0."},{"type":"uint64[8]","name":"operators","desc":"Approved operator ids, 0 for an empty slot; all zeros allows any operator."}],"returns":{"type":"uint64"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Creates a grant owned by the sender and returns its id. The ALGO pays\nfor the grant box and the rest is the grant's ticket-storage deposit;\nthe USDC is its spending balance. Add agent keys with addGrantKey.","events":[],"recommendations":{}},{"name":"fundGrant","args":[{"type":"uint64","name":"grantId"},{"type":"pay","name":"algoPayment","desc":"sender == caller, receiver == app. Credited to the ticket-storage deposit."},{"type":"axfer","name":"usdcPayment","desc":"sender == caller, receiver == app, USDC. Credited to the spending balance."}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Adds ALGO and USDC to a grant. Anyone may fund one; only its owner can\ntake money out. Either payment may be 0.","events":[],"recommendations":{}},{"name":"updateGrant","args":[{"type":"uint64","name":"grantId"},{"type":"uint64","name":"expiresAt"},{"type":"uint64","name":"dailyLimit"},{"type":"uint64[8]","name":"operators"}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Changes an active grant's expiry, daily limit and approved operators.\nThe current window's spending carries over under the new limit.","events":[],"recommendations":{}},{"name":"withdrawGrant","args":[{"type":"uint64","name":"grantId"},{"type":"uint64","name":"usdcAmount"},{"type":"uint64","name":"algoAmount"}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Sends the owner part of a grant's money: USDC from the spending balance,\nand ALGO from the deposit beyond what its open tickets hold. Allowed in\nany status, and while the contract is paused.\n\nThe caller's fee covers up to two inner transfers.","events":[],"recommendations":{}},{"name":"revokeGrant","args":[{"type":"uint64","name":"grantId"}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Stops all new tickets from a grant for good. It moves no money, so it\ncan't fail on the owner's USDC holding: take the balance out with\nwithdrawGrant. Open tickets still end normally and credit the grant;\nonce they have, delete the keys and close the grant.","events":[],"recommendations":{}},{"name":"closeGrant","args":[{"type":"uint64","name":"grantId"}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Deletes a grant with no open tickets and no keys, and sends the owner\neverything left: the USDC balance, the deposit and the box's MBR.","events":[],"recommendations":{}},{"name":"addGrantKey","args":[{"type":"uint64","name":"grantId"},{"type":"address","name":"agent","desc":"The key's address. It needs no ALGO, USDC or opt-in."},{"type":"pay","name":"mbrPayment","desc":"receiver == app, amount == the key box's MBR (2500 + 400 × (42-byte name + 105-byte value) µALGO); any sender."},{"type":"uint64","name":"expiresAt"},{"type":"uint64","name":"maxPerTicket"},{"type":"uint64","name":"dailyLimit"},{"type":"uint64","name":"totalLimit"},{"type":"uint64","name":"maxOpenTickets"}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Adds an agent key to an active grant, with its own limits. The owner\npays the key box's MBR, returned at deleteGrantKey.","events":[],"recommendations":{}},{"name":"updateGrantKey","args":[{"type":"uint64","name":"grantId"},{"type":"address","name":"agent"},{"type":"uint64","name":"expiresAt"},{"type":"uint64","name":"maxPerTicket"},{"type":"uint64","name":"dailyLimit"},{"type":"uint64","name":"totalLimit"},{"type":"uint64","name":"maxOpenTickets"}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Changes an active key's limits. Spending already counted against the\nkey stays counted, so lowering a limit below it blocks new tickets until\nthe window resets or, for the total, for good.","events":[],"recommendations":{}},{"name":"revokeGrantKey","args":[{"type":"uint64","name":"grantId"},{"type":"address","name":"agent"}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Stops a key opening tickets. The owner or the key itself may send it,\nso an agent that knows it leaked can cut itself off. Its open tickets\nstill end normally. Only the owner can undo it, by deleting the key and\nadding it again.","events":[],"recommendations":{}},{"name":"deleteGrantKey","args":[{"type":"uint64","name":"grantId"},{"type":"address","name":"agent"}],"returns":{"type":"void"},"actions":{"create":[],"call":["NoOp"]},"readonly":false,"desc":"Deletes a key with no open tickets, in any status, and returns its box\nMBR to the owner. The caller's fee covers the inner payment.","events":[],"recommendations":{}},{"name":"hasTombstone","args":[{"type":"address","name":"account"}],"returns":{"type":"bool"},"actions":{"create":[],"call":["NoOp"]},"readonly":true,"events":[],"recommendations":{}},{"name":"mbrForTombstone","args":[],"returns":{"type":"uint64"},"actions":{"create":[],"call":["NoOp"]},"readonly":true,"events":[],"recommendations":{}},{"name":"nextOperatorIdValue","args":[],"returns":{"type":"uint64"},"actions":{"create":[],"call":["NoOp"]},"readonly":true,"events":[],"recommendations":{}},{"name":"ticket","args":[{"type":"byte[]","name":"ticketId"}],"returns":{"type":"(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,uint64,byte[15])","struct":"TicketRecord"},"actions":{"create":[],"call":["NoOp"]},"readonly":true,"events":[],"recommendations":{}},{"name":"operator","args":[{"type":"uint64","name":"operatorId"}],"returns":{"type":"(address,uint8,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64[30],uint64,uint64[8],uint64,uint64,uint16,uint64,byte[14],uint64)","struct":"OperatorRecord"},"actions":{"create":[],"call":["NoOp"]},"readonly":true,"events":[],"recommendations":{}},{"name":"node","args":[{"type":"uint64","name":"operatorId"},{"type":"uint64","name":"nodeId"}],"returns":{"type":"(uint8,address,uint8,byte[248],uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64[30],uint64,uint64[8],uint64,uint64,uint8,uint16,uint64,byte[14],uint64)","struct":"NodeRecord"},"actions":{"create":[],"call":["NoOp"]},"readonly":true,"events":[],"recommendations":{}},{"name":"mbrForOperator","args":[],"returns":{"type":"uint64"},"actions":{"create":[],"call":["NoOp"]},"readonly":true,"events":[],"recommendations":{}},{"name":"mbrForNode","args":[],"returns":{"type":"uint64"},"actions":{"create":[],"call":["NoOp"]},"readonly":true,"events":[],"recommendations":{}},{"name":"mbrForTicket","args":[],"returns":{"type":"uint64"},"actions":{"create":[],"call":["NoOp"]},"readonly":true,"events":[],"recommendations":{}},{"name":"payerDeposit","args":[{"type":"address","name":"payer"}],"returns":{"type":"(uint64,uint64)"},"actions":{"create":[],"call":["NoOp"]},"readonly":true,"events":[],"recommendations":{}},{"name":"freeTicketAllowance","args":[{"type":"address","name":"payer"}],"returns":{"type":"(uint64,uint64,uint64)"},"actions":{"create":[],"call":["NoOp"]},"readonly":true,"events":[],"recommendations":{}},{"name":"mbrForFreeQuota","args":[],"returns":{"type":"uint64"},"actions":{"create":[],"call":["NoOp"]},"readonly":true,"events":[],"recommendations":{}},{"name":"protocolFeeBpsValue","args":[],"returns":{"type":"uint64"},"actions":{"create":[],"call":["NoOp"]},"readonly":true,"events":[],"recommendations":{}},{"name":"operatorStakeUsd6Value","args":[],"returns":{"type":"uint64"},"actions":{"create":[],"call":["NoOp"]},"readonly":true,"events":[],"recommendations":{}},{"name":"nodeStakeUsd6Value","args":[],"returns":{"type":"uint64"},"actions":{"create":[],"call":["NoOp"]},"readonly":true,"events":[],"recommendations":{}},{"name":"requiredOperatorStakeUsdc","args":[],"returns":{"type":"uint64"},"actions":{"create":[],"call":["NoOp"]},"readonly":true,"events":[],"recommendations":{}},{"name":"requiredNodeStakeUsdc","args":[{"type":"uint64","name":"operatorId"}],"returns":{"type":"uint64"},"actions":{"create":[],"call":["NoOp"]},"readonly":true,"events":[],"recommendations":{}},{"name":"feeAndDiscountFor","args":[{"type":"address","name":"account"}],"returns":{"type":"(uint64,uint64)"},"actions":{"create":[],"call":["NoOp"]},"readonly":true,"events":[],"recommendations":{}}],"arcs":[22,28],"desc":"ZeroSignalEscrow — payment escrow contract for the ZeroSignal rollout.\n\nTwo control hats:\n  - creator (Global.creatorAddress) gates updateApplication — bytecode control\n  - admin (holder of adminTokenId ASA, 1-unit balance) gates runtime knobs (pause, config)\n\nOperator / node identity: an OPERATOR is tracked by a monotonic uint64\nid allocated by createOperator and is the economic entity — it holds the\ncold `owner` payout address and the rolled-up metrics. An operator owns\nmany NODES (createNode), each a running endpoint with its own hot\n`signing` key and `baseUrl`, keyed by the\ncompound box key (operatorId, nodeId) and carrying its own per-node\nmetrics. The owner can rotate the operator (updateOperator) or any node\n(updateNode) without changing ids. Tickets snapshot the operator id, node\nid, operator owner (payout), and the node's signing key at open() time so\na rotation never redirects an in-flight ticket's payout or the key its\nreceipts verify under, and so each settlement can bump both the serving\nnode's box and the operator rollup.\n\nOperator authentication: `open` and `settle` rely on **consensus-verified\nsender authentication** — the contract asserts `Txn.sender` is the node's\ncurrent signing key (settle falls back to the ticket's snapshot once the\nnode is unregistered),\nwhich leverages Algorand's standard per-txn Ed25519 signature check at\npool admission time. This eliminates the in-contract `ed25519verify_bare`\n(and its ~3 × min-fee OpUp pool) that those two methods previously called.\n`protest()` keeps an in-contract `ed25519verify_bare` because it is the\npayer's unilateral freeze primitive (no node-signed Algorand txn\navailable to gate it on); see protest() for the full rationale.\n\nWhy consensus-verified sender authentication is sufficient:\n\n  1. Term-binding at open(). The operator pre-signs an Algorand\n     ApplicationCall whose ABI args are the ticket's maxPrice / expiresAt /\n     operatorId / payerAddr. The Algorand consensus signature on that txn\n     body binds the operator to those exact values; the contract just\n     reads them from the call args. A malicious payer cannot substitute\n     different terms without invalidating the operator's signature.\n\n  2. Squat-DoS protection at open(). ticketId becomes observable as soon\n     as the open() group hits the mempool, but the operator's signed\n     gtxn[1] is bound to a specific group hash that ties it to the\n     proxy's specific funding txn. An attacker scraping the wire\n     cannot rewrite the funding txn or reuse the operator's signature\n     without forging Ed25519, same as before.\n\n  3. Anti-fabrication on settle(). The first-half claim's\n     (amountCharged, receiptDigest) are ABI args of an node-signed\n     Algorand txn (gtxn[0] of the atomic group, or the operator's\n     standalone watchdog settle). Algorand consensus binds those args\n     to the serving node's signing key. A payer cannot fabricate first-half\n     args; the only authority they have is to ack with matching args\n     (gtxn[1] of the atomic group) or freeze via protest().\n\n  4. Domain disjointness. For consensus-verified sites, this comes from\n     ABI method-name disjointness (an `open()` AppCall txn cannot be\n     mistaken for a `settle()` AppCall txn — different first-arg ABI\n     selectors). For protest(), the existing \"zs-receipt-v2\\x00\"\n     digest tag continues to keep the receipt-sig domain separated from\n     ticket signatures.\n\nThe off-chain ticket / receipt Ed25519 signatures (digest =\nsha256(domain_tag || canonical_bytes)) are still produced by the\nnode for off-chain audit and for the receipt sig consumed by protest(),\nbut they are no longer the contract's primary verification surface for\nopen() / settle().\n\nSee proto/SPEC.md \"Operator authentication\" for the full design.","networks":{},"state":{"schema":{"global":{"ints":29,"bytes":5},"local":{"ints":6,"bytes":0}},"keys":{"global":{"adminTokenId":{"keyType":"AVMString","valueType":"AVMUint64","key":"YWlk"},"paused":{"keyType":"AVMString","valueType":"AVMUint64","key":"cGF1cw=="},"settlementGraceDefault":{"keyType":"AVMString","valueType":"AVMUint64","key":"Z3JhY2U="},"maxDisputeExcerptBytes":{"keyType":"AVMString","valueType":"AVMUint64","key":"bWF4REU="},"nextOperatorId":{"keyType":"AVMString","valueType":"AVMUint64","key":"bnh0bw=="},"usdcAssetId":{"keyType":"AVMString","valueType":"AVMUint64","key":"dXNkYw=="},"treasury":{"keyType":"AVMString","valueType":"address","key":"dHJlYQ=="},"hayOracleAppId":{"keyType":"AVMString","valueType":"AVMUint64","key":"aGF5T3JhY2xlQXBwSWQ="},"hayAssetId":{"keyType":"AVMString","valueType":"AVMUint64","key":"aGF5QXNzZXRJZA=="},"stakingAppId":{"keyType":"AVMString","valueType":"AVMUint64","key":"c3Rha2luZ0FwcElk"},"protocolFeeBps":{"keyType":"AVMString","valueType":"AVMUint64","key":"cGZlZQ=="},"operatorStakeUsd6":{"keyType":"AVMString","valueType":"AVMUint64","key":"b3NrdQ=="},"nodeStakeUsd6":{"keyType":"AVMString","valueType":"AVMUint64","key":"bnNrdQ=="},"protoTicketsOpened":{"keyType":"AVMString","valueType":"AVMUint64","key":"cHRv"},"protoTicketsSettled":{"keyType":"AVMString","valueType":"AVMUint64","key":"cHRz"},"protoTicketsLapsedSettled":{"keyType":"AVMString","valueType":"AVMUint64","key":"cHRs"},"protoTicketsRefundedInactive":{"keyType":"AVMString","valueType":"AVMUint64","key":"cHRy"},"protoTicketsProtested":{"keyType":"AVMString","valueType":"AVMUint64","key":"cHRw"},"protoTicketsFrozenDispute":{"keyType":"AVMString","valueType":"AVMUint64","key":"cHRm"},"protoRevenueGross":{"keyType":"AVMString","valueType":"AVMUint64","key":"cHJn","desc":"Σ amountCharged across every finalized settlement."},"protoFeesNetCollected":{"keyType":"AVMString","valueType":"AVMUint64","key":"cGZu","desc":"Σ netFee transferred to treasury over every finalized settlement — the gross fee after the HAY-tier discount. Under the additive fee model the fee is paid by the PAYER on top of the operator's base charge (their net cost = amountCharged + netFee); the operator's payout is the full amountCharged. The HAY-tier discount reduces this collected fee and is returned to the payer as a larger refund."},"protoActiveTickets":{"keyType":"AVMString","valueType":"AVMUint64","key":"cGF0","desc":"Count of ticket boxes currently alive on chain (OPEN+PENDING+FROZEN). Increments at open(), decrements only on box deletion (settle finalize, refundInactive). Freeze does NOT decrement — frozen funds are still in custody."},"protoEscrowedUsdc":{"keyType":"AVMString","valueType":"AVMUint64","key":"cGV1","desc":"Σ maxPrice locked in alive ticket boxes. Mirrors protoActiveTickets's increment/decrement sites — i.e. TVL of escrowed USDC in the app."},"protoDiscountGrantedUsdc":{"keyType":"AVMString","valueType":"AVMUint64","key":"cGRn","desc":"Σ (grossFee − netFee) over every finalized settlement — total USDC value forgone by the protocol due to fee discounts. DEPRECATED: the HAY fee discount is retired (discountBps is always 0), so netFee always equals grossFee and this accumulates 0. Kept for state-layout stability and a possible future discount mechanism."},"protoTotalInputTokens":{"keyType":"AVMString","valueType":"AVMUint64","key":"cHRpbg==","desc":"Σ actual input tokens across every finalized settlement (clean + lapsed)."},"protoTotalOutputTokens":{"keyType":"AVMString","valueType":"AVMUint64","key":"cHRvbg==","desc":"Σ actual output tokens across every finalized settlement."},"protoTicketsResolved":{"keyType":"AVMString","valueType":"AVMUint64","key":"cHRyYQ==","desc":"Count of frozen tickets closed out by the admin discretionary resolver (resolveFrozen), whatever the split. Read through hasValue-defaulting-0 (see resolveFrozen) — an app updated in place has never written this key, and a bare .value read of an unset global panics."},"nextGrantId":{"keyType":"AVMString","valueType":"AVMUint64","key":"bmdpZA==","desc":"The id the next createGrant assigns. Unset until the first grant, which gets 1, so 0 stays the \"no grant\" value of TicketRecord.grantId. Read through hasValue — an app updated in place has never written it."},"protoGrantUsdc":{"keyType":"AVMString","valueType":"AVMUint64","key":"cGd1","desc":"Σ usdcBalance over every grant: the USDC grants hold outside tickets. With protoEscrowedUsdc and the operators' stakes it accounts for the app's USDC. Read through hasValue, like nextGrantId."},"placeholder1":{"keyType":"AVMString","valueType":"AVMBytes","key":"bnUx"},"placeholder2":{"keyType":"AVMString","valueType":"AVMBytes","key":"bnUy"},"placeholder3":{"keyType":"AVMString","valueType":"AVMBytes","key":"bnUz"},"placeholder4":{"keyType":"AVMString","valueType":"AVMBytes","key":"bnU0"},"placeholder8":{"keyType":"AVMString","valueType":"AVMUint64","key":"bnU4"}},"local":{"algoBalance":{"keyType":"AVMString","valueType":"AVMUint64","key":"YQ=="},"openTickets":{"keyType":"AVMString","valueType":"AVMUint64","key":"bw=="},"mbrResv1":{"keyType":"AVMString","valueType":"AVMUint64","key":"cjE="},"mbrResv2":{"keyType":"AVMString","valueType":"AVMUint64","key":"cjI="},"mbrResv3":{"keyType":"AVMString","valueType":"AVMUint64","key":"cjM="},"mbrResv4":{"keyType":"AVMString","valueType":"AVMUint64","key":"cjQ="}},"box":{}},"maps":{"global":{},"local":{},"box":{"tickets":{"keyType":"AVMBytes","valueType":"TicketRecord","prefix":"dDo="},"operators":{"keyType":"uint64","valueType":"OperatorRecord","prefix":"bzo="},"nodes":{"keyType":"NodeKey","valueType":"NodeRecord","prefix":"bjo="},"freeQuotas":{"keyType":"address","valueType":"FreeQuotaRecord","prefix":"cTo="},"tombstones":{"keyType":"TombstoneKey","valueType":"AVMBytes","prefix":"cg=="},"grants":{"keyType":"uint64","valueType":"GrantRecord","prefix":"Zzo="},"grantKeys":{"keyType":"GrantKeyId","valueType":"GrantKeyRecord","prefix":"azo="}}}},"bareActions":{"create":[],"call":[]},"sourceInfo":{"approval":{"sourceInfo":[{"pc":[3627,4612,7135,7496,8207,8235,8514,8796,9556,9615,10126,10180],"errorMessage":"Box must have value"},{"pc":[8151],"errorMessage":"Only admin can call this method"},{"pc":[1164],"errorMessage":"Only the creator can update the application"},{"pc":[8134],"errorMessage":"account opted into asset"},{"pc":[4024],"errorMessage":"agent has no key on this grant"},{"pc":[4043],"errorMessage":"agent key expired"},{"pc":[4035],"errorMessage":"agent key revoked"},{"pc":[3973],"errorMessage":"agentAuth fee must be 0"},{"pc":[3950],"errorMessage":"agentAuth must be NoOp"},{"pc":[3959],"errorMessage":"agentAuth must be approveGrantSpend"},{"pc":[3944],"errorMessage":"agentAuth must call this app"},{"pc":[3967],"errorMessage":"agentAuth must not rekey"},{"pc":[6598],"errorMessage":"algoAmount exceeds available deposit"},{"pc":[6259],"errorMessage":"algoPayment must cover the grant box"},{"pc":[9987],"errorMessage":"algoPayment receiver must be app"},{"pc":[9979],"errorMessage":"algoPayment sender must be caller"},{"pc":[3420],"errorMessage":"amount exceeds available"},{"pc":[4524,8292],"errorMessage":"amountCharged + fee exceeds maxPrice"},{"pc":[5841],"errorMessage":"amountCharged exceeds maxPrice"},{"pc":[1186],"errorMessage":"app already opted into USDC"},{"pc":[5320],"errorMessage":"asOperator=false but sender is not payer"},{"pc":[4619],"errorMessage":"asOperator=true but sender is not node signing"},{"pc":[3169],"errorMessage":"award exceeds escrow"},{"pc":[1944,2320,2466],"errorMessage":"baseUrl too long"},{"pc":[9095,9278],"errorMessage":"block timestamp regressed"},{"pc":[1176,1213,1307,1493,1529,1558,1589,1745,1898,2005,2280,2434,2599,2994,2999,3218,3238,3249,3260,3272,3688,5280,5636,5647,5658,5849,6109,6239,6280,7285,7545,7557,7569,7581,7633,7680,7797,7900,7911,7922,7983,8001,8015,8049,8074,8111,8131,8256,8264,8401,8412,8424,8436,8450,8461,8473,8495,9431,9920,10011],"errorMessage":"check GlobalState exists"},{"pc":[3344,3397,3404,3453,3466,3662,3675,3774,3789,7415,7425,10067],"errorMessage":"check LocalState exists"},{"pc":[3754],"errorMessage":"daily free ticket limit reached"},{"pc":[6266,6513],"errorMessage":"dailyLimit must be > 0"},{"pc":[3326],"errorMessage":"deposit must be positive"},{"pc":[3315],"errorMessage":"deposit payment sender must be caller"},{"pc":[3322],"errorMessage":"deposit receiver must be app"},{"pc":[5851],"errorMessage":"disputeExcerpt too long"},{"pc":[6265,7706],"errorMessage":"expiresAt must be in the future"},{"pc":[4223],"errorMessage":"grant MBR deposit too low"},{"pc":[4206],"errorMessage":"grant balance too low"},{"pc":[4010],"errorMessage":"grant expired"},{"pc":[6708],"errorMessage":"grant has open tickets"},{"pc":[3991,6416,7123,9956],"errorMessage":"grant not found"},{"pc":[4002,6510,6852],"errorMessage":"grant revoked"},{"pc":[6714],"errorMessage":"grant still has keys"},{"pc":[3936],"errorMessage":"grant ticket must end within 24 hours"},{"pc":[3976],"errorMessage":"grant tickets must be paid"},{"pc":[8582,8608,8776,8856,8882,9043,9080,9136,9183,9261,9323,9376],"errorMessage":"index access is out of bounds"},{"pc":[1826,2681,7159],"errorMessage":"index out of bounds"},{"pc":[3677],"errorMessage":"insufficient MBR deposit"},{"pc":[3794],"errorMessage":"insufficient MBR deposit for free-quota box"},{"pc":[1877,2261,2415,2920,3045,3071,3504,3832,4326,4354,5337,5501,5692,5719,5738,5757,7298],"errorMessage":"invalid array length header"},{"pc":[2590,4450],"errorMessage":"invalid number of bytes for arc4.bool"},{"pc":[1885,2269,2423,2928,3053,3079,3512,3840,4334,4362,5345,5509,5700,5727,5746,5765,7306],"errorMessage":"invalid number of bytes for arc4.dynamic_array<arc4.uint8>"},{"pc":[6234,6499],"errorMessage":"invalid number of bytes for arc4.static_array<arc4.uint64, 8>"},{"pc":[956,1300,1730,1871,2255,3544,6786,6976,7108,7182,7260,7401,7454,7628],"errorMessage":"invalid number of bytes for arc4.static_array<arc4.uint8, 32>"},{"pc":[929,938,947,964,973,982,991,1000,1009,1245,1263,1281,1340,1363,1381,1399,1484,1721,1738,1800,1860,2235,2244,2399,2408,2572,2581,2695,2704,2838,2904,2913,3064,3383,3523,3532,3552,3564,3573,3851,3863,3872,3881,3893,3902,4346,4375,4386,4397,4408,4419,4429,4439,5711,5777,6207,6219,6378,6471,6480,6488,6541,6550,6559,6671,6697,6777,6804,6813,6822,6831,6840,6967,6984,6992,7002,7012,7022,7096,7173,7334,7360,7369,7596],"errorMessage":"invalid number of bytes for arc4.uint64"},{"pc":[2080,2380,2548],"errorMessage":"invalid size"},{"pc":[3412],"errorMessage":"invariant: reserved exceeds balance"},{"pc":[6869],"errorMessage":"key already on grant"},{"pc":[7211],"errorMessage":"key has open tickets"},{"pc":[4195],"errorMessage":"key has too many open tickets"},{"pc":[10039],"errorMessage":"key limits must be > 0"},{"pc":[7045,7155,7203],"errorMessage":"key not on grant"},{"pc":[7054],"errorMessage":"key revoked"},{"pc":[4048],"errorMessage":"maxPrice over the key per-ticket limit"},{"pc":[1518,1967,6166,6885],"errorMessage":"mbrPayment amount mismatch"},{"pc":[1512,1960,6158,6877],"errorMessage":"mbrPayment receiver mismatch"},{"pc":[1505,1952],"errorMessage":"mbrPayment sender mismatch"},{"pc":[7667],"errorMessage":"nfd owner not readable"},{"pc":[3390],"errorMessage":"no MBR deposit"},{"pc":[2339,2485,2639,2752],"errorMessage":"no node"},{"pc":[1412,1758,1813,2294,2448,2612,2719,2848,2962],"errorMessage":"no operator"},{"pc":[2049],"errorMessage":"node id collision"},{"pc":[7762],"errorMessage":"node not active"},{"pc":[7384],"errorMessage":"node not found"},{"pc":[7751],"errorMessage":"node not registered"},{"pc":[1172],"errorMessage":"only creator can init"},{"pc":[2860],"errorMessage":"only current operator owner can unregister"},{"pc":[1770],"errorMessage":"only current operator owner can update"},{"pc":[9967],"errorMessage":"only grant owner"},{"pc":[5375],"errorMessage":"only operator claims can lapse into settle"},{"pc":[1929],"errorMessage":"only operator owner can create node"},{"pc":[2733],"errorMessage":"only operator owner can unregister node"},{"pc":[2305],"errorMessage":"only operator owner can update node"},{"pc":[2666],"errorMessage":"only operator owner or node signer can change staging"},{"pc":[2511],"errorMessage":"only operator owner or node signer can change url"},{"pc":[7144],"errorMessage":"only owner or key can revoke"},{"pc":[5830],"errorMessage":"only payer can protest"},{"pc":[7773],"errorMessage":"open must be sent by node signing"},{"pc":[1776,1935,2310,2456,2620,7732],"errorMessage":"operator evicted"},{"pc":[1601],"errorMessage":"operator id collision"},{"pc":[2973],"errorMessage":"operator not active"},{"pc":[4082],"errorMessage":"operator not approved by grant"},{"pc":[1822],"errorMessage":"operator not evicted"},{"pc":[7344],"errorMessage":"operator not found"},{"pc":[1915,7606,7722],"errorMessage":"operator not registered"},{"pc":[1421,2866],"errorMessage":"operator still has nodes"},{"pc":[3091],"errorMessage":"operatorShareBps over 100%"},{"pc":[4150],"errorMessage":"over the grant daily limit"},{"pc":[4168],"errorMessage":"over the key daily limit"},{"pc":[4183],"errorMessage":"over the key total limit"},{"pc":[2070,2368,2533,2673,4665,4676,4687,7804,9743,9877],"errorMessage":"overflow"},{"pc":[1495,1747,1900,2282,2436,2601,6241,7682],"errorMessage":"paused"},{"pc":[3600],"errorMessage":"payer has no MBR deposit"},{"pc":[5877],"errorMessage":"protest after deadline"},{"pc":[1016,1349],"errorMessage":"protocolFeeBps over cap"},{"pc":[5854],"errorMessage":"reason required"},{"pc":[2949,3098],"errorMessage":"reason too long"},{"pc":[5908],"errorMessage":"receipt signature invalid"},{"pc":[4530,5884],"errorMessage":"receiptDigest must be 32 bytes"},{"pc":[5925],"errorMessage":"receiptDigest must match the pending claim"},{"pc":[5892],"errorMessage":"receiptSig must be 64 bytes"},{"pc":[4968],"errorMessage":"same side cannot re-claim with different args"},{"pc":[7671],"errorMessage":"sender must own nfd"},{"pc":[4568],"errorMessage":"settle after refund deadline"},{"pc":[4574],"errorMessage":"settle must not rekey"},{"pc":[2943],"errorMessage":"slashBps over 100%"},{"pc":[7700],"errorMessage":"ticket already open"},{"pc":[3108,4465,5358,5522,5791,7318],"errorMessage":"ticket not found"},{"pc":[3122],"errorMessage":"ticket not frozen"},{"pc":[5368],"errorMessage":"ticket not pending settle"},{"pc":[5815],"errorMessage":"ticket not protestable"},{"pc":[5556],"errorMessage":"ticket not refundable"},{"pc":[4490],"errorMessage":"ticket not settleable"},{"pc":[7689],"errorMessage":"ticketId must be 16 bytes"},{"pc":[3455],"errorMessage":"tickets still open"},{"pc":[6150],"errorMessage":"tombstone exists"},{"pc":[5570],"errorMessage":"too early for refund"},{"pc":[5389],"errorMessage":"too early to lapse settle"},{"pc":[3826],"errorMessage":"transaction type is appl"},{"pc":[1476,1852,3498,6199,6401],"errorMessage":"transaction type is axfer"},{"pc":[1463,1839,3308,6138,6185,6390,6796],"errorMessage":"transaction type is pay"},{"pc":[1322],"errorMessage":"treasury must hold unfrozen USDC"},{"pc":[9527],"errorMessage":"unknown operator counter kind"},{"pc":[4546],"errorMessage":"usage type out of range"},{"pc":[6580],"errorMessage":"usdcAmount exceeds grant balance"},{"pc":[3718],"errorMessage":"usdcPayment amount must equal maxPrice"},{"pc":[3711,10013],"errorMessage":"usdcPayment asset mismatch"},{"pc":[3743],"errorMessage":"usdcPayment fee must be 0"},{"pc":[3739],"errorMessage":"usdcPayment must not be a clawback"},{"pc":[3732],"errorMessage":"usdcPayment must not close out"},{"pc":[3725],"errorMessage":"usdcPayment must not rekey"},{"pc":[3704,10003],"errorMessage":"usdcPayment receiver must be app"},{"pc":[9995],"errorMessage":"usdcPayment sender must be caller"},{"pc":[3697],"errorMessage":"usdcPayment sender must equal payerAddr"},{"pc":[1569,2016],"errorMessage":"usdcStake amount mismatch"},{"pc":[1560,2007],"errorMessage":"usdcStake asset mismatch"},{"pc":[1551,1998],"errorMessage":"usdcStake receiver mismatch"},{"pc":[1544,1991],"errorMessage":"usdcStake sender mismatch"}],"pcOffsetMethod":"none"},"clear":{"sourceInfo":[],"pcOffsetMethod":"none"}},"events":[]} as unknown as Arc56Contract
 
 /**
  * A state record containing binary data
@@ -70,6 +70,64 @@ export type FreeQuotaRecord = {
  */
 export function FreeQuotaRecordFromTuple(abiTuple: [bigint, bigint]) {
   return getABIStructFromABITuple(abiTuple, APP_SPEC.structs.FreeQuotaRecord, APP_SPEC.structs) as FreeQuotaRecord
+}
+
+export type GrantKeyId = {
+  grantId: bigint,
+  agent: string
+}
+
+
+/**
+ * Converts the ABI tuple representation of a GrantKeyId to the struct representation
+ */
+export function GrantKeyIdFromTuple(abiTuple: [bigint, string]) {
+  return getABIStructFromABITuple(abiTuple, APP_SPEC.structs.GrantKeyId, APP_SPEC.structs) as GrantKeyId
+}
+
+export type GrantKeyRecord = {
+  status: number,
+  expiresAt: bigint,
+  maxPerTicket: bigint,
+  dailyLimit: bigint,
+  windowStart: bigint,
+  windowSpent: bigint,
+  totalLimit: bigint,
+  totalSpent: bigint,
+  maxOpenTickets: bigint,
+  openTickets: bigint,
+  reservedSlots: Uint8Array
+}
+
+
+/**
+ * Converts the ABI tuple representation of a GrantKeyRecord to the struct representation
+ */
+export function GrantKeyRecordFromTuple(abiTuple: [number, bigint, bigint, bigint, bigint, bigint, bigint, bigint, bigint, bigint, Uint8Array]) {
+  return getABIStructFromABITuple(abiTuple, APP_SPEC.structs.GrantKeyRecord, APP_SPEC.structs) as GrantKeyRecord
+}
+
+export type GrantRecord = {
+  owner: string,
+  status: number,
+  usdcBalance: bigint,
+  algoBalance: bigint,
+  openTickets: bigint,
+  keyCount: bigint,
+  expiresAt: bigint,
+  dailyLimit: bigint,
+  windowStart: bigint,
+  windowSpent: bigint,
+  operators: [bigint, bigint, bigint, bigint, bigint, bigint, bigint, bigint],
+  reservedSlots: Uint8Array
+}
+
+
+/**
+ * Converts the ABI tuple representation of a GrantRecord to the struct representation
+ */
+export function GrantRecordFromTuple(abiTuple: [string, number, bigint, bigint, bigint, bigint, bigint, bigint, bigint, bigint, [bigint, bigint, bigint, bigint, bigint, bigint, bigint, bigint], Uint8Array]) {
+  return getABIStructFromABITuple(abiTuple, APP_SPEC.structs.GrantRecord, APP_SPEC.structs) as GrantRecord
 }
 
 export type NodeKey = {
@@ -188,6 +246,7 @@ export type TicketRecord = {
   discountBps: number,
   frozenAt: bigint,
   freezeOrigin: number,
+  grantId: bigint,
   reservedSlots: Uint8Array
 }
 
@@ -195,7 +254,7 @@ export type TicketRecord = {
 /**
  * Converts the ABI tuple representation of a TicketRecord to the struct representation
  */
-export function TicketRecordFromTuple(abiTuple: [string, bigint, bigint, string, string, bigint, bigint, bigint, bigint, number, bigint, number, Uint8Array, bigint, bigint, bigint, bigint, number, number, bigint, number, number, bigint, number, Uint8Array]) {
+export function TicketRecordFromTuple(abiTuple: [string, bigint, bigint, string, string, bigint, bigint, bigint, bigint, number, bigint, number, Uint8Array, bigint, bigint, bigint, bigint, number, number, bigint, number, number, bigint, number, bigint, Uint8Array]) {
   return getABIStructFromABITuple(abiTuple, APP_SPEC.structs.TicketRecord, APP_SPEC.structs) as TicketRecord
 }
 
@@ -478,6 +537,29 @@ export type ZeroSignalEscrowArgs = {
        */
       settlementGraceSeconds: bigint | number
     }
+    'approveGrantSpend()void': Record<string, never>
+    'openFromGrant(appl,byte[],uint64,uint64,uint64,uint64,uint64,uint64)void': {
+      /**
+       * The agent's approveGrantSpend() call to this app: NoOp, fee 0, no rekey.
+       */
+      agentAuth: AppMethodCallTransactionArgument
+      ticketId: Uint8Array
+      operatorId: bigint | number
+      nodeId: bigint | number
+      /**
+       * The grant to pay from. The agent must hold an active key on it.
+       */
+      grantId: bigint | number
+      /**
+       * Must be > 0: free tickets are rationed per payer, and an agent key costs nothing to make.
+       */
+      maxPrice: bigint | number
+      /**
+       * As open()'s, but with the grace it must end within 24 hours, so a ticket can't hold the grant for good unless it is frozen.
+       */
+      expiresAt: bigint | number
+      settlementGraceSeconds: bigint | number
+    }
     'settle(byte[],uint64,byte[],uint64,uint64,uint64,uint64,uint64,uint64,uint64,bool)void': {
       /**
        * - The unique identifier of the ticket to be settled.
@@ -568,12 +650,95 @@ export type ZeroSignalEscrowArgs = {
        */
       mbrPayment: AppMethodCallTransactionArgument
     }
+    'createGrant(pay,axfer,uint64,uint64,uint64[8])uint64': {
+      /**
+       * sender == caller, receiver == app, amount >= the grant box's MBR (2500 + 400 × (10-byte name + 193-byte value) µALGO).
+       */
+      algoPayment: AppMethodCallTransactionArgument
+      /**
+       * sender == caller, receiver == app, USDC, any amount (0 allowed).
+       */
+      usdcPayment: AppMethodCallTransactionArgument
+      /**
+       * No new tickets at or after this unix second. Must be in the future.
+       */
+      expiresAt: bigint | number
+      /**
+       * Most micro-USDC all keys together may commit in one 24-hour window. Must be > 0.
+       */
+      dailyLimit: bigint | number
+      /**
+       * Approved operator ids, 0 for an empty slot; all zeros allows any operator.
+       */
+      operators: [bigint | number, bigint | number, bigint | number, bigint | number, bigint | number, bigint | number, bigint | number, bigint | number]
+    }
+    'fundGrant(uint64,pay,axfer)void': {
+      grantId: bigint | number
+      /**
+       * sender == caller, receiver == app. Credited to the ticket-storage deposit.
+       */
+      algoPayment: AppMethodCallTransactionArgument
+      /**
+       * sender == caller, receiver == app, USDC. Credited to the spending balance.
+       */
+      usdcPayment: AppMethodCallTransactionArgument
+    }
+    'updateGrant(uint64,uint64,uint64,uint64[8])void': {
+      grantId: bigint | number
+      expiresAt: bigint | number
+      dailyLimit: bigint | number
+      operators: [bigint | number, bigint | number, bigint | number, bigint | number, bigint | number, bigint | number, bigint | number, bigint | number]
+    }
+    'withdrawGrant(uint64,uint64,uint64)void': {
+      grantId: bigint | number
+      usdcAmount: bigint | number
+      algoAmount: bigint | number
+    }
+    'revokeGrant(uint64)void': {
+      grantId: bigint | number
+    }
+    'closeGrant(uint64)void': {
+      grantId: bigint | number
+    }
+    'addGrantKey(uint64,address,pay,uint64,uint64,uint64,uint64,uint64)void': {
+      grantId: bigint | number
+      /**
+       * The key's address. It needs no ALGO, USDC or opt-in.
+       */
+      agent: string
+      /**
+       * receiver == app, amount == the key box's MBR (2500 + 400 × (42-byte name + 105-byte value) µALGO); any sender.
+       */
+      mbrPayment: AppMethodCallTransactionArgument
+      expiresAt: bigint | number
+      maxPerTicket: bigint | number
+      dailyLimit: bigint | number
+      totalLimit: bigint | number
+      maxOpenTickets: bigint | number
+    }
+    'updateGrantKey(uint64,address,uint64,uint64,uint64,uint64,uint64)void': {
+      grantId: bigint | number
+      agent: string
+      expiresAt: bigint | number
+      maxPerTicket: bigint | number
+      dailyLimit: bigint | number
+      totalLimit: bigint | number
+      maxOpenTickets: bigint | number
+    }
+    'revokeGrantKey(uint64,address)void': {
+      grantId: bigint | number
+      agent: string
+    }
+    'deleteGrantKey(uint64,address)void': {
+      grantId: bigint | number
+      agent: string
+    }
     'hasTombstone(address)bool': {
       account: string
     }
     'mbrForTombstone()uint64': Record<string, never>
     'nextOperatorIdValue()uint64': Record<string, never>
-    'ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,byte[23])': {
+    'ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,uint64,byte[15])': {
       ticketId: Uint8Array
     }
     'operator(uint64)(address,uint8,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64[30],uint64,uint64[8],uint64,uint64,uint16,uint64,byte[14],uint64)': {
@@ -634,15 +799,27 @@ export type ZeroSignalEscrowArgs = {
     'withdrawMbr(uint64)void': [amount: bigint | number]
     'closeDeposit()void': []
     'open(axfer,byte[],uint64,uint64,address,uint64,uint64,uint64)void': [usdcPayment: AppMethodCallTransactionArgument, ticketId: Uint8Array, operatorId: bigint | number, nodeId: bigint | number, payerAddr: string, maxPrice: bigint | number, expiresAt: bigint | number, settlementGraceSeconds: bigint | number]
+    'approveGrantSpend()void': []
+    'openFromGrant(appl,byte[],uint64,uint64,uint64,uint64,uint64,uint64)void': [agentAuth: AppMethodCallTransactionArgument, ticketId: Uint8Array, operatorId: bigint | number, nodeId: bigint | number, grantId: bigint | number, maxPrice: bigint | number, expiresAt: bigint | number, settlementGraceSeconds: bigint | number]
     'settle(byte[],uint64,byte[],uint64,uint64,uint64,uint64,uint64,uint64,uint64,bool)void': [ticketId: Uint8Array, amountCharged: bigint | number, receiptDigest: Uint8Array, ttftMs: bigint | number, decodeMs: bigint | number, inputCount: bigint | number, outputCount: bigint | number, outputUsageType: bigint | number, auxOutputUsageType: bigint | number, auxOutputCount: bigint | number, asOperator: boolean]
     'settleLapsed(byte[])void': [ticketId: Uint8Array]
     'refundInactive(byte[])void': [ticketId: Uint8Array]
     'protest(byte[],uint64,byte[],byte[],byte[],uint64)void': [ticketId: Uint8Array, amountCharged: bigint | number, receiptDigest: Uint8Array, receiptSig: Uint8Array, disputeExcerpt: Uint8Array, reasonCode: bigint | number]
     'setTombstone(pay)void': [mbrPayment: AppMethodCallTransactionArgument]
+    'createGrant(pay,axfer,uint64,uint64,uint64[8])uint64': [algoPayment: AppMethodCallTransactionArgument, usdcPayment: AppMethodCallTransactionArgument, expiresAt: bigint | number, dailyLimit: bigint | number, operators: [bigint | number, bigint | number, bigint | number, bigint | number, bigint | number, bigint | number, bigint | number, bigint | number]]
+    'fundGrant(uint64,pay,axfer)void': [grantId: bigint | number, algoPayment: AppMethodCallTransactionArgument, usdcPayment: AppMethodCallTransactionArgument]
+    'updateGrant(uint64,uint64,uint64,uint64[8])void': [grantId: bigint | number, expiresAt: bigint | number, dailyLimit: bigint | number, operators: [bigint | number, bigint | number, bigint | number, bigint | number, bigint | number, bigint | number, bigint | number, bigint | number]]
+    'withdrawGrant(uint64,uint64,uint64)void': [grantId: bigint | number, usdcAmount: bigint | number, algoAmount: bigint | number]
+    'revokeGrant(uint64)void': [grantId: bigint | number]
+    'closeGrant(uint64)void': [grantId: bigint | number]
+    'addGrantKey(uint64,address,pay,uint64,uint64,uint64,uint64,uint64)void': [grantId: bigint | number, agent: string, mbrPayment: AppMethodCallTransactionArgument, expiresAt: bigint | number, maxPerTicket: bigint | number, dailyLimit: bigint | number, totalLimit: bigint | number, maxOpenTickets: bigint | number]
+    'updateGrantKey(uint64,address,uint64,uint64,uint64,uint64,uint64)void': [grantId: bigint | number, agent: string, expiresAt: bigint | number, maxPerTicket: bigint | number, dailyLimit: bigint | number, totalLimit: bigint | number, maxOpenTickets: bigint | number]
+    'revokeGrantKey(uint64,address)void': [grantId: bigint | number, agent: string]
+    'deleteGrantKey(uint64,address)void': [grantId: bigint | number, agent: string]
     'hasTombstone(address)bool': [account: string]
     'mbrForTombstone()uint64': []
     'nextOperatorIdValue()uint64': []
-    'ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,byte[23])': [ticketId: Uint8Array]
+    'ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,uint64,byte[15])': [ticketId: Uint8Array]
     'operator(uint64)(address,uint8,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64[30],uint64,uint64[8],uint64,uint64,uint16,uint64,byte[14],uint64)': [operatorId: bigint | number]
     'node(uint64,uint64)(uint8,address,uint8,byte[248],uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64[30],uint64,uint64[8],uint64,uint64,uint8,uint16,uint64,byte[14],uint64)': [operatorId: bigint | number, nodeId: bigint | number]
     'mbrForOperator()uint64': []
@@ -690,15 +867,27 @@ export type ZeroSignalEscrowReturns = {
   'withdrawMbr(uint64)void': void
   'closeDeposit()void': void
   'open(axfer,byte[],uint64,uint64,address,uint64,uint64,uint64)void': void
+  'approveGrantSpend()void': void
+  'openFromGrant(appl,byte[],uint64,uint64,uint64,uint64,uint64,uint64)void': void
   'settle(byte[],uint64,byte[],uint64,uint64,uint64,uint64,uint64,uint64,uint64,bool)void': void
   'settleLapsed(byte[])void': void
   'refundInactive(byte[])void': void
   'protest(byte[],uint64,byte[],byte[],byte[],uint64)void': void
   'setTombstone(pay)void': void
+  'createGrant(pay,axfer,uint64,uint64,uint64[8])uint64': bigint
+  'fundGrant(uint64,pay,axfer)void': void
+  'updateGrant(uint64,uint64,uint64,uint64[8])void': void
+  'withdrawGrant(uint64,uint64,uint64)void': void
+  'revokeGrant(uint64)void': void
+  'closeGrant(uint64)void': void
+  'addGrantKey(uint64,address,pay,uint64,uint64,uint64,uint64,uint64)void': void
+  'updateGrantKey(uint64,address,uint64,uint64,uint64,uint64,uint64)void': void
+  'revokeGrantKey(uint64,address)void': void
+  'deleteGrantKey(uint64,address)void': void
   'hasTombstone(address)bool': boolean
   'mbrForTombstone()uint64': bigint
   'nextOperatorIdValue()uint64': bigint
-  'ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,byte[23])': TicketRecord
+  'ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,uint64,byte[15])': TicketRecord
   'operator(uint64)(address,uint8,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64[30],uint64,uint64[8],uint64,uint64,uint16,uint64,byte[14],uint64)': OperatorRecord
   'node(uint64,uint64)(uint8,address,uint8,byte[248],uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64[30],uint64,uint64[8],uint64,uint64,uint8,uint16,uint64,byte[14],uint64)': NodeRecord
   'mbrForOperator()uint64': bigint
@@ -862,6 +1051,16 @@ export type ZeroSignalEscrowTypes = {
        */
       returns: ZeroSignalEscrowReturns['open(axfer,byte[],uint64,uint64,address,uint64,uint64,uint64)void']
     }>
+    & Record<'approveGrantSpend()void' | 'approveGrantSpend', {
+      argsObj: ZeroSignalEscrowArgs['obj']['approveGrantSpend()void']
+      argsTuple: ZeroSignalEscrowArgs['tuple']['approveGrantSpend()void']
+      returns: ZeroSignalEscrowReturns['approveGrantSpend()void']
+    }>
+    & Record<'openFromGrant(appl,byte[],uint64,uint64,uint64,uint64,uint64,uint64)void' | 'openFromGrant', {
+      argsObj: ZeroSignalEscrowArgs['obj']['openFromGrant(appl,byte[],uint64,uint64,uint64,uint64,uint64,uint64)void']
+      argsTuple: ZeroSignalEscrowArgs['tuple']['openFromGrant(appl,byte[],uint64,uint64,uint64,uint64,uint64,uint64)void']
+      returns: ZeroSignalEscrowReturns['openFromGrant(appl,byte[],uint64,uint64,uint64,uint64,uint64,uint64)void']
+    }>
     & Record<'settle(byte[],uint64,byte[],uint64,uint64,uint64,uint64,uint64,uint64,uint64,bool)void' | 'settle', {
       argsObj: ZeroSignalEscrowArgs['obj']['settle(byte[],uint64,byte[],uint64,uint64,uint64,uint64,uint64,uint64,uint64,bool)void']
       argsTuple: ZeroSignalEscrowArgs['tuple']['settle(byte[],uint64,byte[],uint64,uint64,uint64,uint64,uint64,uint64,uint64,bool)void']
@@ -896,6 +1095,56 @@ export type ZeroSignalEscrowTypes = {
       argsTuple: ZeroSignalEscrowArgs['tuple']['setTombstone(pay)void']
       returns: ZeroSignalEscrowReturns['setTombstone(pay)void']
     }>
+    & Record<'createGrant(pay,axfer,uint64,uint64,uint64[8])uint64' | 'createGrant', {
+      argsObj: ZeroSignalEscrowArgs['obj']['createGrant(pay,axfer,uint64,uint64,uint64[8])uint64']
+      argsTuple: ZeroSignalEscrowArgs['tuple']['createGrant(pay,axfer,uint64,uint64,uint64[8])uint64']
+      returns: ZeroSignalEscrowReturns['createGrant(pay,axfer,uint64,uint64,uint64[8])uint64']
+    }>
+    & Record<'fundGrant(uint64,pay,axfer)void' | 'fundGrant', {
+      argsObj: ZeroSignalEscrowArgs['obj']['fundGrant(uint64,pay,axfer)void']
+      argsTuple: ZeroSignalEscrowArgs['tuple']['fundGrant(uint64,pay,axfer)void']
+      returns: ZeroSignalEscrowReturns['fundGrant(uint64,pay,axfer)void']
+    }>
+    & Record<'updateGrant(uint64,uint64,uint64,uint64[8])void' | 'updateGrant', {
+      argsObj: ZeroSignalEscrowArgs['obj']['updateGrant(uint64,uint64,uint64,uint64[8])void']
+      argsTuple: ZeroSignalEscrowArgs['tuple']['updateGrant(uint64,uint64,uint64,uint64[8])void']
+      returns: ZeroSignalEscrowReturns['updateGrant(uint64,uint64,uint64,uint64[8])void']
+    }>
+    & Record<'withdrawGrant(uint64,uint64,uint64)void' | 'withdrawGrant', {
+      argsObj: ZeroSignalEscrowArgs['obj']['withdrawGrant(uint64,uint64,uint64)void']
+      argsTuple: ZeroSignalEscrowArgs['tuple']['withdrawGrant(uint64,uint64,uint64)void']
+      returns: ZeroSignalEscrowReturns['withdrawGrant(uint64,uint64,uint64)void']
+    }>
+    & Record<'revokeGrant(uint64)void' | 'revokeGrant', {
+      argsObj: ZeroSignalEscrowArgs['obj']['revokeGrant(uint64)void']
+      argsTuple: ZeroSignalEscrowArgs['tuple']['revokeGrant(uint64)void']
+      returns: ZeroSignalEscrowReturns['revokeGrant(uint64)void']
+    }>
+    & Record<'closeGrant(uint64)void' | 'closeGrant', {
+      argsObj: ZeroSignalEscrowArgs['obj']['closeGrant(uint64)void']
+      argsTuple: ZeroSignalEscrowArgs['tuple']['closeGrant(uint64)void']
+      returns: ZeroSignalEscrowReturns['closeGrant(uint64)void']
+    }>
+    & Record<'addGrantKey(uint64,address,pay,uint64,uint64,uint64,uint64,uint64)void' | 'addGrantKey', {
+      argsObj: ZeroSignalEscrowArgs['obj']['addGrantKey(uint64,address,pay,uint64,uint64,uint64,uint64,uint64)void']
+      argsTuple: ZeroSignalEscrowArgs['tuple']['addGrantKey(uint64,address,pay,uint64,uint64,uint64,uint64,uint64)void']
+      returns: ZeroSignalEscrowReturns['addGrantKey(uint64,address,pay,uint64,uint64,uint64,uint64,uint64)void']
+    }>
+    & Record<'updateGrantKey(uint64,address,uint64,uint64,uint64,uint64,uint64)void' | 'updateGrantKey', {
+      argsObj: ZeroSignalEscrowArgs['obj']['updateGrantKey(uint64,address,uint64,uint64,uint64,uint64,uint64)void']
+      argsTuple: ZeroSignalEscrowArgs['tuple']['updateGrantKey(uint64,address,uint64,uint64,uint64,uint64,uint64)void']
+      returns: ZeroSignalEscrowReturns['updateGrantKey(uint64,address,uint64,uint64,uint64,uint64,uint64)void']
+    }>
+    & Record<'revokeGrantKey(uint64,address)void' | 'revokeGrantKey', {
+      argsObj: ZeroSignalEscrowArgs['obj']['revokeGrantKey(uint64,address)void']
+      argsTuple: ZeroSignalEscrowArgs['tuple']['revokeGrantKey(uint64,address)void']
+      returns: ZeroSignalEscrowReturns['revokeGrantKey(uint64,address)void']
+    }>
+    & Record<'deleteGrantKey(uint64,address)void' | 'deleteGrantKey', {
+      argsObj: ZeroSignalEscrowArgs['obj']['deleteGrantKey(uint64,address)void']
+      argsTuple: ZeroSignalEscrowArgs['tuple']['deleteGrantKey(uint64,address)void']
+      returns: ZeroSignalEscrowReturns['deleteGrantKey(uint64,address)void']
+    }>
     & Record<'hasTombstone(address)bool' | 'hasTombstone', {
       argsObj: ZeroSignalEscrowArgs['obj']['hasTombstone(address)bool']
       argsTuple: ZeroSignalEscrowArgs['tuple']['hasTombstone(address)bool']
@@ -911,10 +1160,10 @@ export type ZeroSignalEscrowTypes = {
       argsTuple: ZeroSignalEscrowArgs['tuple']['nextOperatorIdValue()uint64']
       returns: ZeroSignalEscrowReturns['nextOperatorIdValue()uint64']
     }>
-    & Record<'ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,byte[23])' | 'ticket', {
-      argsObj: ZeroSignalEscrowArgs['obj']['ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,byte[23])']
-      argsTuple: ZeroSignalEscrowArgs['tuple']['ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,byte[23])']
-      returns: ZeroSignalEscrowReturns['ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,byte[23])']
+    & Record<'ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,uint64,byte[15])' | 'ticket', {
+      argsObj: ZeroSignalEscrowArgs['obj']['ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,uint64,byte[15])']
+      argsTuple: ZeroSignalEscrowArgs['tuple']['ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,uint64,byte[15])']
+      returns: ZeroSignalEscrowReturns['ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,uint64,byte[15])']
     }>
     & Record<'operator(uint64)(address,uint8,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64[30],uint64,uint64[8],uint64,uint64,uint16,uint64,byte[14],uint64)' | 'operator', {
       argsObj: ZeroSignalEscrowArgs['obj']['operator(uint64)(address,uint8,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64[30],uint64,uint64[8],uint64,uint64,uint16,uint64,byte[14],uint64)']
@@ -1043,12 +1292,18 @@ export type ZeroSignalEscrowTypes = {
          * Count of frozen tickets closed out by the admin discretionary resolver (resolveFrozen), whatever the split. Read through hasValue-defaulting-0 (see resolveFrozen) — an app updated in place has never written this key, and a bare .value read of an unset global panics.
          */
         protoTicketsResolved: bigint
+        /**
+         * The id the next createGrant assigns. Unset until the first grant, which gets 1, so 0 stays the "no grant" value of TicketRecord.grantId. Read through hasValue — an app updated in place has never written it.
+         */
+        nextGrantId: bigint
+        /**
+         * Σ usdcBalance over every grant: the USDC grants hold outside tickets. With protoEscrowedUsdc and the operators' stakes it accounts for the app's USDC. Read through hasValue, like nextGrantId.
+         */
+        protoGrantUsdc: bigint
         placeholder1: BinaryState
         placeholder2: BinaryState
         placeholder3: BinaryState
         placeholder4: BinaryState
-        placeholder6: bigint
-        placeholder7: bigint
         placeholder8: bigint
       }
       maps: {}
@@ -1072,6 +1327,8 @@ export type ZeroSignalEscrowTypes = {
         nodes: Map<NodeKey, NodeRecord>
         freeQuotas: Map<string, FreeQuotaRecord>
         tombstones: Map<TombstoneKey, Uint8Array>
+        grants: Map<bigint | number, GrantRecord>
+        grantKeys: Map<GrantKeyId, GrantKeyRecord>
       }
     }
   }
@@ -1625,6 +1882,53 @@ export abstract class ZeroSignalEscrowParamsFactory {
     }
   }
   /**
+   * Constructs a no op call for the approveGrantSpend()void ABI method
+   *
+  * The agent's approval of an openFromGrant. It does nothing on its own:
+  openFromGrant reads its sender as the agent key, and the agent's
+  signature on it covers the group, so it can't be lifted into another one.
+  An app call rather than a payment so it adds its opcode budget and box
+  references to the group, and so it can't be any other action.
+
+   *
+   * @param params Parameters for the call
+   * @returns An `AppClientMethodCallParams` object for the call
+   */
+  static approveGrantSpend(params: CallParams<ZeroSignalEscrowArgs['obj']['approveGrantSpend()void'] | ZeroSignalEscrowArgs['tuple']['approveGrantSpend()void']> & CallOnComplete): AppClientMethodCallParams & CallOnComplete {
+    return {
+      ...params,
+      method: 'approveGrantSpend()void' as const,
+      args: Array.isArray(params.args) ? params.args : [],
+    }
+  }
+  /**
+   * Constructs a no op call for the openFromGrant(appl,byte[],uint64,uint64,uint64,uint64,uint64,uint64)void ABI method
+   *
+  * Opens a ticket paid from a grant. A 2-txn group:
+   gtxn[0] approveGrantSpend(), sent by the agent key with fee 0
+   gtxn[1] this call, sent by the serving node's signing key, whose fee
+           pools both, as open()'s does
+  The agent needs no ALGO and no USDC, and can't send the grant's money
+  anywhere but a ticket within the limits below. The ticket's payer is
+  the agent, so it acks settle() and protest()s as a payer does; every
+  ending credits the payer's share back to the grant.
+
+  Replay needs nothing here: the agent's signature covers the group id,
+  which commits to every argument of this call, and a transaction can't
+  land twice.
+
+   *
+   * @param params Parameters for the call
+   * @returns An `AppClientMethodCallParams` object for the call
+   */
+  static openFromGrant(params: CallParams<ZeroSignalEscrowArgs['obj']['openFromGrant(appl,byte[],uint64,uint64,uint64,uint64,uint64,uint64)void'] | ZeroSignalEscrowArgs['tuple']['openFromGrant(appl,byte[],uint64,uint64,uint64,uint64,uint64,uint64)void']> & CallOnComplete): AppClientMethodCallParams & CallOnComplete {
+    return {
+      ...params,
+      method: 'openFromGrant(appl,byte[],uint64,uint64,uint64,uint64,uint64,uint64)void' as const,
+      args: Array.isArray(params.args) ? params.args : [params.args.agentAuth, params.args.ticketId, params.args.operatorId, params.args.nodeId, params.args.grantId, params.args.maxPrice, params.args.expiresAt, params.args.settlementGraceSeconds],
+    }
+  }
+  /**
    * Constructs a no op call for the settle(byte[],uint64,byte[],uint64,uint64,uint64,uint64,uint64,uint64,uint64,bool)void ABI method
    *
   * Co-signed settle. Callable by either the serving node (node_signing only)
@@ -1669,13 +1973,15 @@ export abstract class ZeroSignalEscrowParamsFactory {
   fee-pooling, and size that fee to the disbursements finalizeSettlement
   will actually submit (each is gated independently below — see
   finalizeSettlement). The atomic group's gtxn[0] (operator first-half)
-  carries fee = (2 outers + inners + gapOpUps) * minTxnFee: 5 on a paid
+  carries fee = (2 outers + inners + ringOpUps) * minTxnFee: 5 on a paid
   steady-state settle (USDC refund, operator payout, treasury fee), 2 on a
   free model, which disburses nothing. The old ALGO MBR-refund inner is
   gone, released via openTickets--. A standalone watchdog-fired settle
-  carries (1 outer + inners + one base op-up + gapOpUps) * minTxnFee; the
+  carries (1 outer + inners + one base op-up + ringOpUps) * minTxnFee; the
   ack fires later from the other side with its own fee. settleLapsed is
-  sized the same way.
+  sized the same way. ringOpUps is 0 while the node and operator boxes were
+  both last written today, and at least 1 on the node's first settle of a
+  day (see SETTLE_BASE_BUDGET).
 
    *
    * @param params Parameters for the call
@@ -1777,6 +2083,185 @@ export abstract class ZeroSignalEscrowParamsFactory {
     }
   }
   /**
+   * Constructs a no op call for the createGrant(pay,axfer,uint64,uint64,uint64[8])uint64 ABI method
+   *
+  * Creates a grant owned by the sender and returns its id. The ALGO pays
+  for the grant box and the rest is the grant's ticket-storage deposit;
+  the USDC is its spending balance. Add agent keys with addGrantKey.
+
+   *
+   * @param params Parameters for the call
+   * @returns An `AppClientMethodCallParams` object for the call
+   */
+  static createGrant(params: CallParams<ZeroSignalEscrowArgs['obj']['createGrant(pay,axfer,uint64,uint64,uint64[8])uint64'] | ZeroSignalEscrowArgs['tuple']['createGrant(pay,axfer,uint64,uint64,uint64[8])uint64']> & CallOnComplete): AppClientMethodCallParams & CallOnComplete {
+    return {
+      ...params,
+      method: 'createGrant(pay,axfer,uint64,uint64,uint64[8])uint64' as const,
+      args: Array.isArray(params.args) ? params.args : [params.args.algoPayment, params.args.usdcPayment, params.args.expiresAt, params.args.dailyLimit, params.args.operators],
+    }
+  }
+  /**
+   * Constructs a no op call for the fundGrant(uint64,pay,axfer)void ABI method
+   *
+  * Adds ALGO and USDC to a grant. Anyone may fund one; only its owner can
+  take money out. Either payment may be 0.
+
+   *
+   * @param params Parameters for the call
+   * @returns An `AppClientMethodCallParams` object for the call
+   */
+  static fundGrant(params: CallParams<ZeroSignalEscrowArgs['obj']['fundGrant(uint64,pay,axfer)void'] | ZeroSignalEscrowArgs['tuple']['fundGrant(uint64,pay,axfer)void']> & CallOnComplete): AppClientMethodCallParams & CallOnComplete {
+    return {
+      ...params,
+      method: 'fundGrant(uint64,pay,axfer)void' as const,
+      args: Array.isArray(params.args) ? params.args : [params.args.grantId, params.args.algoPayment, params.args.usdcPayment],
+    }
+  }
+  /**
+   * Constructs a no op call for the updateGrant(uint64,uint64,uint64,uint64[8])void ABI method
+   *
+  * Changes an active grant's expiry, daily limit and approved operators.
+  The current window's spending carries over under the new limit.
+
+   *
+   * @param params Parameters for the call
+   * @returns An `AppClientMethodCallParams` object for the call
+   */
+  static updateGrant(params: CallParams<ZeroSignalEscrowArgs['obj']['updateGrant(uint64,uint64,uint64,uint64[8])void'] | ZeroSignalEscrowArgs['tuple']['updateGrant(uint64,uint64,uint64,uint64[8])void']> & CallOnComplete): AppClientMethodCallParams & CallOnComplete {
+    return {
+      ...params,
+      method: 'updateGrant(uint64,uint64,uint64,uint64[8])void' as const,
+      args: Array.isArray(params.args) ? params.args : [params.args.grantId, params.args.expiresAt, params.args.dailyLimit, params.args.operators],
+    }
+  }
+  /**
+   * Constructs a no op call for the withdrawGrant(uint64,uint64,uint64)void ABI method
+   *
+  * Sends the owner part of a grant's money: USDC from the spending balance,
+  and ALGO from the deposit beyond what its open tickets hold. Allowed in
+  any status, and while the contract is paused.
+
+  The caller's fee covers up to two inner transfers.
+
+   *
+   * @param params Parameters for the call
+   * @returns An `AppClientMethodCallParams` object for the call
+   */
+  static withdrawGrant(params: CallParams<ZeroSignalEscrowArgs['obj']['withdrawGrant(uint64,uint64,uint64)void'] | ZeroSignalEscrowArgs['tuple']['withdrawGrant(uint64,uint64,uint64)void']> & CallOnComplete): AppClientMethodCallParams & CallOnComplete {
+    return {
+      ...params,
+      method: 'withdrawGrant(uint64,uint64,uint64)void' as const,
+      args: Array.isArray(params.args) ? params.args : [params.args.grantId, params.args.usdcAmount, params.args.algoAmount],
+    }
+  }
+  /**
+   * Constructs a no op call for the revokeGrant(uint64)void ABI method
+   *
+  * Stops all new tickets from a grant for good. It moves no money, so it
+  can't fail on the owner's USDC holding: take the balance out with
+  withdrawGrant. Open tickets still end normally and credit the grant;
+  once they have, delete the keys and close the grant.
+
+   *
+   * @param params Parameters for the call
+   * @returns An `AppClientMethodCallParams` object for the call
+   */
+  static revokeGrant(params: CallParams<ZeroSignalEscrowArgs['obj']['revokeGrant(uint64)void'] | ZeroSignalEscrowArgs['tuple']['revokeGrant(uint64)void']> & CallOnComplete): AppClientMethodCallParams & CallOnComplete {
+    return {
+      ...params,
+      method: 'revokeGrant(uint64)void' as const,
+      args: Array.isArray(params.args) ? params.args : [params.args.grantId],
+    }
+  }
+  /**
+   * Constructs a no op call for the closeGrant(uint64)void ABI method
+   *
+  * Deletes a grant with no open tickets and no keys, and sends the owner
+  everything left: the USDC balance, the deposit and the box's MBR.
+
+   *
+   * @param params Parameters for the call
+   * @returns An `AppClientMethodCallParams` object for the call
+   */
+  static closeGrant(params: CallParams<ZeroSignalEscrowArgs['obj']['closeGrant(uint64)void'] | ZeroSignalEscrowArgs['tuple']['closeGrant(uint64)void']> & CallOnComplete): AppClientMethodCallParams & CallOnComplete {
+    return {
+      ...params,
+      method: 'closeGrant(uint64)void' as const,
+      args: Array.isArray(params.args) ? params.args : [params.args.grantId],
+    }
+  }
+  /**
+   * Constructs a no op call for the addGrantKey(uint64,address,pay,uint64,uint64,uint64,uint64,uint64)void ABI method
+   *
+  * Adds an agent key to an active grant, with its own limits. The owner
+  pays the key box's MBR, returned at deleteGrantKey.
+
+   *
+   * @param params Parameters for the call
+   * @returns An `AppClientMethodCallParams` object for the call
+   */
+  static addGrantKey(params: CallParams<ZeroSignalEscrowArgs['obj']['addGrantKey(uint64,address,pay,uint64,uint64,uint64,uint64,uint64)void'] | ZeroSignalEscrowArgs['tuple']['addGrantKey(uint64,address,pay,uint64,uint64,uint64,uint64,uint64)void']> & CallOnComplete): AppClientMethodCallParams & CallOnComplete {
+    return {
+      ...params,
+      method: 'addGrantKey(uint64,address,pay,uint64,uint64,uint64,uint64,uint64)void' as const,
+      args: Array.isArray(params.args) ? params.args : [params.args.grantId, params.args.agent, params.args.mbrPayment, params.args.expiresAt, params.args.maxPerTicket, params.args.dailyLimit, params.args.totalLimit, params.args.maxOpenTickets],
+    }
+  }
+  /**
+   * Constructs a no op call for the updateGrantKey(uint64,address,uint64,uint64,uint64,uint64,uint64)void ABI method
+   *
+  * Changes an active key's limits. Spending already counted against the
+  key stays counted, so lowering a limit below it blocks new tickets until
+  the window resets or, for the total, for good.
+
+   *
+   * @param params Parameters for the call
+   * @returns An `AppClientMethodCallParams` object for the call
+   */
+  static updateGrantKey(params: CallParams<ZeroSignalEscrowArgs['obj']['updateGrantKey(uint64,address,uint64,uint64,uint64,uint64,uint64)void'] | ZeroSignalEscrowArgs['tuple']['updateGrantKey(uint64,address,uint64,uint64,uint64,uint64,uint64)void']> & CallOnComplete): AppClientMethodCallParams & CallOnComplete {
+    return {
+      ...params,
+      method: 'updateGrantKey(uint64,address,uint64,uint64,uint64,uint64,uint64)void' as const,
+      args: Array.isArray(params.args) ? params.args : [params.args.grantId, params.args.agent, params.args.expiresAt, params.args.maxPerTicket, params.args.dailyLimit, params.args.totalLimit, params.args.maxOpenTickets],
+    }
+  }
+  /**
+   * Constructs a no op call for the revokeGrantKey(uint64,address)void ABI method
+   *
+  * Stops a key opening tickets. The owner or the key itself may send it,
+  so an agent that knows it leaked can cut itself off. Its open tickets
+  still end normally. Only the owner can undo it, by deleting the key and
+  adding it again.
+
+   *
+   * @param params Parameters for the call
+   * @returns An `AppClientMethodCallParams` object for the call
+   */
+  static revokeGrantKey(params: CallParams<ZeroSignalEscrowArgs['obj']['revokeGrantKey(uint64,address)void'] | ZeroSignalEscrowArgs['tuple']['revokeGrantKey(uint64,address)void']> & CallOnComplete): AppClientMethodCallParams & CallOnComplete {
+    return {
+      ...params,
+      method: 'revokeGrantKey(uint64,address)void' as const,
+      args: Array.isArray(params.args) ? params.args : [params.args.grantId, params.args.agent],
+    }
+  }
+  /**
+   * Constructs a no op call for the deleteGrantKey(uint64,address)void ABI method
+   *
+  * Deletes a key with no open tickets, in any status, and returns its box
+  MBR to the owner. The caller's fee covers the inner payment.
+
+   *
+   * @param params Parameters for the call
+   * @returns An `AppClientMethodCallParams` object for the call
+   */
+  static deleteGrantKey(params: CallParams<ZeroSignalEscrowArgs['obj']['deleteGrantKey(uint64,address)void'] | ZeroSignalEscrowArgs['tuple']['deleteGrantKey(uint64,address)void']> & CallOnComplete): AppClientMethodCallParams & CallOnComplete {
+    return {
+      ...params,
+      method: 'deleteGrantKey(uint64,address)void' as const,
+      args: Array.isArray(params.args) ? params.args : [params.args.grantId, params.args.agent],
+    }
+  }
+  /**
    * Constructs a no op call for the hasTombstone(address)bool ABI method
    *
    * @param params Parameters for the call
@@ -1816,15 +2301,15 @@ export abstract class ZeroSignalEscrowParamsFactory {
     }
   }
   /**
-   * Constructs a no op call for the ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,byte[23]) ABI method
+   * Constructs a no op call for the ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,uint64,byte[15]) ABI method
    *
    * @param params Parameters for the call
    * @returns An `AppClientMethodCallParams` object for the call
    */
-  static ticket(params: CallParams<ZeroSignalEscrowArgs['obj']['ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,byte[23])'] | ZeroSignalEscrowArgs['tuple']['ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,byte[23])']> & CallOnComplete): AppClientMethodCallParams & CallOnComplete {
+  static ticket(params: CallParams<ZeroSignalEscrowArgs['obj']['ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,uint64,byte[15])'] | ZeroSignalEscrowArgs['tuple']['ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,uint64,byte[15])']> & CallOnComplete): AppClientMethodCallParams & CallOnComplete {
     return {
       ...params,
-      method: 'ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,byte[23])' as const,
+      method: 'ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,uint64,byte[15])' as const,
       args: Array.isArray(params.args) ? params.args : [params.args.ticketId],
     }
   }
@@ -2546,6 +3031,47 @@ export class ZeroSignalEscrowClient {
     },
 
     /**
+     * Makes a call to the ZeroSignalEscrow smart contract using the `approveGrantSpend()void` ABI method.
+     *
+    * The agent's approval of an openFromGrant. It does nothing on its own:
+    openFromGrant reads its sender as the agent key, and the agent's
+    signature on it covers the group, so it can't be lifted into another one.
+    An app call rather than a payment so it adds its opcode budget and box
+    references to the group, and so it can't be any other action.
+
+     *
+     * @param params The params for the smart contract call
+     * @returns The call params
+     */
+    approveGrantSpend: (params: CallParams<ZeroSignalEscrowArgs['obj']['approveGrantSpend()void'] | ZeroSignalEscrowArgs['tuple']['approveGrantSpend()void']> & {onComplete?: OnApplicationComplete.NoOpOC} = {args: []}) => {
+      return this.appClient.params.call(ZeroSignalEscrowParamsFactory.approveGrantSpend(params))
+    },
+
+    /**
+     * Makes a call to the ZeroSignalEscrow smart contract using the `openFromGrant(appl,byte[],uint64,uint64,uint64,uint64,uint64,uint64)void` ABI method.
+     *
+    * Opens a ticket paid from a grant. A 2-txn group:
+     gtxn[0] approveGrantSpend(), sent by the agent key with fee 0
+     gtxn[1] this call, sent by the serving node's signing key, whose fee
+             pools both, as open()'s does
+    The agent needs no ALGO and no USDC, and can't send the grant's money
+    anywhere but a ticket within the limits below. The ticket's payer is
+    the agent, so it acks settle() and protest()s as a payer does; every
+    ending credits the payer's share back to the grant.
+
+    Replay needs nothing here: the agent's signature covers the group id,
+    which commits to every argument of this call, and a transaction can't
+    land twice.
+
+     *
+     * @param params The params for the smart contract call
+     * @returns The call params
+     */
+    openFromGrant: (params: CallParams<ZeroSignalEscrowArgs['obj']['openFromGrant(appl,byte[],uint64,uint64,uint64,uint64,uint64,uint64)void'] | ZeroSignalEscrowArgs['tuple']['openFromGrant(appl,byte[],uint64,uint64,uint64,uint64,uint64,uint64)void']> & {onComplete?: OnApplicationComplete.NoOpOC}) => {
+      return this.appClient.params.call(ZeroSignalEscrowParamsFactory.openFromGrant(params))
+    },
+
+    /**
      * Makes a call to the ZeroSignalEscrow smart contract using the `settle(byte[],uint64,byte[],uint64,uint64,uint64,uint64,uint64,uint64,uint64,bool)void` ABI method.
      *
     * Co-signed settle. Callable by either the serving node (node_signing only)
@@ -2590,13 +3116,15 @@ export class ZeroSignalEscrowClient {
     fee-pooling, and size that fee to the disbursements finalizeSettlement
     will actually submit (each is gated independently below — see
     finalizeSettlement). The atomic group's gtxn[0] (operator first-half)
-    carries fee = (2 outers + inners + gapOpUps) * minTxnFee: 5 on a paid
+    carries fee = (2 outers + inners + ringOpUps) * minTxnFee: 5 on a paid
     steady-state settle (USDC refund, operator payout, treasury fee), 2 on a
     free model, which disburses nothing. The old ALGO MBR-refund inner is
     gone, released via openTickets--. A standalone watchdog-fired settle
-    carries (1 outer + inners + one base op-up + gapOpUps) * minTxnFee; the
+    carries (1 outer + inners + one base op-up + ringOpUps) * minTxnFee; the
     ack fires later from the other side with its own fee. settleLapsed is
-    sized the same way.
+    sized the same way. ringOpUps is 0 while the node and operator boxes were
+    both last written today, and at least 1 on the node's first settle of a
+    day (see SETTLE_BASE_BUDGET).
 
      *
      * @param params The params for the smart contract call
@@ -2689,6 +3217,155 @@ export class ZeroSignalEscrowClient {
     },
 
     /**
+     * Makes a call to the ZeroSignalEscrow smart contract using the `createGrant(pay,axfer,uint64,uint64,uint64[8])uint64` ABI method.
+     *
+    * Creates a grant owned by the sender and returns its id. The ALGO pays
+    for the grant box and the rest is the grant's ticket-storage deposit;
+    the USDC is its spending balance. Add agent keys with addGrantKey.
+
+     *
+     * @param params The params for the smart contract call
+     * @returns The call params
+     */
+    createGrant: (params: CallParams<ZeroSignalEscrowArgs['obj']['createGrant(pay,axfer,uint64,uint64,uint64[8])uint64'] | ZeroSignalEscrowArgs['tuple']['createGrant(pay,axfer,uint64,uint64,uint64[8])uint64']> & {onComplete?: OnApplicationComplete.NoOpOC}) => {
+      return this.appClient.params.call(ZeroSignalEscrowParamsFactory.createGrant(params))
+    },
+
+    /**
+     * Makes a call to the ZeroSignalEscrow smart contract using the `fundGrant(uint64,pay,axfer)void` ABI method.
+     *
+    * Adds ALGO and USDC to a grant. Anyone may fund one; only its owner can
+    take money out. Either payment may be 0.
+
+     *
+     * @param params The params for the smart contract call
+     * @returns The call params
+     */
+    fundGrant: (params: CallParams<ZeroSignalEscrowArgs['obj']['fundGrant(uint64,pay,axfer)void'] | ZeroSignalEscrowArgs['tuple']['fundGrant(uint64,pay,axfer)void']> & {onComplete?: OnApplicationComplete.NoOpOC}) => {
+      return this.appClient.params.call(ZeroSignalEscrowParamsFactory.fundGrant(params))
+    },
+
+    /**
+     * Makes a call to the ZeroSignalEscrow smart contract using the `updateGrant(uint64,uint64,uint64,uint64[8])void` ABI method.
+     *
+    * Changes an active grant's expiry, daily limit and approved operators.
+    The current window's spending carries over under the new limit.
+
+     *
+     * @param params The params for the smart contract call
+     * @returns The call params
+     */
+    updateGrant: (params: CallParams<ZeroSignalEscrowArgs['obj']['updateGrant(uint64,uint64,uint64,uint64[8])void'] | ZeroSignalEscrowArgs['tuple']['updateGrant(uint64,uint64,uint64,uint64[8])void']> & {onComplete?: OnApplicationComplete.NoOpOC}) => {
+      return this.appClient.params.call(ZeroSignalEscrowParamsFactory.updateGrant(params))
+    },
+
+    /**
+     * Makes a call to the ZeroSignalEscrow smart contract using the `withdrawGrant(uint64,uint64,uint64)void` ABI method.
+     *
+    * Sends the owner part of a grant's money: USDC from the spending balance,
+    and ALGO from the deposit beyond what its open tickets hold. Allowed in
+    any status, and while the contract is paused.
+
+    The caller's fee covers up to two inner transfers.
+
+     *
+     * @param params The params for the smart contract call
+     * @returns The call params
+     */
+    withdrawGrant: (params: CallParams<ZeroSignalEscrowArgs['obj']['withdrawGrant(uint64,uint64,uint64)void'] | ZeroSignalEscrowArgs['tuple']['withdrawGrant(uint64,uint64,uint64)void']> & {onComplete?: OnApplicationComplete.NoOpOC}) => {
+      return this.appClient.params.call(ZeroSignalEscrowParamsFactory.withdrawGrant(params))
+    },
+
+    /**
+     * Makes a call to the ZeroSignalEscrow smart contract using the `revokeGrant(uint64)void` ABI method.
+     *
+    * Stops all new tickets from a grant for good. It moves no money, so it
+    can't fail on the owner's USDC holding: take the balance out with
+    withdrawGrant. Open tickets still end normally and credit the grant;
+    once they have, delete the keys and close the grant.
+
+     *
+     * @param params The params for the smart contract call
+     * @returns The call params
+     */
+    revokeGrant: (params: CallParams<ZeroSignalEscrowArgs['obj']['revokeGrant(uint64)void'] | ZeroSignalEscrowArgs['tuple']['revokeGrant(uint64)void']> & {onComplete?: OnApplicationComplete.NoOpOC}) => {
+      return this.appClient.params.call(ZeroSignalEscrowParamsFactory.revokeGrant(params))
+    },
+
+    /**
+     * Makes a call to the ZeroSignalEscrow smart contract using the `closeGrant(uint64)void` ABI method.
+     *
+    * Deletes a grant with no open tickets and no keys, and sends the owner
+    everything left: the USDC balance, the deposit and the box's MBR.
+
+     *
+     * @param params The params for the smart contract call
+     * @returns The call params
+     */
+    closeGrant: (params: CallParams<ZeroSignalEscrowArgs['obj']['closeGrant(uint64)void'] | ZeroSignalEscrowArgs['tuple']['closeGrant(uint64)void']> & {onComplete?: OnApplicationComplete.NoOpOC}) => {
+      return this.appClient.params.call(ZeroSignalEscrowParamsFactory.closeGrant(params))
+    },
+
+    /**
+     * Makes a call to the ZeroSignalEscrow smart contract using the `addGrantKey(uint64,address,pay,uint64,uint64,uint64,uint64,uint64)void` ABI method.
+     *
+    * Adds an agent key to an active grant, with its own limits. The owner
+    pays the key box's MBR, returned at deleteGrantKey.
+
+     *
+     * @param params The params for the smart contract call
+     * @returns The call params
+     */
+    addGrantKey: (params: CallParams<ZeroSignalEscrowArgs['obj']['addGrantKey(uint64,address,pay,uint64,uint64,uint64,uint64,uint64)void'] | ZeroSignalEscrowArgs['tuple']['addGrantKey(uint64,address,pay,uint64,uint64,uint64,uint64,uint64)void']> & {onComplete?: OnApplicationComplete.NoOpOC}) => {
+      return this.appClient.params.call(ZeroSignalEscrowParamsFactory.addGrantKey(params))
+    },
+
+    /**
+     * Makes a call to the ZeroSignalEscrow smart contract using the `updateGrantKey(uint64,address,uint64,uint64,uint64,uint64,uint64)void` ABI method.
+     *
+    * Changes an active key's limits. Spending already counted against the
+    key stays counted, so lowering a limit below it blocks new tickets until
+    the window resets or, for the total, for good.
+
+     *
+     * @param params The params for the smart contract call
+     * @returns The call params
+     */
+    updateGrantKey: (params: CallParams<ZeroSignalEscrowArgs['obj']['updateGrantKey(uint64,address,uint64,uint64,uint64,uint64,uint64)void'] | ZeroSignalEscrowArgs['tuple']['updateGrantKey(uint64,address,uint64,uint64,uint64,uint64,uint64)void']> & {onComplete?: OnApplicationComplete.NoOpOC}) => {
+      return this.appClient.params.call(ZeroSignalEscrowParamsFactory.updateGrantKey(params))
+    },
+
+    /**
+     * Makes a call to the ZeroSignalEscrow smart contract using the `revokeGrantKey(uint64,address)void` ABI method.
+     *
+    * Stops a key opening tickets. The owner or the key itself may send it,
+    so an agent that knows it leaked can cut itself off. Its open tickets
+    still end normally. Only the owner can undo it, by deleting the key and
+    adding it again.
+
+     *
+     * @param params The params for the smart contract call
+     * @returns The call params
+     */
+    revokeGrantKey: (params: CallParams<ZeroSignalEscrowArgs['obj']['revokeGrantKey(uint64,address)void'] | ZeroSignalEscrowArgs['tuple']['revokeGrantKey(uint64,address)void']> & {onComplete?: OnApplicationComplete.NoOpOC}) => {
+      return this.appClient.params.call(ZeroSignalEscrowParamsFactory.revokeGrantKey(params))
+    },
+
+    /**
+     * Makes a call to the ZeroSignalEscrow smart contract using the `deleteGrantKey(uint64,address)void` ABI method.
+     *
+    * Deletes a key with no open tickets, in any status, and returns its box
+    MBR to the owner. The caller's fee covers the inner payment.
+
+     *
+     * @param params The params for the smart contract call
+     * @returns The call params
+     */
+    deleteGrantKey: (params: CallParams<ZeroSignalEscrowArgs['obj']['deleteGrantKey(uint64,address)void'] | ZeroSignalEscrowArgs['tuple']['deleteGrantKey(uint64,address)void']> & {onComplete?: OnApplicationComplete.NoOpOC}) => {
+      return this.appClient.params.call(ZeroSignalEscrowParamsFactory.deleteGrantKey(params))
+    },
+
+    /**
      * Makes a call to the ZeroSignalEscrow smart contract using the `hasTombstone(address)bool` ABI method.
      *
      * This method is a readonly method; calling it with onComplete of NoOp will result in a simulated transaction rather than a real transaction.
@@ -2725,14 +3402,14 @@ export class ZeroSignalEscrowClient {
     },
 
     /**
-     * Makes a call to the ZeroSignalEscrow smart contract using the `ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,byte[23])` ABI method.
+     * Makes a call to the ZeroSignalEscrow smart contract using the `ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,uint64,byte[15])` ABI method.
      *
      * This method is a readonly method; calling it with onComplete of NoOp will result in a simulated transaction rather than a real transaction.
      *
      * @param params The params for the smart contract call
      * @returns The call params
      */
-    ticket: (params: CallParams<ZeroSignalEscrowArgs['obj']['ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,byte[23])'] | ZeroSignalEscrowArgs['tuple']['ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,byte[23])']> & {onComplete?: OnApplicationComplete.NoOpOC}) => {
+    ticket: (params: CallParams<ZeroSignalEscrowArgs['obj']['ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,uint64,byte[15])'] | ZeroSignalEscrowArgs['tuple']['ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,uint64,byte[15])']> & {onComplete?: OnApplicationComplete.NoOpOC}) => {
       return this.appClient.params.call(ZeroSignalEscrowParamsFactory.ticket(params))
     },
 
@@ -3357,6 +4034,47 @@ export class ZeroSignalEscrowClient {
     },
 
     /**
+     * Makes a call to the ZeroSignalEscrow smart contract using the `approveGrantSpend()void` ABI method.
+     *
+    * The agent's approval of an openFromGrant. It does nothing on its own:
+    openFromGrant reads its sender as the agent key, and the agent's
+    signature on it covers the group, so it can't be lifted into another one.
+    An app call rather than a payment so it adds its opcode budget and box
+    references to the group, and so it can't be any other action.
+
+     *
+     * @param params The params for the smart contract call
+     * @returns The call transaction
+     */
+    approveGrantSpend: (params: CallParams<ZeroSignalEscrowArgs['obj']['approveGrantSpend()void'] | ZeroSignalEscrowArgs['tuple']['approveGrantSpend()void']> & {onComplete?: OnApplicationComplete.NoOpOC} = {args: []}) => {
+      return this.appClient.createTransaction.call(ZeroSignalEscrowParamsFactory.approveGrantSpend(params))
+    },
+
+    /**
+     * Makes a call to the ZeroSignalEscrow smart contract using the `openFromGrant(appl,byte[],uint64,uint64,uint64,uint64,uint64,uint64)void` ABI method.
+     *
+    * Opens a ticket paid from a grant. A 2-txn group:
+     gtxn[0] approveGrantSpend(), sent by the agent key with fee 0
+     gtxn[1] this call, sent by the serving node's signing key, whose fee
+             pools both, as open()'s does
+    The agent needs no ALGO and no USDC, and can't send the grant's money
+    anywhere but a ticket within the limits below. The ticket's payer is
+    the agent, so it acks settle() and protest()s as a payer does; every
+    ending credits the payer's share back to the grant.
+
+    Replay needs nothing here: the agent's signature covers the group id,
+    which commits to every argument of this call, and a transaction can't
+    land twice.
+
+     *
+     * @param params The params for the smart contract call
+     * @returns The call transaction
+     */
+    openFromGrant: (params: CallParams<ZeroSignalEscrowArgs['obj']['openFromGrant(appl,byte[],uint64,uint64,uint64,uint64,uint64,uint64)void'] | ZeroSignalEscrowArgs['tuple']['openFromGrant(appl,byte[],uint64,uint64,uint64,uint64,uint64,uint64)void']> & {onComplete?: OnApplicationComplete.NoOpOC}) => {
+      return this.appClient.createTransaction.call(ZeroSignalEscrowParamsFactory.openFromGrant(params))
+    },
+
+    /**
      * Makes a call to the ZeroSignalEscrow smart contract using the `settle(byte[],uint64,byte[],uint64,uint64,uint64,uint64,uint64,uint64,uint64,bool)void` ABI method.
      *
     * Co-signed settle. Callable by either the serving node (node_signing only)
@@ -3401,13 +4119,15 @@ export class ZeroSignalEscrowClient {
     fee-pooling, and size that fee to the disbursements finalizeSettlement
     will actually submit (each is gated independently below — see
     finalizeSettlement). The atomic group's gtxn[0] (operator first-half)
-    carries fee = (2 outers + inners + gapOpUps) * minTxnFee: 5 on a paid
+    carries fee = (2 outers + inners + ringOpUps) * minTxnFee: 5 on a paid
     steady-state settle (USDC refund, operator payout, treasury fee), 2 on a
     free model, which disburses nothing. The old ALGO MBR-refund inner is
     gone, released via openTickets--. A standalone watchdog-fired settle
-    carries (1 outer + inners + one base op-up + gapOpUps) * minTxnFee; the
+    carries (1 outer + inners + one base op-up + ringOpUps) * minTxnFee; the
     ack fires later from the other side with its own fee. settleLapsed is
-    sized the same way.
+    sized the same way. ringOpUps is 0 while the node and operator boxes were
+    both last written today, and at least 1 on the node's first settle of a
+    day (see SETTLE_BASE_BUDGET).
 
      *
      * @param params The params for the smart contract call
@@ -3500,6 +4220,155 @@ export class ZeroSignalEscrowClient {
     },
 
     /**
+     * Makes a call to the ZeroSignalEscrow smart contract using the `createGrant(pay,axfer,uint64,uint64,uint64[8])uint64` ABI method.
+     *
+    * Creates a grant owned by the sender and returns its id. The ALGO pays
+    for the grant box and the rest is the grant's ticket-storage deposit;
+    the USDC is its spending balance. Add agent keys with addGrantKey.
+
+     *
+     * @param params The params for the smart contract call
+     * @returns The call transaction
+     */
+    createGrant: (params: CallParams<ZeroSignalEscrowArgs['obj']['createGrant(pay,axfer,uint64,uint64,uint64[8])uint64'] | ZeroSignalEscrowArgs['tuple']['createGrant(pay,axfer,uint64,uint64,uint64[8])uint64']> & {onComplete?: OnApplicationComplete.NoOpOC}) => {
+      return this.appClient.createTransaction.call(ZeroSignalEscrowParamsFactory.createGrant(params))
+    },
+
+    /**
+     * Makes a call to the ZeroSignalEscrow smart contract using the `fundGrant(uint64,pay,axfer)void` ABI method.
+     *
+    * Adds ALGO and USDC to a grant. Anyone may fund one; only its owner can
+    take money out. Either payment may be 0.
+
+     *
+     * @param params The params for the smart contract call
+     * @returns The call transaction
+     */
+    fundGrant: (params: CallParams<ZeroSignalEscrowArgs['obj']['fundGrant(uint64,pay,axfer)void'] | ZeroSignalEscrowArgs['tuple']['fundGrant(uint64,pay,axfer)void']> & {onComplete?: OnApplicationComplete.NoOpOC}) => {
+      return this.appClient.createTransaction.call(ZeroSignalEscrowParamsFactory.fundGrant(params))
+    },
+
+    /**
+     * Makes a call to the ZeroSignalEscrow smart contract using the `updateGrant(uint64,uint64,uint64,uint64[8])void` ABI method.
+     *
+    * Changes an active grant's expiry, daily limit and approved operators.
+    The current window's spending carries over under the new limit.
+
+     *
+     * @param params The params for the smart contract call
+     * @returns The call transaction
+     */
+    updateGrant: (params: CallParams<ZeroSignalEscrowArgs['obj']['updateGrant(uint64,uint64,uint64,uint64[8])void'] | ZeroSignalEscrowArgs['tuple']['updateGrant(uint64,uint64,uint64,uint64[8])void']> & {onComplete?: OnApplicationComplete.NoOpOC}) => {
+      return this.appClient.createTransaction.call(ZeroSignalEscrowParamsFactory.updateGrant(params))
+    },
+
+    /**
+     * Makes a call to the ZeroSignalEscrow smart contract using the `withdrawGrant(uint64,uint64,uint64)void` ABI method.
+     *
+    * Sends the owner part of a grant's money: USDC from the spending balance,
+    and ALGO from the deposit beyond what its open tickets hold. Allowed in
+    any status, and while the contract is paused.
+
+    The caller's fee covers up to two inner transfers.
+
+     *
+     * @param params The params for the smart contract call
+     * @returns The call transaction
+     */
+    withdrawGrant: (params: CallParams<ZeroSignalEscrowArgs['obj']['withdrawGrant(uint64,uint64,uint64)void'] | ZeroSignalEscrowArgs['tuple']['withdrawGrant(uint64,uint64,uint64)void']> & {onComplete?: OnApplicationComplete.NoOpOC}) => {
+      return this.appClient.createTransaction.call(ZeroSignalEscrowParamsFactory.withdrawGrant(params))
+    },
+
+    /**
+     * Makes a call to the ZeroSignalEscrow smart contract using the `revokeGrant(uint64)void` ABI method.
+     *
+    * Stops all new tickets from a grant for good. It moves no money, so it
+    can't fail on the owner's USDC holding: take the balance out with
+    withdrawGrant. Open tickets still end normally and credit the grant;
+    once they have, delete the keys and close the grant.
+
+     *
+     * @param params The params for the smart contract call
+     * @returns The call transaction
+     */
+    revokeGrant: (params: CallParams<ZeroSignalEscrowArgs['obj']['revokeGrant(uint64)void'] | ZeroSignalEscrowArgs['tuple']['revokeGrant(uint64)void']> & {onComplete?: OnApplicationComplete.NoOpOC}) => {
+      return this.appClient.createTransaction.call(ZeroSignalEscrowParamsFactory.revokeGrant(params))
+    },
+
+    /**
+     * Makes a call to the ZeroSignalEscrow smart contract using the `closeGrant(uint64)void` ABI method.
+     *
+    * Deletes a grant with no open tickets and no keys, and sends the owner
+    everything left: the USDC balance, the deposit and the box's MBR.
+
+     *
+     * @param params The params for the smart contract call
+     * @returns The call transaction
+     */
+    closeGrant: (params: CallParams<ZeroSignalEscrowArgs['obj']['closeGrant(uint64)void'] | ZeroSignalEscrowArgs['tuple']['closeGrant(uint64)void']> & {onComplete?: OnApplicationComplete.NoOpOC}) => {
+      return this.appClient.createTransaction.call(ZeroSignalEscrowParamsFactory.closeGrant(params))
+    },
+
+    /**
+     * Makes a call to the ZeroSignalEscrow smart contract using the `addGrantKey(uint64,address,pay,uint64,uint64,uint64,uint64,uint64)void` ABI method.
+     *
+    * Adds an agent key to an active grant, with its own limits. The owner
+    pays the key box's MBR, returned at deleteGrantKey.
+
+     *
+     * @param params The params for the smart contract call
+     * @returns The call transaction
+     */
+    addGrantKey: (params: CallParams<ZeroSignalEscrowArgs['obj']['addGrantKey(uint64,address,pay,uint64,uint64,uint64,uint64,uint64)void'] | ZeroSignalEscrowArgs['tuple']['addGrantKey(uint64,address,pay,uint64,uint64,uint64,uint64,uint64)void']> & {onComplete?: OnApplicationComplete.NoOpOC}) => {
+      return this.appClient.createTransaction.call(ZeroSignalEscrowParamsFactory.addGrantKey(params))
+    },
+
+    /**
+     * Makes a call to the ZeroSignalEscrow smart contract using the `updateGrantKey(uint64,address,uint64,uint64,uint64,uint64,uint64)void` ABI method.
+     *
+    * Changes an active key's limits. Spending already counted against the
+    key stays counted, so lowering a limit below it blocks new tickets until
+    the window resets or, for the total, for good.
+
+     *
+     * @param params The params for the smart contract call
+     * @returns The call transaction
+     */
+    updateGrantKey: (params: CallParams<ZeroSignalEscrowArgs['obj']['updateGrantKey(uint64,address,uint64,uint64,uint64,uint64,uint64)void'] | ZeroSignalEscrowArgs['tuple']['updateGrantKey(uint64,address,uint64,uint64,uint64,uint64,uint64)void']> & {onComplete?: OnApplicationComplete.NoOpOC}) => {
+      return this.appClient.createTransaction.call(ZeroSignalEscrowParamsFactory.updateGrantKey(params))
+    },
+
+    /**
+     * Makes a call to the ZeroSignalEscrow smart contract using the `revokeGrantKey(uint64,address)void` ABI method.
+     *
+    * Stops a key opening tickets. The owner or the key itself may send it,
+    so an agent that knows it leaked can cut itself off. Its open tickets
+    still end normally. Only the owner can undo it, by deleting the key and
+    adding it again.
+
+     *
+     * @param params The params for the smart contract call
+     * @returns The call transaction
+     */
+    revokeGrantKey: (params: CallParams<ZeroSignalEscrowArgs['obj']['revokeGrantKey(uint64,address)void'] | ZeroSignalEscrowArgs['tuple']['revokeGrantKey(uint64,address)void']> & {onComplete?: OnApplicationComplete.NoOpOC}) => {
+      return this.appClient.createTransaction.call(ZeroSignalEscrowParamsFactory.revokeGrantKey(params))
+    },
+
+    /**
+     * Makes a call to the ZeroSignalEscrow smart contract using the `deleteGrantKey(uint64,address)void` ABI method.
+     *
+    * Deletes a key with no open tickets, in any status, and returns its box
+    MBR to the owner. The caller's fee covers the inner payment.
+
+     *
+     * @param params The params for the smart contract call
+     * @returns The call transaction
+     */
+    deleteGrantKey: (params: CallParams<ZeroSignalEscrowArgs['obj']['deleteGrantKey(uint64,address)void'] | ZeroSignalEscrowArgs['tuple']['deleteGrantKey(uint64,address)void']> & {onComplete?: OnApplicationComplete.NoOpOC}) => {
+      return this.appClient.createTransaction.call(ZeroSignalEscrowParamsFactory.deleteGrantKey(params))
+    },
+
+    /**
      * Makes a call to the ZeroSignalEscrow smart contract using the `hasTombstone(address)bool` ABI method.
      *
      * This method is a readonly method; calling it with onComplete of NoOp will result in a simulated transaction rather than a real transaction.
@@ -3536,14 +4405,14 @@ export class ZeroSignalEscrowClient {
     },
 
     /**
-     * Makes a call to the ZeroSignalEscrow smart contract using the `ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,byte[23])` ABI method.
+     * Makes a call to the ZeroSignalEscrow smart contract using the `ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,uint64,byte[15])` ABI method.
      *
      * This method is a readonly method; calling it with onComplete of NoOp will result in a simulated transaction rather than a real transaction.
      *
      * @param params The params for the smart contract call
      * @returns The call transaction
      */
-    ticket: (params: CallParams<ZeroSignalEscrowArgs['obj']['ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,byte[23])'] | ZeroSignalEscrowArgs['tuple']['ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,byte[23])']> & {onComplete?: OnApplicationComplete.NoOpOC}) => {
+    ticket: (params: CallParams<ZeroSignalEscrowArgs['obj']['ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,uint64,byte[15])'] | ZeroSignalEscrowArgs['tuple']['ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,uint64,byte[15])']> & {onComplete?: OnApplicationComplete.NoOpOC}) => {
       return this.appClient.createTransaction.call(ZeroSignalEscrowParamsFactory.ticket(params))
     },
 
@@ -4193,6 +5062,49 @@ export class ZeroSignalEscrowClient {
     },
 
     /**
+     * Makes a call to the ZeroSignalEscrow smart contract using the `approveGrantSpend()void` ABI method.
+     *
+    * The agent's approval of an openFromGrant. It does nothing on its own:
+    openFromGrant reads its sender as the agent key, and the agent's
+    signature on it covers the group, so it can't be lifted into another one.
+    An app call rather than a payment so it adds its opcode budget and box
+    references to the group, and so it can't be any other action.
+
+     *
+     * @param params The params for the smart contract call
+     * @returns The call result
+     */
+    approveGrantSpend: async (params: CallParams<ZeroSignalEscrowArgs['obj']['approveGrantSpend()void'] | ZeroSignalEscrowArgs['tuple']['approveGrantSpend()void']> & SendParams & {onComplete?: OnApplicationComplete.NoOpOC} = {args: []}) => {
+      const result = await this.appClient.send.call(ZeroSignalEscrowParamsFactory.approveGrantSpend(params))
+      return {...result, return: result.return as unknown as (undefined | ZeroSignalEscrowReturns['approveGrantSpend()void'])}
+    },
+
+    /**
+     * Makes a call to the ZeroSignalEscrow smart contract using the `openFromGrant(appl,byte[],uint64,uint64,uint64,uint64,uint64,uint64)void` ABI method.
+     *
+    * Opens a ticket paid from a grant. A 2-txn group:
+     gtxn[0] approveGrantSpend(), sent by the agent key with fee 0
+     gtxn[1] this call, sent by the serving node's signing key, whose fee
+             pools both, as open()'s does
+    The agent needs no ALGO and no USDC, and can't send the grant's money
+    anywhere but a ticket within the limits below. The ticket's payer is
+    the agent, so it acks settle() and protest()s as a payer does; every
+    ending credits the payer's share back to the grant.
+
+    Replay needs nothing here: the agent's signature covers the group id,
+    which commits to every argument of this call, and a transaction can't
+    land twice.
+
+     *
+     * @param params The params for the smart contract call
+     * @returns The call result
+     */
+    openFromGrant: async (params: CallParams<ZeroSignalEscrowArgs['obj']['openFromGrant(appl,byte[],uint64,uint64,uint64,uint64,uint64,uint64)void'] | ZeroSignalEscrowArgs['tuple']['openFromGrant(appl,byte[],uint64,uint64,uint64,uint64,uint64,uint64)void']> & SendParams & {onComplete?: OnApplicationComplete.NoOpOC}) => {
+      const result = await this.appClient.send.call(ZeroSignalEscrowParamsFactory.openFromGrant(params))
+      return {...result, return: result.return as unknown as (undefined | ZeroSignalEscrowReturns['openFromGrant(appl,byte[],uint64,uint64,uint64,uint64,uint64,uint64)void'])}
+    },
+
+    /**
      * Makes a call to the ZeroSignalEscrow smart contract using the `settle(byte[],uint64,byte[],uint64,uint64,uint64,uint64,uint64,uint64,uint64,bool)void` ABI method.
      *
     * Co-signed settle. Callable by either the serving node (node_signing only)
@@ -4237,13 +5149,15 @@ export class ZeroSignalEscrowClient {
     fee-pooling, and size that fee to the disbursements finalizeSettlement
     will actually submit (each is gated independently below — see
     finalizeSettlement). The atomic group's gtxn[0] (operator first-half)
-    carries fee = (2 outers + inners + gapOpUps) * minTxnFee: 5 on a paid
+    carries fee = (2 outers + inners + ringOpUps) * minTxnFee: 5 on a paid
     steady-state settle (USDC refund, operator payout, treasury fee), 2 on a
     free model, which disburses nothing. The old ALGO MBR-refund inner is
     gone, released via openTickets--. A standalone watchdog-fired settle
-    carries (1 outer + inners + one base op-up + gapOpUps) * minTxnFee; the
+    carries (1 outer + inners + one base op-up + ringOpUps) * minTxnFee; the
     ack fires later from the other side with its own fee. settleLapsed is
-    sized the same way.
+    sized the same way. ringOpUps is 0 while the node and operator boxes were
+    both last written today, and at least 1 on the node's first settle of a
+    day (see SETTLE_BASE_BUDGET).
 
      *
      * @param params The params for the smart contract call
@@ -4341,6 +5255,165 @@ export class ZeroSignalEscrowClient {
     },
 
     /**
+     * Makes a call to the ZeroSignalEscrow smart contract using the `createGrant(pay,axfer,uint64,uint64,uint64[8])uint64` ABI method.
+     *
+    * Creates a grant owned by the sender and returns its id. The ALGO pays
+    for the grant box and the rest is the grant's ticket-storage deposit;
+    the USDC is its spending balance. Add agent keys with addGrantKey.
+
+     *
+     * @param params The params for the smart contract call
+     * @returns The call result
+     */
+    createGrant: async (params: CallParams<ZeroSignalEscrowArgs['obj']['createGrant(pay,axfer,uint64,uint64,uint64[8])uint64'] | ZeroSignalEscrowArgs['tuple']['createGrant(pay,axfer,uint64,uint64,uint64[8])uint64']> & SendParams & {onComplete?: OnApplicationComplete.NoOpOC}) => {
+      const result = await this.appClient.send.call(ZeroSignalEscrowParamsFactory.createGrant(params))
+      return {...result, return: result.return as unknown as (undefined | ZeroSignalEscrowReturns['createGrant(pay,axfer,uint64,uint64,uint64[8])uint64'])}
+    },
+
+    /**
+     * Makes a call to the ZeroSignalEscrow smart contract using the `fundGrant(uint64,pay,axfer)void` ABI method.
+     *
+    * Adds ALGO and USDC to a grant. Anyone may fund one; only its owner can
+    take money out. Either payment may be 0.
+
+     *
+     * @param params The params for the smart contract call
+     * @returns The call result
+     */
+    fundGrant: async (params: CallParams<ZeroSignalEscrowArgs['obj']['fundGrant(uint64,pay,axfer)void'] | ZeroSignalEscrowArgs['tuple']['fundGrant(uint64,pay,axfer)void']> & SendParams & {onComplete?: OnApplicationComplete.NoOpOC}) => {
+      const result = await this.appClient.send.call(ZeroSignalEscrowParamsFactory.fundGrant(params))
+      return {...result, return: result.return as unknown as (undefined | ZeroSignalEscrowReturns['fundGrant(uint64,pay,axfer)void'])}
+    },
+
+    /**
+     * Makes a call to the ZeroSignalEscrow smart contract using the `updateGrant(uint64,uint64,uint64,uint64[8])void` ABI method.
+     *
+    * Changes an active grant's expiry, daily limit and approved operators.
+    The current window's spending carries over under the new limit.
+
+     *
+     * @param params The params for the smart contract call
+     * @returns The call result
+     */
+    updateGrant: async (params: CallParams<ZeroSignalEscrowArgs['obj']['updateGrant(uint64,uint64,uint64,uint64[8])void'] | ZeroSignalEscrowArgs['tuple']['updateGrant(uint64,uint64,uint64,uint64[8])void']> & SendParams & {onComplete?: OnApplicationComplete.NoOpOC}) => {
+      const result = await this.appClient.send.call(ZeroSignalEscrowParamsFactory.updateGrant(params))
+      return {...result, return: result.return as unknown as (undefined | ZeroSignalEscrowReturns['updateGrant(uint64,uint64,uint64,uint64[8])void'])}
+    },
+
+    /**
+     * Makes a call to the ZeroSignalEscrow smart contract using the `withdrawGrant(uint64,uint64,uint64)void` ABI method.
+     *
+    * Sends the owner part of a grant's money: USDC from the spending balance,
+    and ALGO from the deposit beyond what its open tickets hold. Allowed in
+    any status, and while the contract is paused.
+
+    The caller's fee covers up to two inner transfers.
+
+     *
+     * @param params The params for the smart contract call
+     * @returns The call result
+     */
+    withdrawGrant: async (params: CallParams<ZeroSignalEscrowArgs['obj']['withdrawGrant(uint64,uint64,uint64)void'] | ZeroSignalEscrowArgs['tuple']['withdrawGrant(uint64,uint64,uint64)void']> & SendParams & {onComplete?: OnApplicationComplete.NoOpOC}) => {
+      const result = await this.appClient.send.call(ZeroSignalEscrowParamsFactory.withdrawGrant(params))
+      return {...result, return: result.return as unknown as (undefined | ZeroSignalEscrowReturns['withdrawGrant(uint64,uint64,uint64)void'])}
+    },
+
+    /**
+     * Makes a call to the ZeroSignalEscrow smart contract using the `revokeGrant(uint64)void` ABI method.
+     *
+    * Stops all new tickets from a grant for good. It moves no money, so it
+    can't fail on the owner's USDC holding: take the balance out with
+    withdrawGrant. Open tickets still end normally and credit the grant;
+    once they have, delete the keys and close the grant.
+
+     *
+     * @param params The params for the smart contract call
+     * @returns The call result
+     */
+    revokeGrant: async (params: CallParams<ZeroSignalEscrowArgs['obj']['revokeGrant(uint64)void'] | ZeroSignalEscrowArgs['tuple']['revokeGrant(uint64)void']> & SendParams & {onComplete?: OnApplicationComplete.NoOpOC}) => {
+      const result = await this.appClient.send.call(ZeroSignalEscrowParamsFactory.revokeGrant(params))
+      return {...result, return: result.return as unknown as (undefined | ZeroSignalEscrowReturns['revokeGrant(uint64)void'])}
+    },
+
+    /**
+     * Makes a call to the ZeroSignalEscrow smart contract using the `closeGrant(uint64)void` ABI method.
+     *
+    * Deletes a grant with no open tickets and no keys, and sends the owner
+    everything left: the USDC balance, the deposit and the box's MBR.
+
+     *
+     * @param params The params for the smart contract call
+     * @returns The call result
+     */
+    closeGrant: async (params: CallParams<ZeroSignalEscrowArgs['obj']['closeGrant(uint64)void'] | ZeroSignalEscrowArgs['tuple']['closeGrant(uint64)void']> & SendParams & {onComplete?: OnApplicationComplete.NoOpOC}) => {
+      const result = await this.appClient.send.call(ZeroSignalEscrowParamsFactory.closeGrant(params))
+      return {...result, return: result.return as unknown as (undefined | ZeroSignalEscrowReturns['closeGrant(uint64)void'])}
+    },
+
+    /**
+     * Makes a call to the ZeroSignalEscrow smart contract using the `addGrantKey(uint64,address,pay,uint64,uint64,uint64,uint64,uint64)void` ABI method.
+     *
+    * Adds an agent key to an active grant, with its own limits. The owner
+    pays the key box's MBR, returned at deleteGrantKey.
+
+     *
+     * @param params The params for the smart contract call
+     * @returns The call result
+     */
+    addGrantKey: async (params: CallParams<ZeroSignalEscrowArgs['obj']['addGrantKey(uint64,address,pay,uint64,uint64,uint64,uint64,uint64)void'] | ZeroSignalEscrowArgs['tuple']['addGrantKey(uint64,address,pay,uint64,uint64,uint64,uint64,uint64)void']> & SendParams & {onComplete?: OnApplicationComplete.NoOpOC}) => {
+      const result = await this.appClient.send.call(ZeroSignalEscrowParamsFactory.addGrantKey(params))
+      return {...result, return: result.return as unknown as (undefined | ZeroSignalEscrowReturns['addGrantKey(uint64,address,pay,uint64,uint64,uint64,uint64,uint64)void'])}
+    },
+
+    /**
+     * Makes a call to the ZeroSignalEscrow smart contract using the `updateGrantKey(uint64,address,uint64,uint64,uint64,uint64,uint64)void` ABI method.
+     *
+    * Changes an active key's limits. Spending already counted against the
+    key stays counted, so lowering a limit below it blocks new tickets until
+    the window resets or, for the total, for good.
+
+     *
+     * @param params The params for the smart contract call
+     * @returns The call result
+     */
+    updateGrantKey: async (params: CallParams<ZeroSignalEscrowArgs['obj']['updateGrantKey(uint64,address,uint64,uint64,uint64,uint64,uint64)void'] | ZeroSignalEscrowArgs['tuple']['updateGrantKey(uint64,address,uint64,uint64,uint64,uint64,uint64)void']> & SendParams & {onComplete?: OnApplicationComplete.NoOpOC}) => {
+      const result = await this.appClient.send.call(ZeroSignalEscrowParamsFactory.updateGrantKey(params))
+      return {...result, return: result.return as unknown as (undefined | ZeroSignalEscrowReturns['updateGrantKey(uint64,address,uint64,uint64,uint64,uint64,uint64)void'])}
+    },
+
+    /**
+     * Makes a call to the ZeroSignalEscrow smart contract using the `revokeGrantKey(uint64,address)void` ABI method.
+     *
+    * Stops a key opening tickets. The owner or the key itself may send it,
+    so an agent that knows it leaked can cut itself off. Its open tickets
+    still end normally. Only the owner can undo it, by deleting the key and
+    adding it again.
+
+     *
+     * @param params The params for the smart contract call
+     * @returns The call result
+     */
+    revokeGrantKey: async (params: CallParams<ZeroSignalEscrowArgs['obj']['revokeGrantKey(uint64,address)void'] | ZeroSignalEscrowArgs['tuple']['revokeGrantKey(uint64,address)void']> & SendParams & {onComplete?: OnApplicationComplete.NoOpOC}) => {
+      const result = await this.appClient.send.call(ZeroSignalEscrowParamsFactory.revokeGrantKey(params))
+      return {...result, return: result.return as unknown as (undefined | ZeroSignalEscrowReturns['revokeGrantKey(uint64,address)void'])}
+    },
+
+    /**
+     * Makes a call to the ZeroSignalEscrow smart contract using the `deleteGrantKey(uint64,address)void` ABI method.
+     *
+    * Deletes a key with no open tickets, in any status, and returns its box
+    MBR to the owner. The caller's fee covers the inner payment.
+
+     *
+     * @param params The params for the smart contract call
+     * @returns The call result
+     */
+    deleteGrantKey: async (params: CallParams<ZeroSignalEscrowArgs['obj']['deleteGrantKey(uint64,address)void'] | ZeroSignalEscrowArgs['tuple']['deleteGrantKey(uint64,address)void']> & SendParams & {onComplete?: OnApplicationComplete.NoOpOC}) => {
+      const result = await this.appClient.send.call(ZeroSignalEscrowParamsFactory.deleteGrantKey(params))
+      return {...result, return: result.return as unknown as (undefined | ZeroSignalEscrowReturns['deleteGrantKey(uint64,address)void'])}
+    },
+
+    /**
      * Makes a call to the ZeroSignalEscrow smart contract using the `hasTombstone(address)bool` ABI method.
      *
      * This method is a readonly method; calling it with onComplete of NoOp will result in a simulated transaction rather than a real transaction.
@@ -4380,16 +5453,16 @@ export class ZeroSignalEscrowClient {
     },
 
     /**
-     * Makes a call to the ZeroSignalEscrow smart contract using the `ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,byte[23])` ABI method.
+     * Makes a call to the ZeroSignalEscrow smart contract using the `ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,uint64,byte[15])` ABI method.
      *
      * This method is a readonly method; calling it with onComplete of NoOp will result in a simulated transaction rather than a real transaction.
      *
      * @param params The params for the smart contract call
      * @returns The call result
      */
-    ticket: async (params: CallParams<ZeroSignalEscrowArgs['obj']['ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,byte[23])'] | ZeroSignalEscrowArgs['tuple']['ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,byte[23])']> & SendParams & {onComplete?: OnApplicationComplete.NoOpOC}) => {
+    ticket: async (params: CallParams<ZeroSignalEscrowArgs['obj']['ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,uint64,byte[15])'] | ZeroSignalEscrowArgs['tuple']['ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,uint64,byte[15])']> & SendParams & {onComplete?: OnApplicationComplete.NoOpOC}) => {
       const result = await this.appClient.send.call(ZeroSignalEscrowParamsFactory.ticket(params))
-      return {...result, return: result.return as unknown as (undefined | ZeroSignalEscrowReturns['ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,byte[23])'])}
+      return {...result, return: result.return as unknown as (undefined | ZeroSignalEscrowReturns['ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,uint64,byte[15])'])}
     },
 
     /**
@@ -4626,16 +5699,16 @@ export class ZeroSignalEscrowClient {
   }
 
   /**
-   * Makes a readonly (simulated) call to the ZeroSignalEscrow smart contract using the `ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,byte[23])` ABI method.
+   * Makes a readonly (simulated) call to the ZeroSignalEscrow smart contract using the `ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,uint64,byte[15])` ABI method.
    *
    * This method is a readonly method; calling it with onComplete of NoOp will result in a simulated transaction rather than a real transaction.
    *
    * @param params The params for the smart contract call
    * @returns The call result
    */
-  async ticket(params: CallParams<ZeroSignalEscrowArgs['obj']['ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,byte[23])'] | ZeroSignalEscrowArgs['tuple']['ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,byte[23])']>) {
+  async ticket(params: CallParams<ZeroSignalEscrowArgs['obj']['ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,uint64,byte[15])'] | ZeroSignalEscrowArgs['tuple']['ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,uint64,byte[15])']>) {
     const result = await this.appClient.send.call(ZeroSignalEscrowParamsFactory.ticket(params))
-    return result.return as unknown as ZeroSignalEscrowReturns['ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,byte[23])']
+    return result.return as unknown as ZeroSignalEscrowReturns['ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,uint64,byte[15])']
   }
 
   /**
@@ -4861,12 +5934,12 @@ export class ZeroSignalEscrowClient {
           protoTotalInputTokens: result.protoTotalInputTokens,
           protoTotalOutputTokens: result.protoTotalOutputTokens,
           protoTicketsResolved: result.protoTicketsResolved,
+          nextGrantId: result.nextGrantId,
+          protoGrantUsdc: result.protoGrantUsdc,
           placeholder1: new BinaryStateValue(result.placeholder1),
           placeholder2: new BinaryStateValue(result.placeholder2),
           placeholder3: new BinaryStateValue(result.placeholder3),
           placeholder4: new BinaryStateValue(result.placeholder4),
-          placeholder6: result.placeholder6,
-          placeholder7: result.placeholder7,
           placeholder8: result.placeholder8,
         }
       },
@@ -4979,6 +6052,14 @@ export class ZeroSignalEscrowClient {
        */
       protoTicketsResolved: async (): Promise<bigint | undefined> => { return (await this.appClient.state.global.getValue("protoTicketsResolved")) as bigint | undefined },
       /**
+       * Get the current value of the nextGrantId key in global state
+       */
+      nextGrantId: async (): Promise<bigint | undefined> => { return (await this.appClient.state.global.getValue("nextGrantId")) as bigint | undefined },
+      /**
+       * Get the current value of the protoGrantUsdc key in global state
+       */
+      protoGrantUsdc: async (): Promise<bigint | undefined> => { return (await this.appClient.state.global.getValue("protoGrantUsdc")) as bigint | undefined },
+      /**
        * Get the current value of the placeholder1 key in global state
        */
       placeholder1: async (): Promise<BinaryState> => { return new BinaryStateValue((await this.appClient.state.global.getValue("placeholder1")) as Uint8Array | undefined) },
@@ -4994,14 +6075,6 @@ export class ZeroSignalEscrowClient {
        * Get the current value of the placeholder4 key in global state
        */
       placeholder4: async (): Promise<BinaryState> => { return new BinaryStateValue((await this.appClient.state.global.getValue("placeholder4")) as Uint8Array | undefined) },
-      /**
-       * Get the current value of the placeholder6 key in global state
-       */
-      placeholder6: async (): Promise<bigint | undefined> => { return (await this.appClient.state.global.getValue("placeholder6")) as bigint | undefined },
-      /**
-       * Get the current value of the placeholder7 key in global state
-       */
-      placeholder7: async (): Promise<bigint | undefined> => { return (await this.appClient.state.global.getValue("placeholder7")) as bigint | undefined },
       /**
        * Get the current value of the placeholder8 key in global state
        */
@@ -5129,6 +6202,32 @@ export class ZeroSignalEscrowClient {
          * Get a current value of the tombstones map by key from box state
          */
         value: async (key: TombstoneKey): Promise<Uint8Array | undefined> => { return await this.appClient.state.box.getMapValue("tombstones", key) as Uint8Array | undefined },
+      },
+      /**
+       * Get values from the grants map in box state
+       */
+      grants: {
+        /**
+         * Get all current values of the grants map in box state
+         */
+        getMap: async (): Promise<Map<bigint, GrantRecord>> => { return (await this.appClient.state.box.getMap("grants")) as Map<bigint, GrantRecord> },
+        /**
+         * Get a current value of the grants map by key from box state
+         */
+        value: async (key: bigint | number): Promise<GrantRecord | undefined> => { return await this.appClient.state.box.getMapValue("grants", key) as GrantRecord | undefined },
+      },
+      /**
+       * Get values from the grantKeys map in box state
+       */
+      grantKeys: {
+        /**
+         * Get all current values of the grantKeys map in box state
+         */
+        getMap: async (): Promise<Map<GrantKeyId, GrantKeyRecord>> => { return (await this.appClient.state.box.getMap("grantKeys")) as Map<GrantKeyId, GrantKeyRecord> },
+        /**
+         * Get a current value of the grantKeys map by key from box state
+         */
+        value: async (key: GrantKeyId): Promise<GrantKeyRecord | undefined> => { return await this.appClient.state.box.getMapValue("grantKeys", key) as GrantKeyRecord | undefined },
       },
     },
   }
@@ -5324,6 +6423,22 @@ export class ZeroSignalEscrowClient {
         return this
       },
       /**
+       * Add a approveGrantSpend()void method call against the ZeroSignalEscrow contract
+       */
+      approveGrantSpend(params: CallParams<ZeroSignalEscrowArgs['obj']['approveGrantSpend()void'] | ZeroSignalEscrowArgs['tuple']['approveGrantSpend()void']> & {onComplete?: OnApplicationComplete.NoOpOC}) {
+        promiseChain = promiseChain.then(async () => composer.addAppCallMethodCall(await client.params.approveGrantSpend(params)))
+        resultMappers.push(undefined)
+        return this
+      },
+      /**
+       * Add a openFromGrant(appl,byte[],uint64,uint64,uint64,uint64,uint64,uint64)void method call against the ZeroSignalEscrow contract
+       */
+      openFromGrant(params: CallParams<ZeroSignalEscrowArgs['obj']['openFromGrant(appl,byte[],uint64,uint64,uint64,uint64,uint64,uint64)void'] | ZeroSignalEscrowArgs['tuple']['openFromGrant(appl,byte[],uint64,uint64,uint64,uint64,uint64,uint64)void']> & {onComplete?: OnApplicationComplete.NoOpOC}) {
+        promiseChain = promiseChain.then(async () => composer.addAppCallMethodCall(await client.params.openFromGrant(params)))
+        resultMappers.push(undefined)
+        return this
+      },
+      /**
        * Add a settle(byte[],uint64,byte[],uint64,uint64,uint64,uint64,uint64,uint64,uint64,bool)void method call against the ZeroSignalEscrow contract
        */
       settle(params: CallParams<ZeroSignalEscrowArgs['obj']['settle(byte[],uint64,byte[],uint64,uint64,uint64,uint64,uint64,uint64,uint64,bool)void'] | ZeroSignalEscrowArgs['tuple']['settle(byte[],uint64,byte[],uint64,uint64,uint64,uint64,uint64,uint64,uint64,bool)void']> & {onComplete?: OnApplicationComplete.NoOpOC}) {
@@ -5364,6 +6479,86 @@ export class ZeroSignalEscrowClient {
         return this
       },
       /**
+       * Add a createGrant(pay,axfer,uint64,uint64,uint64[8])uint64 method call against the ZeroSignalEscrow contract
+       */
+      createGrant(params: CallParams<ZeroSignalEscrowArgs['obj']['createGrant(pay,axfer,uint64,uint64,uint64[8])uint64'] | ZeroSignalEscrowArgs['tuple']['createGrant(pay,axfer,uint64,uint64,uint64[8])uint64']> & {onComplete?: OnApplicationComplete.NoOpOC}) {
+        promiseChain = promiseChain.then(async () => composer.addAppCallMethodCall(await client.params.createGrant(params)))
+        resultMappers.push((v) => client.decodeReturnValue('createGrant(pay,axfer,uint64,uint64,uint64[8])uint64', v))
+        return this
+      },
+      /**
+       * Add a fundGrant(uint64,pay,axfer)void method call against the ZeroSignalEscrow contract
+       */
+      fundGrant(params: CallParams<ZeroSignalEscrowArgs['obj']['fundGrant(uint64,pay,axfer)void'] | ZeroSignalEscrowArgs['tuple']['fundGrant(uint64,pay,axfer)void']> & {onComplete?: OnApplicationComplete.NoOpOC}) {
+        promiseChain = promiseChain.then(async () => composer.addAppCallMethodCall(await client.params.fundGrant(params)))
+        resultMappers.push(undefined)
+        return this
+      },
+      /**
+       * Add a updateGrant(uint64,uint64,uint64,uint64[8])void method call against the ZeroSignalEscrow contract
+       */
+      updateGrant(params: CallParams<ZeroSignalEscrowArgs['obj']['updateGrant(uint64,uint64,uint64,uint64[8])void'] | ZeroSignalEscrowArgs['tuple']['updateGrant(uint64,uint64,uint64,uint64[8])void']> & {onComplete?: OnApplicationComplete.NoOpOC}) {
+        promiseChain = promiseChain.then(async () => composer.addAppCallMethodCall(await client.params.updateGrant(params)))
+        resultMappers.push(undefined)
+        return this
+      },
+      /**
+       * Add a withdrawGrant(uint64,uint64,uint64)void method call against the ZeroSignalEscrow contract
+       */
+      withdrawGrant(params: CallParams<ZeroSignalEscrowArgs['obj']['withdrawGrant(uint64,uint64,uint64)void'] | ZeroSignalEscrowArgs['tuple']['withdrawGrant(uint64,uint64,uint64)void']> & {onComplete?: OnApplicationComplete.NoOpOC}) {
+        promiseChain = promiseChain.then(async () => composer.addAppCallMethodCall(await client.params.withdrawGrant(params)))
+        resultMappers.push(undefined)
+        return this
+      },
+      /**
+       * Add a revokeGrant(uint64)void method call against the ZeroSignalEscrow contract
+       */
+      revokeGrant(params: CallParams<ZeroSignalEscrowArgs['obj']['revokeGrant(uint64)void'] | ZeroSignalEscrowArgs['tuple']['revokeGrant(uint64)void']> & {onComplete?: OnApplicationComplete.NoOpOC}) {
+        promiseChain = promiseChain.then(async () => composer.addAppCallMethodCall(await client.params.revokeGrant(params)))
+        resultMappers.push(undefined)
+        return this
+      },
+      /**
+       * Add a closeGrant(uint64)void method call against the ZeroSignalEscrow contract
+       */
+      closeGrant(params: CallParams<ZeroSignalEscrowArgs['obj']['closeGrant(uint64)void'] | ZeroSignalEscrowArgs['tuple']['closeGrant(uint64)void']> & {onComplete?: OnApplicationComplete.NoOpOC}) {
+        promiseChain = promiseChain.then(async () => composer.addAppCallMethodCall(await client.params.closeGrant(params)))
+        resultMappers.push(undefined)
+        return this
+      },
+      /**
+       * Add a addGrantKey(uint64,address,pay,uint64,uint64,uint64,uint64,uint64)void method call against the ZeroSignalEscrow contract
+       */
+      addGrantKey(params: CallParams<ZeroSignalEscrowArgs['obj']['addGrantKey(uint64,address,pay,uint64,uint64,uint64,uint64,uint64)void'] | ZeroSignalEscrowArgs['tuple']['addGrantKey(uint64,address,pay,uint64,uint64,uint64,uint64,uint64)void']> & {onComplete?: OnApplicationComplete.NoOpOC}) {
+        promiseChain = promiseChain.then(async () => composer.addAppCallMethodCall(await client.params.addGrantKey(params)))
+        resultMappers.push(undefined)
+        return this
+      },
+      /**
+       * Add a updateGrantKey(uint64,address,uint64,uint64,uint64,uint64,uint64)void method call against the ZeroSignalEscrow contract
+       */
+      updateGrantKey(params: CallParams<ZeroSignalEscrowArgs['obj']['updateGrantKey(uint64,address,uint64,uint64,uint64,uint64,uint64)void'] | ZeroSignalEscrowArgs['tuple']['updateGrantKey(uint64,address,uint64,uint64,uint64,uint64,uint64)void']> & {onComplete?: OnApplicationComplete.NoOpOC}) {
+        promiseChain = promiseChain.then(async () => composer.addAppCallMethodCall(await client.params.updateGrantKey(params)))
+        resultMappers.push(undefined)
+        return this
+      },
+      /**
+       * Add a revokeGrantKey(uint64,address)void method call against the ZeroSignalEscrow contract
+       */
+      revokeGrantKey(params: CallParams<ZeroSignalEscrowArgs['obj']['revokeGrantKey(uint64,address)void'] | ZeroSignalEscrowArgs['tuple']['revokeGrantKey(uint64,address)void']> & {onComplete?: OnApplicationComplete.NoOpOC}) {
+        promiseChain = promiseChain.then(async () => composer.addAppCallMethodCall(await client.params.revokeGrantKey(params)))
+        resultMappers.push(undefined)
+        return this
+      },
+      /**
+       * Add a deleteGrantKey(uint64,address)void method call against the ZeroSignalEscrow contract
+       */
+      deleteGrantKey(params: CallParams<ZeroSignalEscrowArgs['obj']['deleteGrantKey(uint64,address)void'] | ZeroSignalEscrowArgs['tuple']['deleteGrantKey(uint64,address)void']> & {onComplete?: OnApplicationComplete.NoOpOC}) {
+        promiseChain = promiseChain.then(async () => composer.addAppCallMethodCall(await client.params.deleteGrantKey(params)))
+        resultMappers.push(undefined)
+        return this
+      },
+      /**
        * Add a hasTombstone(address)bool method call against the ZeroSignalEscrow contract
        */
       hasTombstone(params: CallParams<ZeroSignalEscrowArgs['obj']['hasTombstone(address)bool'] | ZeroSignalEscrowArgs['tuple']['hasTombstone(address)bool']> & {onComplete?: OnApplicationComplete.NoOpOC}) {
@@ -5388,11 +6583,11 @@ export class ZeroSignalEscrowClient {
         return this
       },
       /**
-       * Add a ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,byte[23]) method call against the ZeroSignalEscrow contract
+       * Add a ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,uint64,byte[15]) method call against the ZeroSignalEscrow contract
        */
-      ticket(params: CallParams<ZeroSignalEscrowArgs['obj']['ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,byte[23])'] | ZeroSignalEscrowArgs['tuple']['ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,byte[23])']> & {onComplete?: OnApplicationComplete.NoOpOC}) {
+      ticket(params: CallParams<ZeroSignalEscrowArgs['obj']['ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,uint64,byte[15])'] | ZeroSignalEscrowArgs['tuple']['ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,uint64,byte[15])']> & {onComplete?: OnApplicationComplete.NoOpOC}) {
         promiseChain = promiseChain.then(async () => composer.addAppCallMethodCall(await client.params.ticket(params)))
-        resultMappers.push((v) => client.decodeReturnValue('ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,byte[23])', v))
+        resultMappers.push((v) => client.decodeReturnValue('ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,uint64,byte[15])', v))
         return this
       },
       /**
@@ -5926,6 +7121,45 @@ export type ZeroSignalEscrowComposer<TReturns extends [...any[]] = []> = {
   open(params?: CallParams<ZeroSignalEscrowArgs['obj']['open(axfer,byte[],uint64,uint64,address,uint64,uint64,uint64)void'] | ZeroSignalEscrowArgs['tuple']['open(axfer,byte[],uint64,uint64,address,uint64,uint64,uint64)void']>): ZeroSignalEscrowComposer<[...TReturns, ZeroSignalEscrowReturns['open(axfer,byte[],uint64,uint64,address,uint64,uint64,uint64)void'] | undefined]>
 
   /**
+   * Calls the approveGrantSpend()void ABI method.
+   *
+  * The agent's approval of an openFromGrant. It does nothing on its own:
+  openFromGrant reads its sender as the agent key, and the agent's
+  signature on it covers the group, so it can't be lifted into another one.
+  An app call rather than a payment so it adds its opcode budget and box
+  references to the group, and so it can't be any other action.
+
+   *
+   * @param args The arguments for the contract call
+   * @param params Any additional parameters for the call
+   * @returns The typed transaction composer so you can fluently chain multiple calls or call execute to execute all queued up transactions
+   */
+  approveGrantSpend(params?: CallParams<ZeroSignalEscrowArgs['obj']['approveGrantSpend()void'] | ZeroSignalEscrowArgs['tuple']['approveGrantSpend()void']>): ZeroSignalEscrowComposer<[...TReturns, ZeroSignalEscrowReturns['approveGrantSpend()void'] | undefined]>
+
+  /**
+   * Calls the openFromGrant(appl,byte[],uint64,uint64,uint64,uint64,uint64,uint64)void ABI method.
+   *
+  * Opens a ticket paid from a grant. A 2-txn group:
+   gtxn[0] approveGrantSpend(), sent by the agent key with fee 0
+   gtxn[1] this call, sent by the serving node's signing key, whose fee
+           pools both, as open()'s does
+  The agent needs no ALGO and no USDC, and can't send the grant's money
+  anywhere but a ticket within the limits below. The ticket's payer is
+  the agent, so it acks settle() and protest()s as a payer does; every
+  ending credits the payer's share back to the grant.
+
+  Replay needs nothing here: the agent's signature covers the group id,
+  which commits to every argument of this call, and a transaction can't
+  land twice.
+
+   *
+   * @param args The arguments for the contract call
+   * @param params Any additional parameters for the call
+   * @returns The typed transaction composer so you can fluently chain multiple calls or call execute to execute all queued up transactions
+   */
+  openFromGrant(params?: CallParams<ZeroSignalEscrowArgs['obj']['openFromGrant(appl,byte[],uint64,uint64,uint64,uint64,uint64,uint64)void'] | ZeroSignalEscrowArgs['tuple']['openFromGrant(appl,byte[],uint64,uint64,uint64,uint64,uint64,uint64)void']>): ZeroSignalEscrowComposer<[...TReturns, ZeroSignalEscrowReturns['openFromGrant(appl,byte[],uint64,uint64,uint64,uint64,uint64,uint64)void'] | undefined]>
+
+  /**
    * Calls the settle(byte[],uint64,byte[],uint64,uint64,uint64,uint64,uint64,uint64,uint64,bool)void ABI method.
    *
   * Co-signed settle. Callable by either the serving node (node_signing only)
@@ -5970,13 +7204,15 @@ export type ZeroSignalEscrowComposer<TReturns extends [...any[]] = []> = {
   fee-pooling, and size that fee to the disbursements finalizeSettlement
   will actually submit (each is gated independently below — see
   finalizeSettlement). The atomic group's gtxn[0] (operator first-half)
-  carries fee = (2 outers + inners + gapOpUps) * minTxnFee: 5 on a paid
+  carries fee = (2 outers + inners + ringOpUps) * minTxnFee: 5 on a paid
   steady-state settle (USDC refund, operator payout, treasury fee), 2 on a
   free model, which disburses nothing. The old ALGO MBR-refund inner is
   gone, released via openTickets--. A standalone watchdog-fired settle
-  carries (1 outer + inners + one base op-up + gapOpUps) * minTxnFee; the
+  carries (1 outer + inners + one base op-up + ringOpUps) * minTxnFee; the
   ack fires later from the other side with its own fee. settleLapsed is
-  sized the same way.
+  sized the same way. ringOpUps is 0 while the node and operator boxes were
+  both last written today, and at least 1 on the node's first settle of a
+  day (see SETTLE_BASE_BUDGET).
 
    *
    * @param args The arguments for the contract call
@@ -6058,6 +7294,145 @@ export type ZeroSignalEscrowComposer<TReturns extends [...any[]] = []> = {
   setTombstone(params?: CallParams<ZeroSignalEscrowArgs['obj']['setTombstone(pay)void'] | ZeroSignalEscrowArgs['tuple']['setTombstone(pay)void']>): ZeroSignalEscrowComposer<[...TReturns, ZeroSignalEscrowReturns['setTombstone(pay)void'] | undefined]>
 
   /**
+   * Calls the createGrant(pay,axfer,uint64,uint64,uint64[8])uint64 ABI method.
+   *
+  * Creates a grant owned by the sender and returns its id. The ALGO pays
+  for the grant box and the rest is the grant's ticket-storage deposit;
+  the USDC is its spending balance. Add agent keys with addGrantKey.
+
+   *
+   * @param args The arguments for the contract call
+   * @param params Any additional parameters for the call
+   * @returns The typed transaction composer so you can fluently chain multiple calls or call execute to execute all queued up transactions
+   */
+  createGrant(params?: CallParams<ZeroSignalEscrowArgs['obj']['createGrant(pay,axfer,uint64,uint64,uint64[8])uint64'] | ZeroSignalEscrowArgs['tuple']['createGrant(pay,axfer,uint64,uint64,uint64[8])uint64']>): ZeroSignalEscrowComposer<[...TReturns, ZeroSignalEscrowReturns['createGrant(pay,axfer,uint64,uint64,uint64[8])uint64'] | undefined]>
+
+  /**
+   * Calls the fundGrant(uint64,pay,axfer)void ABI method.
+   *
+  * Adds ALGO and USDC to a grant. Anyone may fund one; only its owner can
+  take money out. Either payment may be 0.
+
+   *
+   * @param args The arguments for the contract call
+   * @param params Any additional parameters for the call
+   * @returns The typed transaction composer so you can fluently chain multiple calls or call execute to execute all queued up transactions
+   */
+  fundGrant(params?: CallParams<ZeroSignalEscrowArgs['obj']['fundGrant(uint64,pay,axfer)void'] | ZeroSignalEscrowArgs['tuple']['fundGrant(uint64,pay,axfer)void']>): ZeroSignalEscrowComposer<[...TReturns, ZeroSignalEscrowReturns['fundGrant(uint64,pay,axfer)void'] | undefined]>
+
+  /**
+   * Calls the updateGrant(uint64,uint64,uint64,uint64[8])void ABI method.
+   *
+  * Changes an active grant's expiry, daily limit and approved operators.
+  The current window's spending carries over under the new limit.
+
+   *
+   * @param args The arguments for the contract call
+   * @param params Any additional parameters for the call
+   * @returns The typed transaction composer so you can fluently chain multiple calls or call execute to execute all queued up transactions
+   */
+  updateGrant(params?: CallParams<ZeroSignalEscrowArgs['obj']['updateGrant(uint64,uint64,uint64,uint64[8])void'] | ZeroSignalEscrowArgs['tuple']['updateGrant(uint64,uint64,uint64,uint64[8])void']>): ZeroSignalEscrowComposer<[...TReturns, ZeroSignalEscrowReturns['updateGrant(uint64,uint64,uint64,uint64[8])void'] | undefined]>
+
+  /**
+   * Calls the withdrawGrant(uint64,uint64,uint64)void ABI method.
+   *
+  * Sends the owner part of a grant's money: USDC from the spending balance,
+  and ALGO from the deposit beyond what its open tickets hold. Allowed in
+  any status, and while the contract is paused.
+
+  The caller's fee covers up to two inner transfers.
+
+   *
+   * @param args The arguments for the contract call
+   * @param params Any additional parameters for the call
+   * @returns The typed transaction composer so you can fluently chain multiple calls or call execute to execute all queued up transactions
+   */
+  withdrawGrant(params?: CallParams<ZeroSignalEscrowArgs['obj']['withdrawGrant(uint64,uint64,uint64)void'] | ZeroSignalEscrowArgs['tuple']['withdrawGrant(uint64,uint64,uint64)void']>): ZeroSignalEscrowComposer<[...TReturns, ZeroSignalEscrowReturns['withdrawGrant(uint64,uint64,uint64)void'] | undefined]>
+
+  /**
+   * Calls the revokeGrant(uint64)void ABI method.
+   *
+  * Stops all new tickets from a grant for good. It moves no money, so it
+  can't fail on the owner's USDC holding: take the balance out with
+  withdrawGrant. Open tickets still end normally and credit the grant;
+  once they have, delete the keys and close the grant.
+
+   *
+   * @param args The arguments for the contract call
+   * @param params Any additional parameters for the call
+   * @returns The typed transaction composer so you can fluently chain multiple calls or call execute to execute all queued up transactions
+   */
+  revokeGrant(params?: CallParams<ZeroSignalEscrowArgs['obj']['revokeGrant(uint64)void'] | ZeroSignalEscrowArgs['tuple']['revokeGrant(uint64)void']>): ZeroSignalEscrowComposer<[...TReturns, ZeroSignalEscrowReturns['revokeGrant(uint64)void'] | undefined]>
+
+  /**
+   * Calls the closeGrant(uint64)void ABI method.
+   *
+  * Deletes a grant with no open tickets and no keys, and sends the owner
+  everything left: the USDC balance, the deposit and the box's MBR.
+
+   *
+   * @param args The arguments for the contract call
+   * @param params Any additional parameters for the call
+   * @returns The typed transaction composer so you can fluently chain multiple calls or call execute to execute all queued up transactions
+   */
+  closeGrant(params?: CallParams<ZeroSignalEscrowArgs['obj']['closeGrant(uint64)void'] | ZeroSignalEscrowArgs['tuple']['closeGrant(uint64)void']>): ZeroSignalEscrowComposer<[...TReturns, ZeroSignalEscrowReturns['closeGrant(uint64)void'] | undefined]>
+
+  /**
+   * Calls the addGrantKey(uint64,address,pay,uint64,uint64,uint64,uint64,uint64)void ABI method.
+   *
+  * Adds an agent key to an active grant, with its own limits. The owner
+  pays the key box's MBR, returned at deleteGrantKey.
+
+   *
+   * @param args The arguments for the contract call
+   * @param params Any additional parameters for the call
+   * @returns The typed transaction composer so you can fluently chain multiple calls or call execute to execute all queued up transactions
+   */
+  addGrantKey(params?: CallParams<ZeroSignalEscrowArgs['obj']['addGrantKey(uint64,address,pay,uint64,uint64,uint64,uint64,uint64)void'] | ZeroSignalEscrowArgs['tuple']['addGrantKey(uint64,address,pay,uint64,uint64,uint64,uint64,uint64)void']>): ZeroSignalEscrowComposer<[...TReturns, ZeroSignalEscrowReturns['addGrantKey(uint64,address,pay,uint64,uint64,uint64,uint64,uint64)void'] | undefined]>
+
+  /**
+   * Calls the updateGrantKey(uint64,address,uint64,uint64,uint64,uint64,uint64)void ABI method.
+   *
+  * Changes an active key's limits. Spending already counted against the
+  key stays counted, so lowering a limit below it blocks new tickets until
+  the window resets or, for the total, for good.
+
+   *
+   * @param args The arguments for the contract call
+   * @param params Any additional parameters for the call
+   * @returns The typed transaction composer so you can fluently chain multiple calls or call execute to execute all queued up transactions
+   */
+  updateGrantKey(params?: CallParams<ZeroSignalEscrowArgs['obj']['updateGrantKey(uint64,address,uint64,uint64,uint64,uint64,uint64)void'] | ZeroSignalEscrowArgs['tuple']['updateGrantKey(uint64,address,uint64,uint64,uint64,uint64,uint64)void']>): ZeroSignalEscrowComposer<[...TReturns, ZeroSignalEscrowReturns['updateGrantKey(uint64,address,uint64,uint64,uint64,uint64,uint64)void'] | undefined]>
+
+  /**
+   * Calls the revokeGrantKey(uint64,address)void ABI method.
+   *
+  * Stops a key opening tickets. The owner or the key itself may send it,
+  so an agent that knows it leaked can cut itself off. Its open tickets
+  still end normally. Only the owner can undo it, by deleting the key and
+  adding it again.
+
+   *
+   * @param args The arguments for the contract call
+   * @param params Any additional parameters for the call
+   * @returns The typed transaction composer so you can fluently chain multiple calls or call execute to execute all queued up transactions
+   */
+  revokeGrantKey(params?: CallParams<ZeroSignalEscrowArgs['obj']['revokeGrantKey(uint64,address)void'] | ZeroSignalEscrowArgs['tuple']['revokeGrantKey(uint64,address)void']>): ZeroSignalEscrowComposer<[...TReturns, ZeroSignalEscrowReturns['revokeGrantKey(uint64,address)void'] | undefined]>
+
+  /**
+   * Calls the deleteGrantKey(uint64,address)void ABI method.
+   *
+  * Deletes a key with no open tickets, in any status, and returns its box
+  MBR to the owner. The caller's fee covers the inner payment.
+
+   *
+   * @param args The arguments for the contract call
+   * @param params Any additional parameters for the call
+   * @returns The typed transaction composer so you can fluently chain multiple calls or call execute to execute all queued up transactions
+   */
+  deleteGrantKey(params?: CallParams<ZeroSignalEscrowArgs['obj']['deleteGrantKey(uint64,address)void'] | ZeroSignalEscrowArgs['tuple']['deleteGrantKey(uint64,address)void']>): ZeroSignalEscrowComposer<[...TReturns, ZeroSignalEscrowReturns['deleteGrantKey(uint64,address)void'] | undefined]>
+
+  /**
    * Calls the hasTombstone(address)bool ABI method.
    *
    * @param args The arguments for the contract call
@@ -6085,13 +7460,13 @@ export type ZeroSignalEscrowComposer<TReturns extends [...any[]] = []> = {
   nextOperatorIdValue(params?: CallParams<ZeroSignalEscrowArgs['obj']['nextOperatorIdValue()uint64'] | ZeroSignalEscrowArgs['tuple']['nextOperatorIdValue()uint64']>): ZeroSignalEscrowComposer<[...TReturns, ZeroSignalEscrowReturns['nextOperatorIdValue()uint64'] | undefined]>
 
   /**
-   * Calls the ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,byte[23]) ABI method.
+   * Calls the ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,uint64,byte[15]) ABI method.
    *
    * @param args The arguments for the contract call
    * @param params Any additional parameters for the call
    * @returns The typed transaction composer so you can fluently chain multiple calls or call execute to execute all queued up transactions
    */
-  ticket(params?: CallParams<ZeroSignalEscrowArgs['obj']['ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,byte[23])'] | ZeroSignalEscrowArgs['tuple']['ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,byte[23])']>): ZeroSignalEscrowComposer<[...TReturns, ZeroSignalEscrowReturns['ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,byte[23])'] | undefined]>
+  ticket(params?: CallParams<ZeroSignalEscrowArgs['obj']['ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,uint64,byte[15])'] | ZeroSignalEscrowArgs['tuple']['ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,uint64,byte[15])']>): ZeroSignalEscrowComposer<[...TReturns, ZeroSignalEscrowReturns['ticket(byte[])(address,uint64,uint64,address,address,uint64,uint64,uint64,uint64,uint8,uint64,uint8,byte[32],uint64,uint64,uint64,uint64,uint8,uint8,uint64,uint16,uint16,uint64,uint8,uint64,byte[15])'] | undefined]>
 
   /**
    * Calls the operator(uint64)(address,uint8,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64,uint64[30],uint64,uint64[8],uint64,uint64,uint16,uint64,byte[14],uint64) ABI method.

@@ -45,10 +45,10 @@ type ModelGroupsProvider interface {
 	ModelGroups(ctx context.Context) []ModelGroup
 }
 
-// ModelGroups is the catalog grouped by identity, and false when it is listed
-// one model per id: the registry can't group, or Config.SplitEquivalentModels.
+// ModelGroups is Catalog grouped by identity, and false when it is listed one
+// model per id: the registry can't group, or Config.SplitEquivalentModels.
 func (s *Client) ModelGroups(ctx context.Context) ([]ModelGroup, bool) {
-	g, ok := s.registryProvider.(ModelGroupsProvider)
+	g, ok := s.Catalog().(ModelGroupsProvider)
 	if !ok || s.cfg.SplitEquivalentModels {
 		return nil, false
 	}

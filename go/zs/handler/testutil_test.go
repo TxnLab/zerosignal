@@ -69,6 +69,8 @@ type deps struct {
 	SweepDelay       func(sweep int) time.Duration
 	Remedies         zs.Remedies
 	StreamIdle       zs.StreamIdle
+	// SplitEquivalentModels lists one entry per wire id.
+	SplitEquivalentModels bool
 }
 
 // spendGuard is a zs.SpendGuard without Admit, which no handler test needs.
@@ -141,6 +143,8 @@ func newServer(p *policy, log *slog.Logger, reqTx transform.RequestTransformer, 
 		Tokenizer:      d.Tokenizer,
 		DebugLogBodies: d.DebugLogBodies,
 		Logger:         log,
+
+		SplitEquivalentModels: d.SplitEquivalentModels,
 	})
 	if err != nil {
 		panic("newServer: " + err.Error())

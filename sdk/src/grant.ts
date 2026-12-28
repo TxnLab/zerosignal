@@ -79,12 +79,25 @@ export const GRANT_MAX_AGE_MS = 30_000
 /** Bounds the read, which a request waits for. */
 const GRANT_READ_TIMEOUT_MS = 5_000
 
+/** Bounds it for a catalog, whose readers give up sooner: a CLI allows the whole answer 5 s. */
+const GRANT_LIST_TIMEOUT_MS = 2_000
+
+/**
+ * How long a catalog goes without a read after one failed, so that a page of
+ * them, or the several reads of one, wait once.
+ */
+export const GRANT_LIST_RETRY_MS = 10_000
+
 /** GrantPayer is the grant a Client's wallet pays from, as last read. Go's grantPayer. */
 export class GrantPayer {
     readonly #read: (signal: AbortSignal) => Promise<GrantReading>
     readonly #clock: Clock
     readonly #log: Logger
-    #last: (GrantReading & { at: number }) | undefined
+    // at is undefined once forgotten: a catalog still goes by the rest while the
+    // chain can't be read.
+    #last: (GrantReading & { at: number | undefined }) | undefined
+    // When a catalog's read last failed.
+    #listFailed: number | undefined
 
     private constructor(
         /** The grant as a reserve names it. */
@@ -115,12 +128,40 @@ export class GrantPayer {
         const now = this.#clock()
         const seconds = BigInt(Math.floor(now / 1000))
         const last = this.#last
-        if (last !== undefined && now - last.at < GRANT_MAX_AGE_MS && checkGrantStanding(last.grant, last.key, seconds) === undefined) {
+        if (last !== undefined && this.#fresh(now) && checkGrantStanding(last.grant, last.key, seconds) === undefined) {
             return { grant: last.grant, refusal: undefined }
         }
-        const read = await this.#readAt(now, signal)
+        const read = await this.#tryFetch(signal)
         if (read === undefined) return { grant: null, refusal: undefined }
         return { grant: read.grant, refusal: checkGrantStanding(read.grant, read.key, seconds) }
+    }
+
+    /**
+     * The grant a catalog lists for, and whether it is gone, when it pays for
+     * nothing. Unlike standing it goes by a recent read whatever that read says,
+     * since a listing refuses nobody, and by the last one while the chain can't
+     * be read: a tool's config written from a wider list would keep models the
+     * grant can't pay for. A null grant that isn't gone was never read.
+     */
+    async listed(signal?: AbortSignal): Promise<{ grant: Grant | null; gone: boolean }> {
+        const now = this.#clock()
+        const waiting = this.#listFailed !== undefined && now - this.#listFailed < GRANT_LIST_RETRY_MS
+        if (!this.#fresh(now) && !waiting) {
+            try {
+                await this.#fetch(GRANT_LIST_TIMEOUT_MS, signal)
+            } catch (err) {
+                signal?.throwIfAborted()
+                this.#warn('spending grant could not be read; listing models by its last read', err)
+                this.#listFailed = this.#clock()
+            }
+        }
+        const last = this.#last
+        return { grant: last?.grant ?? null, gone: last !== undefined && last.grant === null }
+    }
+
+    #fresh(now: number): boolean {
+        const at = this.#last?.at
+        return at !== undefined && now - at < GRANT_MAX_AGE_MS
     }
 
     /**
@@ -132,27 +173,38 @@ export class GrantPayer {
     async recheck(signal?: AbortSignal): Promise<GrantReason | undefined> {
         this.forget()
         const now = this.#clock()
-        const read = await this.#readAt(now, signal)
+        const read = await this.#tryFetch(signal)
         return read && checkAnyGrantTicket(read.grant, read.key, BigInt(Math.floor(now / 1000)))
     }
 
-    // Reads the grant and keeps what it read as of now. undefined when it failed.
-    async #readAt(now: number, signal?: AbortSignal): Promise<GrantReading | undefined> {
-        const timeout = AbortSignal.timeout(GRANT_READ_TIMEOUT_MS)
+    /** The grant and the payer's key on it, read now: the caller's own copy, since requests read the original. */
+    async fetch(signal?: AbortSignal): Promise<GrantReading> {
+        return structuredClone(await this.#fetch(GRANT_READ_TIMEOUT_MS, signal))
+    }
+
+    async #fetch(timeoutMs: number, signal?: AbortSignal): Promise<GrantReading> {
+        const now = this.#clock()
+        const timeout = AbortSignal.timeout(timeoutMs)
         const bound = signal ? AbortSignal.any([signal, timeout]) : timeout
+        const read = await untilAborted(this.#read(bound), bound)
+        this.#last = { ...read, at: now }
+        this.#listFailed = undefined
+        return read
+    }
+
+    // fetch for a request, which goes on without the grant when it can't be
+    // read: undefined then.
+    async #tryFetch(signal?: AbortSignal): Promise<GrantReading | undefined> {
         try {
-            const read = await untilAborted(this.#read(bound), bound)
-            this.#last = { ...read, at: now }
-            return read
+            return await this.#fetch(GRANT_READ_TIMEOUT_MS, signal)
         } catch (err) {
-            if (signal?.aborted !== true) {
-                this.#log.warn('spending grant could not be read; leaving it to the nodes', {
-                    grant: this.id,
-                    err: err instanceof Error ? err.message : String(err),
-                })
-            }
+            if (signal?.aborted !== true) this.#warn('spending grant could not be read; leaving it to the nodes', err)
             return undefined
         }
+    }
+
+    #warn(message: string, err: unknown): void {
+        this.#log.warn(message, { grant: this.id, err: err instanceof Error ? err.message : String(err) })
     }
 
     /**
@@ -160,8 +212,25 @@ export class GrantPayer {
      * a turn, and the owner may be about to change what it says.
      */
     forget(): void {
-        this.#last = undefined
+        if (this.#last !== undefined) this.#last = { ...this.#last, at: undefined }
     }
+}
+
+/**
+ * grantBars is why g, null when it could not be read, can't pay op for model:
+ * 'unsupported' from a node that opens no ticket from any grant, else the
+ * reason, and undefined when nothing bars it. It decides only what no ticket is
+ * needed for; the limits are the node's to check, at its price. Routing passes
+ * over the nodes it bars, and the catalog leaves them out.
+ */
+export function grantBars(rail: Rail | undefined, op: Operator, model: string, g: Grant | null): GrantReason | 'unsupported' | undefined {
+    if (!opensFromGrants(op.protoVersion)) return 'unsupported'
+    const capacity = capacityOf(op, model)
+    const free = capacity !== undefined && pricesNothing(capacity)
+    // It opens no ticket, so neither the approval nor the price is needed.
+    if (free && rail === 'solana') return undefined
+    if (g !== null && !approvesOperator(g, BigInt(op.id))) return 'grant_operator_not_approved'
+    return free ? 'grant_free_ticket' : undefined
 }
 
 /**
@@ -183,25 +252,12 @@ export class GrantTurn {
         readonly grant: Grant | null,
     ) {}
 
-    /**
-     * Whether op can't serve model from the grant, recording why. It decides
-     * only what no ticket is needed for; the limits are the node's to check,
-     * at its price.
-     */
+    /** Whether op can't serve model from the grant, recording why. */
     passOver(rail: Rail | undefined, op: Operator, model: string): boolean {
-        if (!opensFromGrants(op.protoVersion)) {
-            this.#unsupported = true
-            return true
-        }
-        const capacity = capacityOf(op, model)
-        const free = capacity !== undefined && pricesNothing(capacity)
-        // It opens no ticket, so neither the approval nor the price is needed.
-        if (free && rail === 'solana') return false
-        let reason: GrantReason
-        if (this.grant !== null && !approvesOperator(this.grant, BigInt(op.id))) reason = 'grant_operator_not_approved'
-        else if (free) reason = 'grant_free_ticket'
-        else return false
-        this.#skipped ??= reason
+        const bar = grantBars(rail, op, model, this.grant)
+        if (bar === 'unsupported') this.#unsupported = true
+        else if (bar === undefined) return false
+        else this.#skipped ??= bar
         return true
     }
 

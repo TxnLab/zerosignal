@@ -33,8 +33,7 @@ export const OPEN_METHOD_SIGNATURE = 'open(axfer,byte[],uint64,uint64,address,ui
 
 /**
  * The two calls that open a ticket a spending grant pays for: the agent's
- * approval and the node's open. The generated ABI is the deployed contract's,
- * which gains them only once it is updated; the vectors pin both selectors.
+ * approval and the node's open. The vectors pin both selectors.
  */
 export const APPROVE_GRANT_SPEND_SIGNATURE = 'approveGrantSpend()void'
 export const OPEN_FROM_GRANT_SIGNATURE = 'openFromGrant(appl,byte[],uint64,uint64,uint64,uint64,uint64,uint64)void'

@@ -1123,10 +1123,16 @@ describe('DiscoveryRegistry', () => {
             source.answers.set('1/1', { models: ['m'], tools: ['zs_web_search'] })
             source.answers.set('2/1', { models: ['staged'], tools: ['zs_web_read'] })
             source.answers.set('3/1', { models: ['old'], protoVersion: '1.0' })
+            // Each refreshes a stale snapshot itself, the first one called included.
+            expect((await registry().advertisedOperators()).map((op) => op.id)).toEqual([1])
             const reg = registry()
             expect(await reg.allModels()).toEqual(['m'])
             expect(await reg.allBuiltinTools()).toEqual([{ type: 'zs_web_search' }])
             expect((await reg.allModelDetails()).map((d) => d.id)).toEqual(['m'])
+            const advertised = await reg.advertisedOperators()
+            expect(advertised.map((op) => op.id)).toEqual([1])
+            advertised[0]!.models = []
+            expect(await reg.allModels()).toEqual(['m'])
             expect((await reg.allOperators()).map((op) => op.id)).toEqual([1, 2, 3])
             expect((await reg.operators('staged')).map((op) => op.id)).toEqual([2])
 

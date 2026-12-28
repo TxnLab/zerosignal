@@ -214,6 +214,7 @@ update-vectors:
 	cd go && $(GO) test ./zs         -run TestSolanaRegistryVectors -update
 	cd go && $(GO) test ./zs         -run TestReserveSizingVectors  -update
 	cd go && $(GO) test ./zs         -run TestCatalogAggregateVectors -update
+	cd go && $(GO) test ./zs         -run TestGrantCatalogVectors   -update
 	cd go && $(GO) test ./zs         -run TestEquivalentModelVectors -update
 	cd go && $(GO) test ./zs         -run TestDoctorVectors         -update
 	cd go && $(GO) test ./zs         -run TestDeploymentVectors     -update

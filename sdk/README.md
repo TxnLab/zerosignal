@@ -163,6 +163,12 @@ network than the token's is refused.
 
 A turn the grant won't pay for ends with one of the `grant_…` codes, such as `grant_key_daily_limit`.
 
+`client.grant()` reads the grant and the agent's key from chain: what is left to spend, the limits
+and what counts against them. `client.catalog` and `GET /v1/models` list only the models the grant can
+pay for: those of the operators its owner approved, on nodes that take grants (protocol 9.16 or
+later). On Algorand that leaves out free models; on Solana a free model needs no grant, so any
+operator's are listed. `client.registry` still has every model.
+
 An agent that made its own key sets `signer`, `network` and `grantId` instead, once the owner has
 listed its address: the grant's number on Algorand, its account's address on Solana. A `wallet` you
 build yourself takes the grant in its own options (`WalletOptions.grantId`,
@@ -654,39 +660,52 @@ box references and on-complete; the fee is yours to set. Every escrow call needs
 for the app's read budget, even one that reads no box, and `withReadBudget` supplies them: the
 boxes you name, then empty references up to five. A call that also names accounts, assets or
 apps passes how many as the second argument, since the AVM takes eight references in all.
+
+A spending grant's calls go into such a group with `addGrantCalls`, in one step for as many as the
+group holds: `[grantCalls.create(id, terms, funds), grantCalls.addKey(id, agent, limits)]` makes a
+grant with its first key, or nothing. `nextGrantId` reads the id a create has to name; if another
+owner's create takes it first, the group is refused and you read it again. It sets each call's fee
+(`grantCallsFee` is the total) and puts your `note` and `lease` on the first transaction it adds.
+Use `GrantOwner` unless you need the group to be your own: it also reads the grant, retries a lost
+race and confirms.
+
 `simulateEscrowReads` runs up to 16 readonly calls as one simulated group and returns their
 values and the round, and `readTombstones` uses it to read whether accounts have a tombstone.
 
 ## ZeroSignal Connect
 
-`@txnlab/zerosignal/connect` is for a web app that wants its own funded payer account from a
-ZeroSignal user. `connect()` opens the Connect popup, where the user signs in, approves an
-amount and funds the account; the popup posts the account's key back to the app's origin.
+`@txnlab/zerosignal/connect` is for a web app that wants a ZeroSignal user to pay for its requests.
+`connect()` opens the Connect popup, where the user signs in, sets an amount and picks the operators
+the app may pay. The popup makes a [spending grant](#paying-from-a-spending-grant) for the app and
+posts the grant token back to the app's origin.
 
 ```ts
-import { CONNECT_CLIENT_CONFIG, connect } from '@txnlab/zerosignal/connect'
+import { connect } from '@txnlab/zerosignal/connect'
 import { Client } from '@txnlab/zerosignal'
 
 button.onclick = async () => {
-    const r = await connect({ appName: 'Acme Notes', cap: 500_000n, network: 'mainnet' })
+    const r = await connect({ appName: 'Acme Notes', cap: 500_000n, network: 'mainnet', models: ['org/model'] })
     if (r.kind !== 'approved') return // denied | blocked | closed | invalid
-    const zs = await Client.create({ signer: r.signer, network: { network: r.network }, ...CONNECT_CLIENT_CONFIG })
+    const zs = await Client.create({ grantToken: r.grantToken })
 }
 ```
 
 Call `connect()` from the click handler, before any `await`, or the browser blocks the popup.
 It takes a reply only from the popup it opened, on the popup's origin, with its own nonce, and
-only once the key matches the address. `CONNECT_CLIENT_CONFIG` sets `concurrentSlots` to the
-four ticket slots the popup funds; without it a `Client` tries to fund more from an account that
-holds only a small fee float.
+only with a token it can read, on the network you named. `models` names up to 16 models the app
+needs, so that the popup can mark the operators that serve none of them. Leave it out if any will do.
 
 What it cannot hide:
-- **One account per origin.** Every app on one origin shares it, and connecting again returns
-  the same account, topped up, until the user switches the app off.
-- **The key can stop working.** Switching the app off rekeys the account, and its payments are
-  refused; `connect()` again returns a new account (`generation` one higher).
-- **The key is real money.** `seed` is returned so the app can keep the account across page
-  loads (`connectSigner(seed)` rebuilds the signer). Where to keep it is the app's decision.
+- **One grant per origin.** Every app on one origin shares it, and connecting again returns
+  the same token, with the grant topped up, until the user switches the app off.
+- **The user decides what the app can use.** `client.catalog` lists the models the grant can pay
+  for, and the user can change the operators later. On Algorand it never pays for a free model.
+- **Four requests at a time.** The app's key may hold four tickets open at once. A fifth request
+  ends with `grant_key_too_many_tickets`, which a retry a moment later clears.
+- **The token can stop working.** Once the user switches the app off, its requests end with a
+  `grant_…` code; `connect()` again returns a new token.
+- **The token is real money**, up to what the user put in the grant. Keep it where you would keep a
+  session secret if you want it to outlive the page.
 - **No `Cross-Origin-Opener-Policy`** on the app's page: it severs the popup from its opener.
 
 The wire format the popup and `connect()` share is exported too (`CONNECT_VERSION`,

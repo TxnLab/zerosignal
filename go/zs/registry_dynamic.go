@@ -873,6 +873,10 @@ type ephemeralReprober interface {
 // RelayLatency / RelayReputation assertions.)
 var _ ephemeralReprober = (*ChainOperatorSource)(nil)
 
+// Client.Catalog finds the method by type assertion, and without it lists a
+// payer on a grant every model.
+var _ AdvertisedOperatorsProvider = (*DynamicRegistryProvider)(nil)
+
 // ReprobeEphemeral implements RegistryProvider: it live-re-probes op's
 // /v1/zs/details out of band from the scheduled refresh cycle to pick up a
 // node's freshly-minted ephemeral recipient (e.g. after a restart), returning
@@ -967,6 +971,17 @@ func (p *DynamicRegistryProvider) ModelGroups(ctx context.Context) []ModelGroup 
 		return nil
 	}
 	return groupModels(snap.operators, p.advertisableNow())
+}
+
+// AdvertisedOperators implements AdvertisedOperatorsProvider over AllModels'
+// gate.
+func (p *DynamicRegistryProvider) AdvertisedOperators(ctx context.Context) []Operator {
+	p.ensureFresh(ctx)
+	snap := p.snap.Load()
+	if snap == nil {
+		return nil
+	}
+	return keepOperators(snap.operators, p.advertisableNow())
 }
 
 // advertisableNow is advertisable with now fixed once, so one aggregate judges

@@ -84,6 +84,9 @@ export { FETCH_BASE_URL, type FetchOptions, type FetchTarget, MAX_CLIENT_BODY_BY
 export { type CatalogSource, MODELS_OWNED_BY } from './fetch/models.js'
 export { USAGE_FRAME_EVENT, USAGE_FRAME_HEADER } from './fetch/usage.js'
 export { AgentUnfundedError } from './grant.js'
+// For a host that has an owner pick the operators of a grant.
+export { payableOperators } from './grant-catalog.js'
+export { aggregateModelGroups } from './registry/aggregate.js'
 export { type GrantToken, type NewGrantToken, looksLikeGrantToken, newGrantToken, parseGrantToken } from './grant-token.js'
 export {
     GRANT_CLOSE_KEYS,
