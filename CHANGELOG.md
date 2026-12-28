@@ -31,6 +31,30 @@ Kept above the version history rather than inside it because a heading here that
 generation would make "does this peer speak it?" unanswerable — nothing on the wire carries
 the answer.
 
+### 2026-12-27 — ZeroSignal Connect hands over a spending grant (handoff version 2)
+
+`connect()` in `@txnlab/zerosignal/connect` used to return the key of an account the user had
+funded, which could send the money anywhere. It now returns a grant token, which can only pay for
+requests to the operators the user picked. This breaks every app that calls it:
+
+- The reply is `{ kind, grantToken, network }`. Set `grantToken` as `Config.grantToken`; a Client
+  needs nothing else. `rail`, `generation`, `address`, `signer` and `seed` are gone, as are
+  `connectSigner` and `CONNECT_CLIENT_CONFIG`.
+- `CONNECT_VERSION` is 2, and neither side reads version 1. An app on this release needs a popup
+  that answers version 2, and the popup refuses an app on an earlier one.
+- The request can name the `models` the app needs (at most `CONNECT_MODELS_MAX`), so the popup can
+  mark an operator that serves none of them.
+
+For a payer on a spending grant, in both languages:
+
+- `Client.Catalog` ↔ `client.catalog`, and so `/v1/models`, lists only the models the grant can pay
+  for. `Registry` ↔ `registry` still holds the whole fleet.
+- `Client.Grant` ↔ `client.grant` reads the grant and the payer's key from chain.
+
+For a TypeScript host that lets its user own grants: `grantCalls`, `addGrantCalls`,
+`grantCallsFee` and `nextGrantId` put a grant's calls in the host's own transaction group,
+`newGrantToken` takes a seed, and `payableOperators` and `aggregateModelGroups` are exported.
+
 ### 2026-12-25 — staging nodes are left alone unless the payer allows staging
 
 The staging flag held a node out as a target only: discovery still probed it, and requests and
