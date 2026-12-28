@@ -21,7 +21,7 @@ PNPM ?= pnpm
 
 .PHONY: test test-go test-ts test-sdk test-examples build-ts build-sdk check-lockstep verify-vectors update-vectors update-sealed-vectors \
 	update-ts-sealed-vectors check-vector-generators check-no-hayai check-gofmt check-escrow-client vet typecheck \
-	release-pr release-tag release-status check-release-script solana-e2e check-root-crl-pin record-collateral \
+	release-pr release-tag release-status release-announce check-release-script solana-e2e check-root-crl-pin record-collateral \
 	update-approval-errors
 
 # Default goal: run both implementations' suites. test-go includes every
@@ -48,7 +48,8 @@ check-lockstep:
 	./scripts/check-lockstep.sh
 
 # The lockstep release (README "Releasing"): `make release-pr VERSION=X.Y.Z`, merge
-# the PR, `make release-tag`. REMOTE overrides the git remote (default origin).
+# the PR, `make release-tag`, approve both packages on npm, `make release-announce`.
+# REMOTE overrides the git remote (default origin).
 release-pr:
 	@test -n "$(VERSION)" || { echo "usage: make release-pr VERSION=X.Y.Z" >&2; exit 2; }
 	./scripts/release.sh prepare $(VERSION)
@@ -58,6 +59,9 @@ release-tag:
 
 release-status:
 	./scripts/release.sh status $(VERSION)
+
+release-announce:
+	./scripts/release.sh announce $(VERSION)
 
 # Both reach the network, so neither is in `test`. The first says whether
 # attest.MinRootCACRLThisUpdate is still Intel's current root CA CRL (the
