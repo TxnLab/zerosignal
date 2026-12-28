@@ -28,7 +28,7 @@ func TestBoxPrefixes_MatchARC56(t *testing.T) {
 			} `json:"maps"`
 		} `json:"state"`
 	}
-	if err := json.Unmarshal(contractABI(t), &spec); err != nil {
+	if err := json.Unmarshal(ZeroSignalEscrowARC56, &spec); err != nil {
 		t.Fatalf("decode ARC-56: %v", err)
 	}
 	ours := map[string][]byte{

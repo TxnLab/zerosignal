@@ -23,10 +23,9 @@ import (
 	"github.com/TxnLab/zerosignal/go/grant"
 )
 
-// A grant owner's calls (SPEC.md § 3a "The owner's calls"). Their signatures
-// are written out for the reason OpenFromGrantSignature is. Each call waits for
-// its transaction to confirm, since an owner makes them in sequence and the
-// next one reads what the last wrote.
+// A grant owner's calls (SPEC.md § 3a "The owner's calls"). Each waits for its
+// transaction to confirm, since an owner makes them in sequence and the next one
+// reads what the last wrote.
 
 var (
 	createGrantMethod    = mustMethod("createGrant(pay,axfer,uint64,uint64,uint64[8])uint64")

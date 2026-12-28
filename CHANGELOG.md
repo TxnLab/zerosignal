@@ -31,6 +31,12 @@ Kept above the version history rather than inside it because a heading here that
 generation would make "does this peer speak it?" unanswerable — nothing on the wire carries
 the answer.
 
+### 2026-12-28 — the escrow's ABI has spending grants
+
+Mainnet's escrow app was updated to the build with spending grants, so its ARC-56 is now the one
+both SDKs embed. `approval_errors.json` is empty again: a revert from the program that update
+replaced, which a local network may still run, is no longer named.
+
 ### 2026-12-27 — ZeroSignal Connect hands over a spending grant (handoff version 2)
 
 `connect()` in `@txnlab/zerosignal/connect` used to return the key of an account the user had

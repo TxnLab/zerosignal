@@ -8,12 +8,12 @@ package escrow
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"reflect"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/algorand/go-algorand-sdk/v2/abi"
 	"github.com/algorand/go-algorand-sdk/v2/types"
 )
 
@@ -29,20 +29,6 @@ import (
 // what the ARC-56 says sits at that field's offset. A carve in the contract
 // that the parser misses fails here: as a field with no accessor below, or as
 // a value read from the wrong bytes.
-
-// contractABI is the structs, box maps and method signatures of the contract
-// build these parsers target. That is the next one, which adds spending grants:
-// this code has to be running before the contract is updated, and the embedded
-// ARC-56 is synced only after. TestNextContractABI holds the two together and
-// says when this file has served its purpose.
-func contractABI(t *testing.T) []byte {
-	t.Helper()
-	b, err := os.ReadFile("testdata/next_arc56.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return b
-}
 
 type arc56Field struct {
 	Name string `json:"name"`
@@ -89,7 +75,7 @@ func arc56Layout(t *testing.T, record string) ([]layoutField, int) {
 	var raw struct {
 		Structs map[string][]arc56Field `json:"structs"`
 	}
-	if err := json.Unmarshal(contractABI(t), &raw); err != nil {
+	if err := json.Unmarshal(ZeroSignalEscrowARC56, &raw); err != nil {
 		t.Fatalf("parse ARC-56: %v", err)
 	}
 	fields, ok := raw.Structs[record]
@@ -286,70 +272,26 @@ func TestARC56Layout_GrantKeyRecord(t *testing.T) {
 	})
 }
 
-// The next contract's ABI may only add to the deployed one's, or this code
-// would break on the contract it runs against until the update: the same box
-// maps, structs and methods, but for the grant id carved out of the ticket's
-// reserved bytes, which reads 0 there. Once the embedded ARC-56 has the grant
-// methods the contract has been updated, and the extract can go.
-func TestNextContractABI(t *testing.T) {
-	type spec struct {
-		arc56Contract
-		Structs map[string][]arc56Field `json:"structs"`
-		State   struct {
-			Maps struct {
-				Box map[string]any `json:"box"`
-			} `json:"maps"`
-		} `json:"state"`
-	}
-	var now, next spec
-	if err := json.Unmarshal(ZeroSignalEscrowARC56, &now); err != nil {
+// The grant calls are written out by signature, and one the contract doesn't
+// have is refused only on chain.
+func TestGrantMethods_MatchARC56(t *testing.T) {
+	spec, err := GetSpec()
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := json.Unmarshal(contractABI(t), &next); err != nil {
-		t.Fatal(err)
-	}
-	signatures := func(s spec) map[string]bool {
-		out := map[string]bool{}
-		for _, m := range s.Methods {
-			out[methodSignature(m)] = true
+	for _, m := range []abi.Method{
+		approveGrantSpendMethod, openFromGrantMethod,
+		createGrantMethod, fundGrantMethod, updateGrantMethod, withdrawGrantMethod,
+		revokeGrantMethod, closeGrantMethod,
+		addGrantKeyMethod, updateGrantKeyMethod, revokeGrantKeyMethod, deleteGrantKeyMethod,
+	} {
+		declared, ok := spec.Methods[m.Name]
+		if !ok {
+			t.Errorf("the ARC-56 has no %s", m.Name)
+			continue
 		}
-		return out
-	}
-	nowSigs, nextSigs := signatures(now), signatures(next)
-	for sig := range nowSigs {
-		// ticket() returns the whole record, so the carve changes its signature.
-		// Nothing off chain calls it: tickets are read from their boxes.
-		if strings.HasPrefix(sig, "ticket(byte[])") {
-			sig = strings.Replace(sig, ",byte[23])", ",uint64,byte[15])", 1)
-		}
-		if !nextSigs[sig] {
-			t.Errorf("the next contract drops %s", sig)
-		}
-	}
-	for _, sig := range []string{ApproveGrantSpendSignature, OpenFromGrantSignature} {
-		if !nextSigs[sig] {
-			t.Errorf("the next contract has no %s", sig)
-		}
-		if nowSigs[sig] {
-			t.Errorf("the embedded ARC-56 has %s: make contractABI return it, and delete testdata/next_arc56.json and this test", sig)
-		}
-	}
-	for name, m := range now.State.Maps.Box {
-		if got := next.State.Maps.Box[name]; !reflect.DeepEqual(got, m) {
-			t.Errorf("box map %s changes from %v to %v", name, m, got)
-		}
-	}
-	for name, fields := range now.Structs {
-		got := next.Structs[name]
-		if name == "TicketRecord" {
-			last := len(fields) - 1
-			if want := (arc56Field{"reservedSlots", "byte[23]"}); fields[last] != want {
-				t.Fatalf("the deployed TicketRecord ends in %v, want %v", fields[last], want)
-			}
-			fields = append(fields[:last:last], arc56Field{"grantId", "uint64"}, arc56Field{"reservedSlots", "byte[15]"})
-		}
-		if !reflect.DeepEqual(got, fields) {
-			t.Errorf("struct %s changes from %v to %v", name, fields, got)
+		if got, want := m.GetSignature(), declared.GetSignature(); got != want {
+			t.Errorf("%s is written out as %s, the ARC-56 declares %s", m.Name, got, want)
 		}
 	}
 }

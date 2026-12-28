@@ -9,28 +9,25 @@
 // note on them (ZeroSignal Connect's), builds the same calls here. Go's are in
 // go/escrow grant_owner.go, unexported, since no Go host composes such groups.
 
-import algosdk, { ABIMethod, type AtomicTransactionComposer, type SuggestedParams, type TransactionSigner } from 'algosdk'
+import algosdk, { type AtomicTransactionComposer, type SuggestedParams, type TransactionSigner } from 'algosdk'
 import { GRANT_KEY_RECORD_SIZE, GRANT_RECORD_SIZE, grantBoxKey, grantKeyBoxKey, parseGrantId } from '@txnlab/zs-proto/escrow'
 import { type GrantKeyLimits, type GrantTerms, MAX_GRANT_OPERATORS } from '@txnlab/zs-proto/grant'
 
 import type { GrantFunds } from '../grant-owner.js'
 import { requestOptions, requestTimeoutOrDefault } from './algod.js'
-import { withReadBudget } from './calls.js'
+import { escrowMethod, withReadBudget } from './calls.js'
 
-// Written out for the reason OPEN_FROM_GRANT_SIGNATURE is: the ABI this SDK is
-// generated from can be that of an app without grants.
-const SIGNATURES = {
-    createGrant: 'createGrant(pay,axfer,uint64,uint64,uint64[8])uint64',
-    fundGrant: 'fundGrant(uint64,pay,axfer)void',
-    updateGrant: 'updateGrant(uint64,uint64,uint64,uint64[8])void',
-    withdrawGrant: 'withdrawGrant(uint64,uint64,uint64)void',
-    revokeGrant: 'revokeGrant(uint64)void',
-    closeGrant: 'closeGrant(uint64)void',
-    addGrantKey: 'addGrantKey(uint64,address,pay,uint64,uint64,uint64,uint64,uint64)void',
-    updateGrantKey: 'updateGrantKey(uint64,address,uint64,uint64,uint64,uint64,uint64)void',
-    revokeGrantKey: 'revokeGrantKey(uint64,address)void',
-    deleteGrantKey: 'deleteGrantKey(uint64,address)void',
-} as const
+type GrantMethod =
+    | 'createGrant'
+    | 'fundGrant'
+    | 'updateGrant'
+    | 'withdrawGrant'
+    | 'revokeGrant'
+    | 'closeGrant'
+    | 'addGrantKey'
+    | 'updateGrantKey'
+    | 'revokeGrantKey'
+    | 'deleteGrantKey'
 
 const boxMbr = (nameAndValue: number) => 2_500n + 400n * BigInt(nameAndValue)
 /** The µALGO a grant's box and a key's lock up, which closing the grant and deleting the key return. */
@@ -42,7 +39,7 @@ type OwnerArg = algosdk.ABIArgument | { algoIn: bigint } | { usdcIn: bigint }
 
 /** One of a grant owner's calls, for addGrantCalls. Made by grantCalls; its fields are the SDK's. */
 export interface GrantCall {
-    readonly method: keyof typeof SIGNATURES
+    readonly method: GrantMethod
     readonly args: readonly OwnerArg[]
     readonly boxes: readonly Uint8Array[]
     /** Transactions the app sends, whose fees this call covers. */
@@ -212,7 +209,7 @@ export function addGrantCalls(atc: AtomicTransactionComposer, calls: readonly Gr
         const assets = c.usdc ? [p.usdcAssetId] : []
         atc.addMethodCall({
             appID: p.appId,
-            method: ABIMethod.fromSignature(SIGNATURES[c.method]),
+            method: escrowMethod(c.method),
             methodArgs,
             sender: p.owner,
             signer: p.signer,
