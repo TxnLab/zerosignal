@@ -14,6 +14,7 @@ func TestCopyResponseHeaders_StripsHopByHop(t *testing.T) {
 	src := http.Header{
 		"Connection":        []string{"keep-alive"},
 		"Transfer-Encoding": []string{"chunked"},
+		"Trailer":           []string{"X-Sum"},
 		"Content-Type":      []string{"application/json"},
 		"X-Cool":            []string{"yes"},
 	}
@@ -25,6 +26,9 @@ func TestCopyResponseHeaders_StripsHopByHop(t *testing.T) {
 	}
 	if dst.Get("Transfer-Encoding") != "" {
 		t.Error("Transfer-Encoding leaked")
+	}
+	if dst.Get("Trailer") != "" {
+		t.Error("Trailer leaked")
 	}
 	if dst.Get("Content-Type") != "application/json" {
 		t.Error("Content-Type dropped")

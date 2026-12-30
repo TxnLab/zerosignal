@@ -26,7 +26,7 @@ var hopByHopHeaders = map[string]struct{}{
 	"Proxy-Authenticate":  {},
 	"Proxy-Authorization": {},
 	"Te":                  {},
-	"Trailers":            {},
+	"Trailer":             {},
 	"Transfer-Encoding":   {},
 	"Upgrade":             {},
 }

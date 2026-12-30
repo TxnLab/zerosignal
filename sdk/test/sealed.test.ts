@@ -178,7 +178,7 @@ describe('operatorHeaders', () => {
             'Proxy-Authenticate': 'x',
             'proxy-authorization': 'x',
             TE: 'trailers',
-            Trailers: 'x',
+            Trailer: 'x',
         })
         expect(h).toEqual({ 'Content-Type': 'application/json', Accept: 'application/json', 'X-Request-ID': 'r1' })
     })
