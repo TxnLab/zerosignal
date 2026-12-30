@@ -68,6 +68,7 @@ func TestBuildOperatorRequest_HopByHopStripped(t *testing.T) {
 		"Transfer-Encoding":  []string{"chunked"},
 		"Upgrade":            []string{"websocket"},
 		"Proxy-Authenticate": []string{"x"},
+		"Trailer":            []string{"X-Sum"},
 	}
 	req, err := s.buildOperatorRequest(context.Background(), testOperatorBaseURL, http.MethodPost, "/x", []byte(`{}`), "application/json", hops)
 	if err != nil {

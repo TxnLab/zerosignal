@@ -502,7 +502,7 @@ const HOP_BY_HOP_HEADERS: ReadonlySet<string> = new Set([
     'proxy-authenticate',
     'proxy-authorization',
     'te',
-    'trailers',
+    'trailer',
     'transfer-encoding',
     'upgrade',
 ])

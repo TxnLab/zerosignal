@@ -211,7 +211,7 @@ describe('the response headers', () => {
             'Proxy-Authenticate': 'Basic',
             'Proxy-Authorization': 'Basic eA==',
             TE: 'trailers',
-            Trailers: 'X-Sum',
+            Trailer: 'X-Sum',
             'Access-Control-Allow-Origin': '*',
             'Content-Type': 'application/json',
             'X-Cool': 'yes',
