@@ -92,6 +92,12 @@ export interface TEEEvidenceBundle {
   event_log: string
   /** dstack app-compose.json verbatim: the compose-hash preimage. */
   app_compose: string
+  /**
+   * The Sigstore bundle signed for the image this node runs, as JSON text;
+   * absent when the node carries none. Not believed on the node's word: see
+   * verifyReleaseRecord.
+   */
+  release_record?: string
   posture: unknown
   node_pubkey: string
   operator_id: number
@@ -173,6 +179,8 @@ export function decodeEvidenceBundle(body: Uint8Array | ArrayBuffer): TEEEvidenc
     refresh_seconds: int(r, 'refresh_seconds'),
     stub: bool(r, 'stub'),
   }
+  const record = str(r, 'release_record')
+  if (record !== '') out.release_record = record
   if (upstream !== undefined && upstream !== null) {
     out.upstream_attestation = decodeUpstream(object(upstream, 'upstream_attestation'))
   }

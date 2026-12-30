@@ -30,7 +30,7 @@ import (
 //
 // What each generation changed — and why it was a major or a minor — is in
 // proto/CHANGELOG.md. Add an entry there when you bump this.
-const ProtoVersion = "9.16"
+const ProtoVersion = "9.17"
 
 // LegacyProtoVersion is the value substituted for a missing
 // proto_version field on the wire (nodes that predate the field). With

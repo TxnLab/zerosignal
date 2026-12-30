@@ -48,6 +48,9 @@ func TestConfigDefaults_TEEVerifier(t *testing.T) {
 	if !reflect.DeepEqual(bv.ComposePolicy, tee.DefaultComposePolicy()) {
 		t.Errorf("ComposePolicy is not tee.DefaultComposePolicy")
 	}
+	if bv.Releases == nil || !reflect.DeepEqual(*bv.Releases, attest.NodeReleasePolicy()) {
+		t.Error("the default verifier does not accept our release records")
+	}
 	if bv.AllowStub {
 		t.Error("the default verifier accepts stub evidence")
 	}

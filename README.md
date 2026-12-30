@@ -305,19 +305,28 @@ moved tag fails their builds with a checksum mismatch.
 
 ### When zs-node releases
 
-Each verifier trusts only the zs-node releases compiled into it, so a node on a release a payer
-doesn't list counts as unattested there: it still serves requests that need no TEE, but none that
-do. Each node tag runs zs-node's `release-allowlist.yml`, which opens one pull request here. It
-appends the release's image and its two compose skeletons (CPU, and GPU with sealed local models)
-to `go/attest/releases.go`, and regenerates `ts/src/attest/trust-lists.ts` from it, which
-`TestTrustListTwinVectors` requires. If a pull request arrives with only `releases.go` changed (a
-node tag cut before the workflow gained that step), regenerate by hand with
+Nothing is needed here for payers whose verifier accepts release records, as the default one does
+from 9.17. A node carries the record zs-node's release workflow signed for its image, and the
+verifier checks it (SPEC § 3e "Release records"). A verifier built by hand accepts none until its
+`Releases` (`releases` in TypeScript) is set.
+A release here is still needed for what a record doesn't cover: a new dstack guest image or boot
+chain, a new Phala boot script, a KMS change, a Sigstore key rotation, or refusing a bad release
+(`MinSignedNodeVersion` and `RevokedNodeImages` in `go/attest/release_record.go`).
+
+A payer on an older SDK, or one whose verifier accepts no records, trusts only the zs-node
+releases compiled into it. A node on a release it doesn't list counts as unattested there: it still
+serves requests that need no TEE, but none that do. For those payers, each node tag runs zs-node's
+`release-allowlist.yml`, which opens one pull request here. It appends the release's image and its
+two compose skeletons (CPU, and GPU with sealed local models) to `go/attest/releases.go`, and
+regenerates `ts/src/attest/trust-lists.ts` from it, which `TestTrustListTwinVectors` requires. If
+a pull request arrives with only `releases.go` changed (a node tag cut before the workflow gained
+that step), regenerate by hand with
 `cd go && go test ./attest -run TestTrustListTwinVectors -update-trust-lists`.
 
-Merging it reaches no payer. Once it merges, cut a release here (`make release-pr`), then bump
-the pins in zs-proxy and the web app; each trusts the new node release from its own next release
-or deploy. zs-node itself needs no pin bump for it: a node reads only the OS-image list, and its
-own image can't be in the release it was built against.
+Merging it reaches no payer until the next release here and the pin bumps in zs-proxy and the web
+app, so it can wait for a release made for another reason. zs-node itself needs no pin bump for
+it: a node reads only the OS-image list, and its own image can't be in the release it was built
+against.
 
 ## License
 

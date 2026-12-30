@@ -150,6 +150,12 @@ type DstackVerifier struct {
 	// value still refuses a node keyed by a KMS whose root leaked.
 	ComposePolicy attest.ComposePolicy
 
+	// Releases is what a node's release record must show for its image to
+	// count as published though ComposePolicy does not list it. NIL MEANS
+	// RECORDS ARE IGNORED, so a caller who set the lists by hand to narrow
+	// them is not widened by a default. DefaultVerifier sets it.
+	Releases *attest.ReleasePolicy
+
 	// VerifyChain defaults to the real Intel PCK verification when nil.
 	VerifyChain quoteChainVerifier
 
@@ -397,7 +403,18 @@ func (v *DstackVerifier) verify(ctx context.Context, bundle inject.TEEEvidenceBu
 			return FailureMeasurementMismatch
 		}
 	} else {
-		if _, err := attest.VerifyAppCompose(bundle.AppCompose, measurements, v.ComposePolicy); err != nil {
+		policy := v.ComposePolicy
+		if v.Releases != nil {
+			// A refused record is logged and otherwise ignored: the release
+			// match below then refuses the image as it would with no record,
+			// under the tag that describes the node rather than the record.
+			var err error
+			if policy, err = policy.AdmitRelease(bundle.AppCompose, measurements, bundle.ReleaseRecord, *v.Releases); err != nil {
+				v.log().Warn("attestation: the node's release record was refused",
+					slog.Uint64("operator_id", op.OperatorID), slog.Any("err", err))
+			}
+		}
+		if _, err := attest.VerifyAppCompose(bundle.AppCompose, measurements, policy); err != nil {
 			// Split by cause, because the two say different things to
 			// an operator and one of the messages would be a lie.
 			// A policy violation names something actionable — an

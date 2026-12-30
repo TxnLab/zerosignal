@@ -28,7 +28,9 @@
 
 import { sha256 } from '@noble/hashes/sha2.js'
 
+import { trimAscii } from '../util/ascii.js'
 import { AttestError, EVENT_COMPOSE_HASH, EVENT_KEY_PROVIDER } from './dstack.js'
+import { type ReleasePolicy, ReleaseRecordError, verifyReleaseRecord } from './release-record.js'
 
 /**
  * Why an app-compose document could not be verified.
@@ -701,6 +703,53 @@ export function verifyAppCompose(
         )
     }
     return doc
+}
+
+/**
+ * Returns policy extended with the release a node's record vouches for, so a
+ * release newer than trustedNodeImages can match in the verifyAppCompose call
+ * that follows, for this node only. rawCompose and measurements are the ones
+ * that call gets, and nothing is read from the document unless it is the
+ * measured one.
+ *
+ * The same policy comes back when there is nothing to admit: no record, an
+ * image already trusted, or a document verifyAppCompose will refuse and
+ * explain. `refused` is a record that did not verify; policy is then
+ * unchanged, so the caller logs why and the release match refuses the node as
+ * it would have with no record.
+ *
+ * Mirrors Go's ComposePolicy.AdmitRelease.
+ */
+export function admitRelease(
+    policy: ComposePolicy,
+    rawCompose: string,
+    measurements: Readonly<Record<string, string>>,
+    record: string,
+    releases: ReleasePolicy,
+): { policy: ComposePolicy; refused?: ReleaseRecordError } {
+    if (record === '' || policy.enforceComposeSkeleton !== true) return { policy }
+    let image: string
+    try {
+        verifyComposeHash(rawCompose, measurements)
+        image = extractComposeSkeleton(parseAppCompose(rawCompose).doc.docker_compose_file).imageRef
+    } catch {
+        return { policy }
+    }
+    const images = policy.trustedNodeImages ?? []
+    if (containsExact(images, image)) return { policy }
+    try {
+        const release = verifyReleaseRecord(record, image, releases)
+        return {
+            policy: {
+                ...policy,
+                trustedNodeImages: [...images, release.image],
+                trustedComposeSkeletons: [...(policy.trustedComposeSkeletons ?? []), ...release.composeSkeletons],
+            },
+        }
+    } catch (err) {
+        if (err instanceof ReleaseRecordError) return { policy, refused: err }
+        throw err
+    }
 }
 
 /**
@@ -1452,44 +1501,10 @@ function hasAllowedSuffix(p: ComposePolicy, upperName: string): boolean {
 }
 
 /**
- * The ONLY whitespace class anything in this file trims, and naming it is the
- * point — `String.prototype.trim` must not appear here.
- *
- * JS's `trim` uses its own WhiteSpace ∪ LineTerminator set; Go's
- * `strings.TrimSpace` uses `unicode.IsSpace`. The two DISAGREE, in both
- * directions: U+0085 (NEL) is space to Go and not to JS, U+FEFF (BOM) is space
- * to JS and not to Go. Borrowing either language's notion therefore builds a
- * verdict split into a byte-exact security gate — measured, not theorized. With
- * a `docker_compose_file` of exactly one U+0085 Go reported
- * `empty_docker_compose` and this file accepted the document; with one U+FEFF
- * the two swapped. The same split moved the skeleton digest and flipped the
- * image-reference match.
- *
- * That matters most where it is cheapest to overlook: `empty_docker_compose` is
- * the ONLY rule guarding `docker_compose_file` while consumers ship
- * `enforceComposeSkeleton` false, and a vacuous compose is the shape this
- * module exists to refuse.
- *
- * ASCII-only, deliberately: YAML's own "empty line" is spaces and tabs, the
- * walk already refuses tabs in indentation, and every value compared here (a
- * hex digest, an env name, an image reference) is ASCII by construction.
- * Anything exotic is then content — the fail-CLOSED direction, since it
- * survives the trim, fails to match, and is refused rather than accepted.
- *
- * Mirrors `trimASCII` in go/attest/compose.go byte for byte; change neither
- * alone.
- */
-const ASCII_SPACE = /^[ \t\n\v\f\r]+|[ \t\n\v\f\r]+$/g
-
-function trimAscii(s: string): string {
-    return s.replace(ASCII_SPACE, '')
-}
-
-/**
  * The UNION of JavaScript's trim set and Go's `unicode.IsSpace`, plus the two
  * codepoints where they disagree. It answers exactly one question — "does this
  * compose contain nothing at all?" — and is deliberately the opposite extreme
- * from `ASCII_SPACE` above.
+ * from trimAscii (util/ascii.ts), which everything else in this file uses.
  *
  * The two point in opposite directions because fail-closed means opposite
  * things for them. Normalizing a VALUE (an env name, a hex digest, an image

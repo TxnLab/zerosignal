@@ -7823,6 +7823,481 @@
       }
     },
     {
+      "name": "release_record_identifies_an_unlisted_release",
+      "advertisement": {
+        "evidence_url": "/v1/zs/attestation",
+        "mode": "dstack-tdx"
+      },
+      "bundle": {
+        "app_compose": "{\"allowed_envs\":[\"NODE_LLM_OPENAI_API_KEY\",\"OPERATOR_SIGNING_MNEMONIC\"],\"docker_compose_file\":\"services:\\n  zs-node:\\n    image: ghcr.io/txnlab/zs-node@sha256:abababababababababababababababababababababababababababababababab\\n    volumes:\\n      - /var/run/dstack.sock:/var/run/dstack.sock\\n      - zs-node-state:/data\\n    ports:\\n      - \\\"9090:9090\\\"\\n    environment:\\n      NODE_CONFIG_YAML: |\\n        zs: { operator_id: 1, node_id: 2 }\\n      NODE_LLM_OPENAI_API_KEY: ${NODE_LLM_OPENAI_API_KEY}\\n    restart: always\\nvolumes:\\n  zs-node-state: {}\\n\",\"features\":[],\"gateway_enabled\":true,\"kms_enabled\":true,\"local_key_provider_enabled\":false,\"manifest_version\":2,\"name\":\"zs-node\",\"no_instance_id\":false,\"pre_launch_script\":\"\",\"public_logs\":false,\"public_sysinfo\":false,\"public_tcbinfo\":true,\"runner\":\"docker-compose\",\"secure_time\":false,\"storage_fs\":\"\",\"tproxy_enabled\":false}",
+        "app_models": [
+          {
+            "model_id": "qwen3-30b",
+            "source": "hf/Qwen/Qwen3-30B",
+            "weights_digest": "sha256:aa11",
+            "weights_state": 1
+          },
+          {
+            "model_id": "glm-4.6",
+            "source": "hf/zai-org/GLM-4.6",
+            "weights_digest": "sha256:bb22",
+            "weights_state": 2
+          },
+          {
+            "model_id": "grok-4",
+            "source": "",
+            "weights_digest": "",
+            "weights_state": 3
+          }
+        ],
+        "mode": "dstack-tdx",
+        "node_pubkey": "age12786xm4a7du76smh54ldfp3u6c9qul67zddff2skm9a7ulxc3cnq8sxsv6",
+        "operator_id": 1,
+        "refresh_seconds": 1200,
+        "report_data": "khnO5N3SVMzWe6FMQbnRM13WGzH/CIIV5mcpxDWO4H0="
+      },
+      "cpu_report_quote": "measured_release",
+      "event_log": "measured_release",
+      "release_record": "measured_workload",
+      "generated_at_offset_ms": -300000,
+      "node": {
+        "operator_id": "1",
+        "node_id": "72623859790382856",
+        "ephemeral_recipient_pubkey": "age12786xm4a7du76smh54ldfp3u6c9qul67zddff2skm9a7ulxc3cnq8sxsv6"
+      },
+      "policy": {
+        "trusted_os_images": [
+          "4771a29e03e93f0e2d5e37174cd8bb1112942c9689deb36b16c5df9e183d8623"
+        ],
+        "trusted_compose_hashes": [],
+        "compose_policy": "release",
+        "accept_release_records": true
+      },
+      "allow_stub": false,
+      "chain": "ok",
+      "carried": "ok",
+      "collateral": "absent",
+      "now_unix_ms": 1791547260000,
+      "expect": {
+        "pass": true,
+        "failure_tag": "",
+        "verifier_id": "dstack-tdx",
+        "attested_model_ids": [
+          "qwen3-30b",
+          "glm-4.6",
+          "grok-4"
+        ],
+        "carried_called": false,
+        "measurement_checks": {
+          "os_image": true,
+          "compose_release": true,
+          "compose_hash": false
+        }
+      }
+    },
+    {
+      "name": "unlisted_release_with_no_record",
+      "advertisement": {
+        "evidence_url": "/v1/zs/attestation",
+        "mode": "dstack-tdx"
+      },
+      "bundle": {
+        "app_compose": "{\"allowed_envs\":[\"NODE_LLM_OPENAI_API_KEY\",\"OPERATOR_SIGNING_MNEMONIC\"],\"docker_compose_file\":\"services:\\n  zs-node:\\n    image: ghcr.io/txnlab/zs-node@sha256:abababababababababababababababababababababababababababababababab\\n    volumes:\\n      - /var/run/dstack.sock:/var/run/dstack.sock\\n      - zs-node-state:/data\\n    ports:\\n      - \\\"9090:9090\\\"\\n    environment:\\n      NODE_CONFIG_YAML: |\\n        zs: { operator_id: 1, node_id: 2 }\\n      NODE_LLM_OPENAI_API_KEY: ${NODE_LLM_OPENAI_API_KEY}\\n    restart: always\\nvolumes:\\n  zs-node-state: {}\\n\",\"features\":[],\"gateway_enabled\":true,\"kms_enabled\":true,\"local_key_provider_enabled\":false,\"manifest_version\":2,\"name\":\"zs-node\",\"no_instance_id\":false,\"pre_launch_script\":\"\",\"public_logs\":false,\"public_sysinfo\":false,\"public_tcbinfo\":true,\"runner\":\"docker-compose\",\"secure_time\":false,\"storage_fs\":\"\",\"tproxy_enabled\":false}",
+        "app_models": [
+          {
+            "model_id": "qwen3-30b",
+            "source": "hf/Qwen/Qwen3-30B",
+            "weights_digest": "sha256:aa11",
+            "weights_state": 1
+          },
+          {
+            "model_id": "glm-4.6",
+            "source": "hf/zai-org/GLM-4.6",
+            "weights_digest": "sha256:bb22",
+            "weights_state": 2
+          },
+          {
+            "model_id": "grok-4",
+            "source": "",
+            "weights_digest": "",
+            "weights_state": 3
+          }
+        ],
+        "mode": "dstack-tdx",
+        "node_pubkey": "age12786xm4a7du76smh54ldfp3u6c9qul67zddff2skm9a7ulxc3cnq8sxsv6",
+        "operator_id": 1,
+        "refresh_seconds": 1200,
+        "report_data": "khnO5N3SVMzWe6FMQbnRM13WGzH/CIIV5mcpxDWO4H0="
+      },
+      "cpu_report_quote": "measured_release",
+      "event_log": "measured_release",
+      "generated_at_offset_ms": -300000,
+      "node": {
+        "operator_id": "1",
+        "node_id": "72623859790382856",
+        "ephemeral_recipient_pubkey": "age12786xm4a7du76smh54ldfp3u6c9qul67zddff2skm9a7ulxc3cnq8sxsv6"
+      },
+      "policy": {
+        "trusted_os_images": [
+          "4771a29e03e93f0e2d5e37174cd8bb1112942c9689deb36b16c5df9e183d8623"
+        ],
+        "trusted_compose_hashes": [],
+        "compose_policy": "release",
+        "accept_release_records": true
+      },
+      "allow_stub": false,
+      "chain": "ok",
+      "carried": "ok",
+      "collateral": "absent",
+      "now_unix_ms": 1791547260000,
+      "expect": {
+        "pass": false,
+        "failure_tag": "measurement_mismatch",
+        "verifier_id": "dstack-tdx",
+        "attested_model_ids": null,
+        "carried_called": false,
+        "measurement_checks": null
+      }
+    },
+    {
+      "name": "release_record_signed_without_approval",
+      "advertisement": {
+        "evidence_url": "/v1/zs/attestation",
+        "mode": "dstack-tdx"
+      },
+      "bundle": {
+        "app_compose": "{\"allowed_envs\":[\"NODE_LLM_OPENAI_API_KEY\",\"OPERATOR_SIGNING_MNEMONIC\"],\"docker_compose_file\":\"services:\\n  zs-node:\\n    image: ghcr.io/txnlab/zs-node@sha256:abababababababababababababababababababababababababababababababab\\n    volumes:\\n      - /var/run/dstack.sock:/var/run/dstack.sock\\n      - zs-node-state:/data\\n    ports:\\n      - \\\"9090:9090\\\"\\n    environment:\\n      NODE_CONFIG_YAML: |\\n        zs: { operator_id: 1, node_id: 2 }\\n      NODE_LLM_OPENAI_API_KEY: ${NODE_LLM_OPENAI_API_KEY}\\n    restart: always\\nvolumes:\\n  zs-node-state: {}\\n\",\"features\":[],\"gateway_enabled\":true,\"kms_enabled\":true,\"local_key_provider_enabled\":false,\"manifest_version\":2,\"name\":\"zs-node\",\"no_instance_id\":false,\"pre_launch_script\":\"\",\"public_logs\":false,\"public_sysinfo\":false,\"public_tcbinfo\":true,\"runner\":\"docker-compose\",\"secure_time\":false,\"storage_fs\":\"\",\"tproxy_enabled\":false}",
+        "app_models": [
+          {
+            "model_id": "qwen3-30b",
+            "source": "hf/Qwen/Qwen3-30B",
+            "weights_digest": "sha256:aa11",
+            "weights_state": 1
+          },
+          {
+            "model_id": "glm-4.6",
+            "source": "hf/zai-org/GLM-4.6",
+            "weights_digest": "sha256:bb22",
+            "weights_state": 2
+          },
+          {
+            "model_id": "grok-4",
+            "source": "",
+            "weights_digest": "",
+            "weights_state": 3
+          }
+        ],
+        "mode": "dstack-tdx",
+        "node_pubkey": "age12786xm4a7du76smh54ldfp3u6c9qul67zddff2skm9a7ulxc3cnq8sxsv6",
+        "operator_id": 1,
+        "refresh_seconds": 1200,
+        "report_data": "khnO5N3SVMzWe6FMQbnRM13WGzH/CIIV5mcpxDWO4H0="
+      },
+      "cpu_report_quote": "measured_release",
+      "event_log": "measured_release",
+      "release_record": "measured_workload_signed_without_approval",
+      "generated_at_offset_ms": -300000,
+      "node": {
+        "operator_id": "1",
+        "node_id": "72623859790382856",
+        "ephemeral_recipient_pubkey": "age12786xm4a7du76smh54ldfp3u6c9qul67zddff2skm9a7ulxc3cnq8sxsv6"
+      },
+      "policy": {
+        "trusted_os_images": [
+          "4771a29e03e93f0e2d5e37174cd8bb1112942c9689deb36b16c5df9e183d8623"
+        ],
+        "trusted_compose_hashes": [],
+        "compose_policy": "release",
+        "accept_release_records": true
+      },
+      "allow_stub": false,
+      "chain": "ok",
+      "carried": "ok",
+      "collateral": "absent",
+      "now_unix_ms": 1791547260000,
+      "expect": {
+        "pass": false,
+        "failure_tag": "measurement_mismatch",
+        "verifier_id": "dstack-tdx",
+        "attested_model_ids": null,
+        "carried_called": false,
+        "measurement_checks": null
+      }
+    },
+    {
+      "name": "release_record_for_another_image",
+      "advertisement": {
+        "evidence_url": "/v1/zs/attestation",
+        "mode": "dstack-tdx"
+      },
+      "bundle": {
+        "app_compose": "{\"allowed_envs\":[\"NODE_LLM_OPENAI_API_KEY\",\"OPERATOR_SIGNING_MNEMONIC\"],\"docker_compose_file\":\"services:\\n  zs-node:\\n    image: ghcr.io/txnlab/zs-node@sha256:abababababababababababababababababababababababababababababababab\\n    volumes:\\n      - /var/run/dstack.sock:/var/run/dstack.sock\\n      - zs-node-state:/data\\n    ports:\\n      - \\\"9090:9090\\\"\\n    environment:\\n      NODE_CONFIG_YAML: |\\n        zs: { operator_id: 1, node_id: 2 }\\n      NODE_LLM_OPENAI_API_KEY: ${NODE_LLM_OPENAI_API_KEY}\\n    restart: always\\nvolumes:\\n  zs-node-state: {}\\n\",\"features\":[],\"gateway_enabled\":true,\"kms_enabled\":true,\"local_key_provider_enabled\":false,\"manifest_version\":2,\"name\":\"zs-node\",\"no_instance_id\":false,\"pre_launch_script\":\"\",\"public_logs\":false,\"public_sysinfo\":false,\"public_tcbinfo\":true,\"runner\":\"docker-compose\",\"secure_time\":false,\"storage_fs\":\"\",\"tproxy_enabled\":false}",
+        "app_models": [
+          {
+            "model_id": "qwen3-30b",
+            "source": "hf/Qwen/Qwen3-30B",
+            "weights_digest": "sha256:aa11",
+            "weights_state": 1
+          },
+          {
+            "model_id": "glm-4.6",
+            "source": "hf/zai-org/GLM-4.6",
+            "weights_digest": "sha256:bb22",
+            "weights_state": 2
+          },
+          {
+            "model_id": "grok-4",
+            "source": "",
+            "weights_digest": "",
+            "weights_state": 3
+          }
+        ],
+        "mode": "dstack-tdx",
+        "node_pubkey": "age12786xm4a7du76smh54ldfp3u6c9qul67zddff2skm9a7ulxc3cnq8sxsv6",
+        "operator_id": 1,
+        "refresh_seconds": 1200,
+        "report_data": "khnO5N3SVMzWe6FMQbnRM13WGzH/CIIV5mcpxDWO4H0="
+      },
+      "cpu_report_quote": "measured_release",
+      "event_log": "measured_release",
+      "release_record": "valid",
+      "generated_at_offset_ms": -300000,
+      "node": {
+        "operator_id": "1",
+        "node_id": "72623859790382856",
+        "ephemeral_recipient_pubkey": "age12786xm4a7du76smh54ldfp3u6c9qul67zddff2skm9a7ulxc3cnq8sxsv6"
+      },
+      "policy": {
+        "trusted_os_images": [
+          "4771a29e03e93f0e2d5e37174cd8bb1112942c9689deb36b16c5df9e183d8623"
+        ],
+        "trusted_compose_hashes": [],
+        "compose_policy": "release",
+        "accept_release_records": true
+      },
+      "allow_stub": false,
+      "chain": "ok",
+      "carried": "ok",
+      "collateral": "absent",
+      "now_unix_ms": 1791547260000,
+      "expect": {
+        "pass": false,
+        "failure_tag": "measurement_mismatch",
+        "verifier_id": "dstack-tdx",
+        "attested_model_ids": null,
+        "carried_called": false,
+        "measurement_checks": null
+      }
+    },
+    {
+      "name": "release_record_for_another_skeleton",
+      "advertisement": {
+        "evidence_url": "/v1/zs/attestation",
+        "mode": "dstack-tdx"
+      },
+      "bundle": {
+        "app_compose": "{\"allowed_envs\":[\"NODE_LLM_OPENAI_API_KEY\",\"OPERATOR_SIGNING_MNEMONIC\"],\"docker_compose_file\":\"services:\\n  zs-node:\\n    image: ghcr.io/txnlab/zs-node@sha256:abababababababababababababababababababababababababababababababab\\n    volumes:\\n      - /var/run/dstack.sock:/var/run/dstack.sock\\n      - zs-node-state:/data\\n    ports:\\n      - \\\"9090:9090\\\"\\n    environment:\\n      NODE_CONFIG_YAML: |\\n        zs: { operator_id: 1, node_id: 2 }\\n      NODE_LLM_OPENAI_API_KEY: ${NODE_LLM_OPENAI_API_KEY}\\n    restart: always\\nvolumes:\\n  zs-node-state: {}\\n\",\"features\":[],\"gateway_enabled\":true,\"kms_enabled\":true,\"local_key_provider_enabled\":false,\"manifest_version\":2,\"name\":\"zs-node\",\"no_instance_id\":false,\"pre_launch_script\":\"\",\"public_logs\":false,\"public_sysinfo\":false,\"public_tcbinfo\":true,\"runner\":\"docker-compose\",\"secure_time\":false,\"storage_fs\":\"\",\"tproxy_enabled\":false}",
+        "app_models": [
+          {
+            "model_id": "qwen3-30b",
+            "source": "hf/Qwen/Qwen3-30B",
+            "weights_digest": "sha256:aa11",
+            "weights_state": 1
+          },
+          {
+            "model_id": "glm-4.6",
+            "source": "hf/zai-org/GLM-4.6",
+            "weights_digest": "sha256:bb22",
+            "weights_state": 2
+          },
+          {
+            "model_id": "grok-4",
+            "source": "",
+            "weights_digest": "",
+            "weights_state": 3
+          }
+        ],
+        "mode": "dstack-tdx",
+        "node_pubkey": "age12786xm4a7du76smh54ldfp3u6c9qul67zddff2skm9a7ulxc3cnq8sxsv6",
+        "operator_id": 1,
+        "refresh_seconds": 1200,
+        "report_data": "khnO5N3SVMzWe6FMQbnRM13WGzH/CIIV5mcpxDWO4H0="
+      },
+      "cpu_report_quote": "measured_release",
+      "event_log": "measured_release",
+      "release_record": "measured_workload_with_another_skeleton",
+      "generated_at_offset_ms": -300000,
+      "node": {
+        "operator_id": "1",
+        "node_id": "72623859790382856",
+        "ephemeral_recipient_pubkey": "age12786xm4a7du76smh54ldfp3u6c9qul67zddff2skm9a7ulxc3cnq8sxsv6"
+      },
+      "policy": {
+        "trusted_os_images": [
+          "4771a29e03e93f0e2d5e37174cd8bb1112942c9689deb36b16c5df9e183d8623"
+        ],
+        "trusted_compose_hashes": [],
+        "compose_policy": "release",
+        "accept_release_records": true
+      },
+      "allow_stub": false,
+      "chain": "ok",
+      "carried": "ok",
+      "collateral": "absent",
+      "now_unix_ms": 1791547260000,
+      "expect": {
+        "pass": false,
+        "failure_tag": "measurement_mismatch",
+        "verifier_id": "dstack-tdx",
+        "attested_model_ids": null,
+        "carried_called": false,
+        "measurement_checks": null
+      }
+    },
+    {
+      "name": "release_record_ignored_by_a_caller_who_accepts_none",
+      "advertisement": {
+        "evidence_url": "/v1/zs/attestation",
+        "mode": "dstack-tdx"
+      },
+      "bundle": {
+        "app_compose": "{\"allowed_envs\":[\"NODE_LLM_OPENAI_API_KEY\",\"OPERATOR_SIGNING_MNEMONIC\"],\"docker_compose_file\":\"services:\\n  zs-node:\\n    image: ghcr.io/txnlab/zs-node@sha256:abababababababababababababababababababababababababababababababab\\n    volumes:\\n      - /var/run/dstack.sock:/var/run/dstack.sock\\n      - zs-node-state:/data\\n    ports:\\n      - \\\"9090:9090\\\"\\n    environment:\\n      NODE_CONFIG_YAML: |\\n        zs: { operator_id: 1, node_id: 2 }\\n      NODE_LLM_OPENAI_API_KEY: ${NODE_LLM_OPENAI_API_KEY}\\n    restart: always\\nvolumes:\\n  zs-node-state: {}\\n\",\"features\":[],\"gateway_enabled\":true,\"kms_enabled\":true,\"local_key_provider_enabled\":false,\"manifest_version\":2,\"name\":\"zs-node\",\"no_instance_id\":false,\"pre_launch_script\":\"\",\"public_logs\":false,\"public_sysinfo\":false,\"public_tcbinfo\":true,\"runner\":\"docker-compose\",\"secure_time\":false,\"storage_fs\":\"\",\"tproxy_enabled\":false}",
+        "app_models": [
+          {
+            "model_id": "qwen3-30b",
+            "source": "hf/Qwen/Qwen3-30B",
+            "weights_digest": "sha256:aa11",
+            "weights_state": 1
+          },
+          {
+            "model_id": "glm-4.6",
+            "source": "hf/zai-org/GLM-4.6",
+            "weights_digest": "sha256:bb22",
+            "weights_state": 2
+          },
+          {
+            "model_id": "grok-4",
+            "source": "",
+            "weights_digest": "",
+            "weights_state": 3
+          }
+        ],
+        "mode": "dstack-tdx",
+        "node_pubkey": "age12786xm4a7du76smh54ldfp3u6c9qul67zddff2skm9a7ulxc3cnq8sxsv6",
+        "operator_id": 1,
+        "refresh_seconds": 1200,
+        "report_data": "khnO5N3SVMzWe6FMQbnRM13WGzH/CIIV5mcpxDWO4H0="
+      },
+      "cpu_report_quote": "measured_release",
+      "event_log": "measured_release",
+      "release_record": "measured_workload",
+      "generated_at_offset_ms": -300000,
+      "node": {
+        "operator_id": "1",
+        "node_id": "72623859790382856",
+        "ephemeral_recipient_pubkey": "age12786xm4a7du76smh54ldfp3u6c9qul67zddff2skm9a7ulxc3cnq8sxsv6"
+      },
+      "policy": {
+        "trusted_os_images": [
+          "4771a29e03e93f0e2d5e37174cd8bb1112942c9689deb36b16c5df9e183d8623"
+        ],
+        "trusted_compose_hashes": [],
+        "compose_policy": "release"
+      },
+      "allow_stub": false,
+      "chain": "ok",
+      "carried": "ok",
+      "collateral": "absent",
+      "now_unix_ms": 1791547260000,
+      "expect": {
+        "pass": false,
+        "failure_tag": "measurement_mismatch",
+        "verifier_id": "dstack-tdx",
+        "attested_model_ids": null,
+        "carried_called": false,
+        "measurement_checks": null
+      }
+    },
+    {
+      "name": "release_record_refused_beside_a_listed_release",
+      "advertisement": {
+        "evidence_url": "/v1/zs/attestation",
+        "mode": "dstack-tdx"
+      },
+      "bundle": {
+        "app_compose": "{\"allowed_envs\":[\"NODE_LLM_OPENAI_API_KEY\",\"OPERATOR_SIGNING_MNEMONIC\"],\"docker_compose_file\":\"services:\\n  zs-node:\\n    image: ghcr.io/txnlab/zs-node@sha256:abababababababababababababababababababababababababababababababab\\n    volumes:\\n      - /var/run/dstack.sock:/var/run/dstack.sock\\n      - zs-node-state:/data\\n    ports:\\n      - \\\"9090:9090\\\"\\n    environment:\\n      NODE_CONFIG_YAML: |\\n        zs: { operator_id: 1, node_id: 2 }\\n      NODE_LLM_OPENAI_API_KEY: ${NODE_LLM_OPENAI_API_KEY}\\n    restart: always\\nvolumes:\\n  zs-node-state: {}\\n\",\"features\":[],\"gateway_enabled\":true,\"kms_enabled\":true,\"local_key_provider_enabled\":false,\"manifest_version\":2,\"name\":\"zs-node\",\"no_instance_id\":false,\"pre_launch_script\":\"\",\"public_logs\":false,\"public_sysinfo\":false,\"public_tcbinfo\":true,\"runner\":\"docker-compose\",\"secure_time\":false,\"storage_fs\":\"\",\"tproxy_enabled\":false}",
+        "app_models": [
+          {
+            "model_id": "qwen3-30b",
+            "source": "hf/Qwen/Qwen3-30B",
+            "weights_digest": "sha256:aa11",
+            "weights_state": 1
+          },
+          {
+            "model_id": "glm-4.6",
+            "source": "hf/zai-org/GLM-4.6",
+            "weights_digest": "sha256:bb22",
+            "weights_state": 2
+          },
+          {
+            "model_id": "grok-4",
+            "source": "",
+            "weights_digest": "",
+            "weights_state": 3
+          }
+        ],
+        "mode": "dstack-tdx",
+        "node_pubkey": "age12786xm4a7du76smh54ldfp3u6c9qul67zddff2skm9a7ulxc3cnq8sxsv6",
+        "operator_id": 1,
+        "refresh_seconds": 1200,
+        "report_data": "khnO5N3SVMzWe6FMQbnRM13WGzH/CIIV5mcpxDWO4H0="
+      },
+      "cpu_report_quote": "measured_release",
+      "event_log": "measured_release",
+      "release_record": "measured_workload_signed_without_approval",
+      "generated_at_offset_ms": -300000,
+      "node": {
+        "operator_id": "1",
+        "node_id": "72623859790382856",
+        "ephemeral_recipient_pubkey": "age12786xm4a7du76smh54ldfp3u6c9qul67zddff2skm9a7ulxc3cnq8sxsv6"
+      },
+      "policy": {
+        "trusted_os_images": [
+          "4771a29e03e93f0e2d5e37174cd8bb1112942c9689deb36b16c5df9e183d8623"
+        ],
+        "trusted_compose_hashes": [],
+        "compose_policy": "release",
+        "trusted_compose_skeletons": [
+          "b66a7d03d5c42a4094a9d0042bd6950ee9304d4837b9fe75c447a699115e7ad6"
+        ],
+        "trusted_node_images": [
+          "ghcr.io/txnlab/zs-node@sha256:abababababababababababababababababababababababababababababababab"
+        ],
+        "accept_release_records": true
+      },
+      "allow_stub": false,
+      "chain": "ok",
+      "carried": "ok",
+      "collateral": "absent",
+      "now_unix_ms": 1791547260000,
+      "expect": {
+        "pass": true,
+        "failure_tag": "",
+        "verifier_id": "dstack-tdx",
+        "attested_model_ids": [
+          "qwen3-30b",
+          "glm-4.6",
+          "grok-4"
+        ],
+        "carried_called": false,
+        "measurement_checks": {
+          "os_image": true,
+          "compose_release": true,
+          "compose_hash": false
+        }
+      }
+    },
+    {
       "name": "compose_pin_does_not_bypass_the_release_match",
       "advertisement": {
         "evidence_url": "/v1/zs/attestation",

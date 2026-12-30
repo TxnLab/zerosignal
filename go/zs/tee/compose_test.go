@@ -88,6 +88,31 @@ func TestDstackVerifier_RefusesABackdooredCompose(t *testing.T) {
 	}
 }
 
+// A refused record changes no verdict, so the log is the only place a payer can
+// learn that the node carried one and why it did not count. The record is
+// GitHub's own provenance for zs-node v0.45.0, which only stops at the signer
+// once Sigstore's log, certificate and signature have all checked out.
+func TestDstackVerifier_LogsARefusedReleaseRecord(t *testing.T) {
+	v, op, bundle := probeFixture(t)
+	v.ComposePolicy = DefaultComposePolicy()
+	v.Releases = new(attest.NodeReleasePolicy())
+	record, err := os.ReadFile("../../../testdata/attest/zs_node_v0.45.0_provenance.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle.ReleaseRecord = string(record)
+	var logs bytes.Buffer
+	v.Log = slog.New(slog.NewTextHandler(&logs, nil))
+
+	if verdict := v.Verify(context.Background(), dstackAdvertisement(), bundle, op); verdict.FailureTag != FailureMeasurementMismatch {
+		t.Errorf("FailureTag = %q, want %q", verdict.FailureTag, FailureMeasurementMismatch)
+	}
+	if out := logs.String(); !strings.Contains(out, "release record was refused") ||
+		!strings.Contains(out, string(attest.RecordSignerMismatch)) {
+		t.Errorf("the refusal was not logged:\n%s", out)
+	}
+}
+
 // TestDstackVerifier_RefusesASubstitutedCompose covers the gate that makes
 // the document safe to read at all: it is hashed against the measurement
 // recovered from the REPLAY, not against anything the node said.

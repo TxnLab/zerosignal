@@ -30,13 +30,17 @@ func DefaultComposePolicy() attest.ComposePolicy {
 // images and the published zs-node releases this build knows, the same trust
 // zs-proxy ships with. zs.New uses it when Config.TEEVerifier is nil.
 //
-// A node running a release newer than this build is refused until the build
-// is updated: the lists are compiled in, because a served list would let
-// whoever serves it decide which workloads count as attested.
+// A release newer than this build verifies on the record its node carries,
+// signed by zs-node's release workflow. The lists are never served: whoever
+// served one would decide which workloads count as attested. What this build
+// can't learn that way is a new guest image, boot script or KMS, so a node on
+// one of those is refused until the build is updated.
 func DefaultVerifier(log *slog.Logger) *BundleVerifier {
+	releases := attest.NodeReleasePolicy()
 	return &BundleVerifier{
 		TrustedOSImages: attest.TrustedDstackOSImages(),
 		ComposePolicy:   DefaultComposePolicy(),
+		Releases:        &releases,
 		Log:             log,
 	}
 }

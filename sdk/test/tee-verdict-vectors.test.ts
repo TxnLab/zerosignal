@@ -31,6 +31,7 @@ vi.mock('@phala/dcap-qvl', () => ({
 import {
     type ComposePolicy,
     EMBEDDED_COLLATERAL_MAX_AGE_MS,
+    type ReleasePolicy,
     trustedComposeSkeletons,
     trustedNodeImages,
     zeroSignalComposePolicy,
@@ -58,6 +59,8 @@ interface VerdictCase {
     cpu_report_quote?: string
     cpu_report?: string
     event_log?: string
+    /** Names a case of release_record_vectors.json. */
+    release_record?: string
     generated_at_offset_ms: number | null
     node: { operator_id: string; node_id: string; ephemeral_recipient_pubkey: string }
     policy: {
@@ -75,6 +78,7 @@ interface VerdictCase {
             rtmr2: string
         }[]
         key_provider_ids?: string[]
+        accept_release_records?: true
     }
     allow_stub: boolean
     chain: string
@@ -119,6 +123,41 @@ interface VerdictVectors {
 const vectors = JSON.parse(
     readFileSync(new URL('../../testdata/tee_verdict_vectors.json', import.meta.url), 'utf8'),
 ) as VerdictVectors
+
+// Only what the verdict cases borrow; the file's own replay is zs-proto's.
+const releaseRecords = JSON.parse(
+    readFileSync(new URL('../../testdata/release_record_vectors.json', import.meta.url), 'utf8'),
+) as {
+    test_policy: Record<
+        | 'fulcio_ca'
+        | 'rekor_key'
+        | 'image'
+        | 'repo'
+        | 'repo_id'
+        | 'owner_id'
+        | 'workflow'
+        | 'environment'
+        | 'min_version',
+        string
+    >
+    cases: { name: string; record?: string }[]
+}
+
+function testReleasePolicy(): ReleasePolicy {
+    const p = releaseRecords.test_policy
+    const der = (b64: string) => Uint8Array.from(Buffer.from(b64, 'base64'))
+    return {
+        trust: { fulcioCA: der(p.fulcio_ca), rekorKey: der(p.rekor_key) },
+        image: p.image,
+        repo: p.repo,
+        repoId: p.repo_id,
+        ownerId: p.owner_id,
+        workflow: p.workflow,
+        environment: p.environment,
+        minVersion: p.min_version,
+        revokedImages: [],
+    }
+}
 
 // The case's own KMS list, when it carries one, over the named rules. Absent
 // keeps the rules' list; present-and-empty must reach the verifier as empty.
@@ -186,7 +225,7 @@ function carriedVerifier(outcome: string, onCall: () => void): CarriedChainVerif
     }
 }
 
-/** The body a node would serve: the case's bundle plus the three fields the replay supplies. */
+/** The body a node would serve: the case's bundle plus the four fields the replay supplies. */
 function body(c: VerdictCase): Uint8Array {
     const b: Record<string, unknown> = { ...c.bundle }
     if (c.cpu_report_quote !== undefined) {
@@ -200,6 +239,11 @@ function body(c: VerdictCase): Uint8Array {
         const l = vectors.event_logs[c.event_log]
         if (l === undefined) throw new Error(`no event log named ${c.event_log}`)
         b['event_log'] = l
+    }
+    if (c.release_record !== undefined) {
+        const r = releaseRecords.cases.find((x) => x.name === c.release_record)
+        if (r?.record === undefined) throw new Error(`no release record named ${c.release_record}`)
+        b['release_record'] = r.record
     }
     if (c.generated_at_offset_ms !== null) {
         b['generated_at'] = new Date(c.now_unix_ms + c.generated_at_offset_ms).toISOString()
@@ -226,6 +270,7 @@ async function replay(c: VerdictCase): Promise<Expected> {
         }),
         trustedComposeHashes: c.policy.trusted_compose_hashes,
         composePolicy: composePolicy(c.policy),
+        ...(c.policy.accept_release_records && { releases: testReleasePolicy() }),
         verifyChain: chainVerifier(c.chain),
         verifyChainCarried: carriedVerifier(c.carried, () => {
             carriedCalled = true

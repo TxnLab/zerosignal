@@ -75,6 +75,7 @@ type decodedBundle struct {
 	GPUEAT         string                `json:"gpu_eat"`
 	EventLog       string                `json:"event_log"`
 	AppCompose     string                `json:"app_compose"`
+	ReleaseRecord  string                `json:"release_record"`
 	NodePubkey     string                `json:"node_pubkey"`
 	OperatorID     uint64                `json:"operator_id"`
 	ReportData     string                `json:"report_data"`
@@ -273,6 +274,10 @@ var bundleDecodeCases = []struct{ name, why, body string }{
 	{"aux_posture_number", "", edit("posture", `5`)},
 	{"aux_posture_bad_field", "", edit("posture", `{"zero_retention":"yes"}`)},
 
+	{"release_record", "", edit("release_record", `"{\"mediaType\":\"x\"}"`)},
+	{"release_record_null", "", edit("release_record", `null`)},
+	{"release_record_object", "the record is JSON text, not JSON", edit("release_record", `{"mediaType":"x"}`)},
+	{"release_record_in_another_case", "", edit("Release_Record", `"x"`)},
 	{"collateral_null", "", edit("collateral", `null`)},
 	{"collateral_string", "", edit("collateral", `"x"`)},
 	{"collateral_array", "", edit("collateral", `[]`)},
@@ -319,6 +324,7 @@ func decodeForVector(body []byte) *decodedBundle {
 		GPUEAT:         b.GPUEAT,
 		EventLog:       b.EventLog,
 		AppCompose:     b.AppCompose,
+		ReleaseRecord:  b.ReleaseRecord,
 		NodePubkey:     b.NodePubkey,
 		OperatorID:     b.OperatorID,
 		ReportData:     b.ReportData,

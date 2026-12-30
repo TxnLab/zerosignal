@@ -20,8 +20,10 @@ import {
     AuxBindingAbsentError,
     AttestError,
     type ModelEntry,
+    type ReleasePolicy,
     type ReportDataHalves,
     TEE_TYPE_TDX,
+    admitRelease,
     auxFailureTag,
     collateralFreshEnough,
     EMBEDDED_COLLATERAL_MAX_AGE_MS,
@@ -94,6 +96,13 @@ export interface DstackVerifierOptions {
      */
     composePolicy: ComposePolicy
     /**
+     * What a node's release record must show for its image to count as
+     * published though composePolicy does not list it. Absent means records
+     * are ignored, so a caller who set the lists by hand to narrow them is
+     * not widened by a default. Mirrors Go's DstackVerifier.Releases.
+     */
+    releases?: ReleasePolicy
+    /**
      * Verifies the quote against Intel's chain with collateral the verifier
      * obtained. Absent means pccsChainVerifier(), as Go's nil field means the
      * real verification.
@@ -128,6 +137,7 @@ export class DstackVerifier {
     private readonly trustedBootChains: readonly BootChain[]
     private readonly trustedComposeHashes: readonly string[]
     private readonly composePolicy: ComposePolicy
+    private readonly releases: ReleasePolicy | undefined
     private readonly verifyChain: QuoteChainVerifier
     private readonly verifyChainCarried: ReturnType<typeof guardCarried>
     private readonly log: Logger
@@ -137,6 +147,7 @@ export class DstackVerifier {
         this.trustedBootChains = opts.trustedBootChains ?? trustedDstackBootChains()
         this.trustedComposeHashes = opts.trustedComposeHashes ?? []
         this.composePolicy = opts.composePolicy
+        this.releases = opts.releases
         const now = opts.now ?? Date.now
         this.verifyChain = opts.verifyChain ?? pccsChainVerifier({ now })
         this.verifyChainCarried = guardCarried(opts.verifyChainCarried ?? carriedChainVerifier({ now }), now)
@@ -335,8 +346,23 @@ export class DstackVerifier {
                 return fail(FailureTag.MeasurementMismatch)
             }
         } else {
+            let policy = this.composePolicy
+            if (this.releases !== undefined) {
+                // A refused record is logged and otherwise ignored: the
+                // release match below then refuses the image as it would with
+                // no record.
+                const record = bundle.release_record ?? ''
+                const admitted = admitRelease(policy, bundle.app_compose, recovered, record, this.releases)
+                policy = admitted.policy
+                if (admitted.refused !== undefined) {
+                    this.log.warn("attestation: the node's release record was refused", {
+                        ...opAttrs,
+                        err: String(admitted.refused),
+                    })
+                }
+            }
             try {
-                verifyAppCompose(bundle.app_compose, recovered, this.composePolicy)
+                verifyAppCompose(bundle.app_compose, recovered, policy)
                 composeValidated = true
             } catch (err) {
                 if (err instanceof ComposeError) {

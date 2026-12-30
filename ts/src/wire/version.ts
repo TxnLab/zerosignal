@@ -15,7 +15,7 @@
 //
 // What each generation changed — and why it was a major or a minor — is in
 // proto/CHANGELOG.md. Add an entry there when you bump this.
-export const PROTO_VERSION = '9.16' as const
+export const PROTO_VERSION = '9.17' as const
 
 // LEGACY_PROTO_VERSION is the value substituted for a missing
 // proto_version field on the wire (nodes that predate the field). With
