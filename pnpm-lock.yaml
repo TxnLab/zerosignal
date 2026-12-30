@@ -195,6 +195,9 @@ importers:
       '@noble/ciphers':
         specifier: 2.2.0
         version: 2.2.0
+      '@noble/curves':
+        specifier: 2.2.0
+        version: 2.2.0
       '@noble/ed25519':
         specifier: 2.1.0
         version: 2.1.0

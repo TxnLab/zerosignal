@@ -165,22 +165,23 @@ function crlWindow(hexDER: string): { thisUpdate: bigint; nextUpdate: bigint | n
     return { thisUpdate: t, nextUpdate: n === GO_ZERO_TIME ? null : n }
 }
 
-function derTime(der: Uint8Array, el: Element): bigint | null {
+/** A DER time as unix nanoseconds, or null when Go would refuse it. */
+export function derTime(der: Uint8Array, el: Element): bigint | null {
     const text = latin1(der.subarray(el.start, el.end))
     if (el.tag === TAG_UTC_TIME) return utcTime(text)
     if (el.tag === TAG_GENERALIZED_TIME) return generalizedTime(text)
     return null
 }
 
-const TAG_INTEGER = 0x02
-const TAG_BIT_STRING = 0x03
-const TAG_SEQUENCE = 0x30
+export const TAG_INTEGER = 0x02
+export const TAG_BIT_STRING = 0x03
+export const TAG_SEQUENCE = 0x30
 const TAG_UTC_TIME = 0x17
 const TAG_GENERALIZED_TIME = 0x18
 
 const GO_ZERO_TIME = -62135596800n * 1_000_000_000n
 
-interface Element {
+export interface Element {
     tag: number
     /** The value's bounds. */
     start: number
@@ -191,7 +192,7 @@ interface Element {
 
 // One DER element within [off, limit), as cryptobyte reads it: a low tag
 // number only, and a minimal length encoding of at most four octets.
-function readElement(b: Uint8Array, off: number, limit: number, want?: number): Element | null {
+export function readElement(b: Uint8Array, off: number, limit: number, want?: number): Element | null {
     if (limit - off < 2) return null
     const tag = b[off]!
     if ((tag & 0x1f) === 0x1f) return null

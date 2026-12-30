@@ -7,6 +7,7 @@
 
 import {
     type ComposePolicy,
+    nodeReleasePolicy,
     trustedComposeSkeletons,
     trustedDstackOSImages,
     trustedNodeImages,
@@ -42,10 +43,11 @@ export interface DefaultVerifierOptions {
 
 /**
  * Verifies dstack evidence against the production guest images and the
- * zs-node releases this build knows, with the real Intel chain step: the same
- * trust zs-proxy ships with. A node running a release newer than this build is
- * refused until the SDK is updated, because the lists are compiled in: a
- * served list would let whoever serves it decide what counts as attested.
+ * published zs-node releases, with the real Intel chain step: the same trust
+ * zs-proxy ships with. A release newer than this build verifies on the record
+ * its node carries, signed by zs-node's release workflow. A node on a guest
+ * image, boot script or KMS newer than this build is refused until the SDK is
+ * updated.
  *
  * Build one and reuse it: the Intel collateral cache lives in the verifier,
  * so a new one starts cold and, during an outage, judges every node on the
@@ -56,6 +58,7 @@ export function defaultVerifier(opts: DefaultVerifierOptions = {}): BundleVerifi
     return new BundleVerifier({
         trustedOSImages: trustedDstackOSImages(),
         composePolicy: defaultComposePolicy(),
+        releases: nodeReleasePolicy(),
         verifyChain: pccsChainVerifier({ now, ...(opts.pccsUrl !== undefined && { pccsUrl: opts.pccsUrl }) }),
         verifyChainCarried: carriedChainVerifier({ now }),
         now,

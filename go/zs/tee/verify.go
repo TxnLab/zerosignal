@@ -277,6 +277,10 @@ type BundleVerifier struct {
 	// runs alongside TrustedComposeHashes rather than replacing it.
 	ComposePolicy attest.ComposePolicy
 
+	// Releases is handed to the dstack branch; nil ignores release records.
+	// See DstackVerifier.Releases.
+	Releases *attest.ReleasePolicy
+
 	// VerifyChain overrides the Intel PCK verification on the dstack
 	// branch. Nil uses the real one; tests inject a stub so the steps
 	// AFTER the chain check are exercisable without reaching Intel.
@@ -440,6 +444,7 @@ func (v *BundleVerifier) Verify(ctx context.Context, advertised inject.TEEAdvert
 			TrustedOSImages:      v.TrustedOSImages,
 			TrustedBootChains:    v.TrustedBootChains,
 			ComposePolicy:        v.ComposePolicy,
+			Releases:             v.Releases,
 			VerifyChain:          v.VerifyChain,
 			VerifyChainCarried:   v.VerifyChainCarried,
 			Log:                  v.Log,

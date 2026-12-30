@@ -176,6 +176,7 @@ update-vectors:
 	cd go && $(GO) test ./attest     -run TestCollateralVectors     -update
 	cd go && $(GO) test ./attest     -run TestComposeVectors        -update-compose
 	cd go && $(GO) test ./attest     -run TestTrustListTwinVectors  -update-trust-lists
+	cd go && $(GO) test ./attest     -run TestReleaseRecordVectors  -update-release-record
 	cd go && $(GO) test ./settle     -run TestSettleVectors         -update
 	cd go && $(GO) test ./freecredit -run TestFreeCreditVectors     -update
 	cd go && $(GO) test ./grant      -run TestGrantVectors          -update

@@ -40,6 +40,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -54,6 +55,7 @@ var updateVectors = flag.Bool("update", false, "regenerate proto/testdata/tee_ve
 const (
 	verdictVectorsPath    = "../../../testdata/tee_verdict_vectors.json"
 	collateralVectorsPath = "../../../testdata/collateral_vectors.json"
+	releaseRecordsPath    = "../../../testdata/release_record_vectors.json"
 )
 
 type verdictVectorsFile struct {
@@ -73,10 +75,11 @@ type verdictConstants struct {
 	VerifierIDs                map[string]string `json:"verifier_ids"`
 }
 
-// verdictCase is one verification. Bundle is the node's JSON minus the three
+// verdictCase is one verification. Bundle is the node's JSON minus the four
 // fields a replay supplies. cpu_report and event_log name entries in Quotes
 // and EventLogs, so 6 KB of capture is not repeated per case; a literal
-// cpu_report carries a value that is not a quote at all. generated_at is
+// cpu_report carries a value that is not a quote at all. release_record names
+// a case of release_record_vectors.json. generated_at is
 // dated by each side against its own clock: Go's BundleVerifier reads the
 // real one, the TypeScript verifier takes now_unix_ms. A nil offset means
 // the bundle carries no generated_at.
@@ -87,6 +90,7 @@ type verdictCase struct {
 	CPUReportQuote      string         `json:"cpu_report_quote,omitempty"`
 	CPUReport           *string        `json:"cpu_report,omitempty"`
 	EventLog            string         `json:"event_log,omitempty"`
+	ReleaseRecord       string         `json:"release_record,omitempty"`
 	GeneratedAtOffsetMs *int64         `json:"generated_at_offset_ms"`
 	Node                verdictNode    `json:"node"`
 	Policy              verdictPolicy  `json:"policy"`
@@ -128,7 +132,40 @@ type verdictPolicy struct {
 	// vectors pin that the verifier judges the replay against the caller's
 	// list, and that an empty one falls back to Phala's like an absent one.
 	KeyProviderIDs *[]string `json:"key_provider_ids,omitempty"`
+	// AcceptReleaseRecords sets the verifier's release policy, to the
+	// test_policy of release_record_vectors.json. Absent leaves it unset,
+	// which ignores records.
+	AcceptReleaseRecords bool `json:"accept_release_records,omitempty"`
 }
+
+// releaseRecords reads what the verdict cases borrow from
+// release_record_vectors.json, whose test Sigstore signs both languages'
+// records.
+var releaseRecords = sync.OnceValues(func() (f struct {
+	TestPolicy struct {
+		FulcioCA    []byte `json:"fulcio_ca"`
+		RekorKey    []byte `json:"rekor_key"`
+		Image       string `json:"image"`
+		Repo        string `json:"repo"`
+		RepoID      string `json:"repo_id"`
+		OwnerID     string `json:"owner_id"`
+		Workflow    string `json:"workflow"`
+		Environment string `json:"environment"`
+		MinVersion  string `json:"min_version"`
+	} `json:"test_policy"`
+	Cases []struct {
+		Name      string   `json:"name"`
+		Record    string   `json:"record"`
+		ImageRef  string   `json:"image_ref"`
+		Skeletons []string `json:"compose_skeletons"`
+	} `json:"cases"`
+}, err error) {
+	raw, err := os.ReadFile(releaseRecordsPath)
+	if err != nil {
+		return f, err
+	}
+	return f, json.Unmarshal(raw, &f)
+})
 
 type verdictBootChain struct {
 	OSImage string   `json:"os_image"`
@@ -283,6 +320,20 @@ func replayVerdictCase(f *verdictVectorsFile, c verdictCase) (verdictExpect, err
 		}
 		raw["event_log"] = l
 	}
+	records, err := releaseRecords()
+	if err != nil {
+		return verdictExpect{}, err
+	}
+	if c.ReleaseRecord != "" {
+		for _, r := range records.Cases {
+			if r.Name == c.ReleaseRecord {
+				raw["release_record"] = r.Record
+			}
+		}
+		if raw["release_record"] == nil {
+			return verdictExpect{}, fmt.Errorf("no release record named %q", c.ReleaseRecord)
+		}
+	}
 	if c.GeneratedAtOffsetMs != nil {
 		at := time.Now().Add(time.Duration(*c.GeneratedAtOffsetMs) * time.Millisecond)
 		raw["generated_at"] = at.UTC().Format(time.RFC3339Nano)
@@ -334,6 +385,15 @@ func replayVerdictCase(f *verdictVectorsFile, c verdictCase) (verdictExpect, err
 		}
 	}
 
+	var releases *attest.ReleasePolicy
+	if p := records.TestPolicy; c.Policy.AcceptReleaseRecords {
+		releases = &attest.ReleasePolicy{
+			Trust: attest.SigstoreTrust{FulcioCA: p.FulcioCA, RekorKey: p.RekorKey},
+			Image: p.Image, Repo: p.Repo, RepoID: p.RepoID, OwnerID: p.OwnerID,
+			Workflow: p.Workflow, Environment: p.Environment, MinVersion: p.MinVersion,
+		}
+	}
+
 	now := time.UnixMilli(c.NowUnixMs)
 	called := false
 	v := &BundleVerifier{
@@ -342,6 +402,7 @@ func replayVerdictCase(f *verdictVectorsFile, c verdictCase) (verdictExpect, err
 		TrustedOSImages:      c.Policy.TrustedOSImages,
 		TrustedBootChains:    chains,
 		ComposePolicy:        policy,
+		Releases:             releases,
 		VerifyChain:          func(context.Context, []byte) error { return chainErr },
 		// The stub replaces VerifyTDXQuoteChainCarried whole, guard included,
 		// and that guard reads the real clock. So the stub re-applies it
@@ -1507,6 +1568,46 @@ func (fx *verdictFixture) cases() []verdictCase {
 	}, func(c *verdictCase) {
 		c.refuse(FailureMeasurementMismatch, VerifierIDDstack)
 	})
+	// The same measured workload with neither its image nor its skeleton
+	// listed, so only its release record can identify it.
+	records, err := releaseRecords()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range records.Cases {
+		if want := attest.ComposeSkeletonDigest(skeleton); r.Name == "measured_workload" &&
+			(r.ImageRef != verdictReleaseImage || !slices.Equal(r.Skeletons, []string{want})) {
+			t.Fatalf("release_record_vectors.json records %s with %v; the measured workload is %s with %s. "+
+				"Update measuredRecord* in go/attest/release_record_vectors_test.go and regenerate it first",
+				r.ImageRef, r.Skeletons, verdictReleaseImage, want)
+		}
+	}
+	unlisted := release([]string{})
+	unlisted.TrustedComposeSkeletons, unlisted.TrustedNodeImages = nil, nil
+	unlisted.AcceptReleaseRecords = true
+	recorded := func(name, record string, pass bool, policy verdictPolicy) {
+		measured(name, policy, func(c *verdictCase) {
+			c.ReleaseRecord = record
+			if pass {
+				c.Expect.MeasurementChecks = &verdictChecks{OSImage: true, ComposeRelease: true}
+			} else {
+				c.refuse(FailureMeasurementMismatch, VerifierIDDstack)
+			}
+		})
+	}
+	recorded("release_record_identifies_an_unlisted_release", "measured_workload", true, unlisted)
+	recorded("unlisted_release_with_no_record", "", false, unlisted)
+	recorded("release_record_signed_without_approval", "measured_workload_signed_without_approval", false, unlisted)
+	recorded("release_record_for_another_image", "valid", false, unlisted)
+	recorded("release_record_for_another_skeleton", "measured_workload_with_another_skeleton", false, unlisted)
+	recordsOff := unlisted
+	recordsOff.AcceptReleaseRecords = false
+	recorded("release_record_ignored_by_a_caller_who_accepts_none", "measured_workload", false, recordsOff)
+	// A node on a listed release is not worse off for carrying a bad record.
+	listed := release([]string{})
+	listed.AcceptReleaseRecords = true
+	recorded("release_record_refused_beside_a_listed_release", "measured_workload_signed_without_approval", true, listed)
+
 	add(fx.base("compose_pin_does_not_bypass_the_release_match"), func(c *verdictCase) {
 		c.Bundle["app_compose"] = captured
 		c.Policy = release([]string{capturedComposeHash})

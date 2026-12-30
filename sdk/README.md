@@ -573,9 +573,11 @@ catalog does.
 verdict for a given outcome of the Intel chain check; the chain check itself differs from Go's
 in where it fetches collateral and how it reads a PCCS error (see `sdk/src/tee/pccs.ts`).
 `defaultVerifier()` trusts the dstack OS images and zs-node releases compiled into this release,
-so a node running a newer release counts as unattested until the SDK is updated: it still serves
-requests that need no TEE, but none that do. A served list would let whoever serves it decide
-what counts as attested.
+and any later zs-node release whose node carries the record zs-node's release workflow signed for
+it, so a new node release needs no SDK update. The check runs offline and calls neither GitHub nor
+Sigstore. A node on a newer guest image, boot script or KMS counts as unattested until the SDK is
+updated: it still serves requests that need no TEE, but none that do. To trust only releases you
+list yourself, build a `BundleVerifier` with your own `composePolicy` and leave `releases` out.
 
 The TDX quote is checked against Intel's PCK chain by `@phala/dcap-qvl`, loaded the first time
 a TEE node is verified. The verifier fetches Intel's collateral from Phala's PCCS mirror by

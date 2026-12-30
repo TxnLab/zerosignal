@@ -131,6 +131,7 @@
     "dependencies": {
         "@cloudflare/blindrsa-ts": "0.4.6",
         "@noble/ciphers": "2.2.0",
+        "@noble/curves": "2.2.0",
         "@noble/ed25519": "2.1.0",
         "@noble/hashes": "2.2.0",
         "@scure/base": "2.2.0",

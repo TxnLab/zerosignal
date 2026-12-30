@@ -2033,6 +2033,33 @@ caller. Consumers gain a new refusal code and lose one.
 
 ---
 
+## 9.17 — a node carries its release's signed record (minor)
+
+A payer trusted only the zs-node releases compiled into its SDK, so every node release needed an SDK
+release and an update of every app before payers would route TEE traffic to it. zs-node's release
+workflow now signs a **release record** for each image, a Sigstore bundle naming the image and its
+compose skeletons, and the node serves its own in the evidence bundle (SPEC §3e "Release records").
+
+- **On the bundle.** `release_record`, optional, the Sigstore bundle as JSON text. An older payer
+  ignores it. A node with none is judged by the payer's lists, as before.
+- **In the verifiers.** `tee.DefaultVerifier` ↔ `defaultVerifier` accept a record from zs-node
+  v0.46.0 on for an image their lists don't name. A refused record is logged, with its code, and the
+  node is then judged as if it carried none. The compiled-in lists stay and are checked first.
+- **What a payer now trusts.** A run of zs-node's `release-docker.yml` on a version tag, in the
+  GitHub environment `trusted-release`, whose reviewers approve each one. A new guest image, boot
+  chain, boot script or KMS, and refusing a release (`attest.MinSignedNodeVersion`,
+  `attest.RevokedNodeImages`), still take an SDK release.
+- **API.** Go: `attest.VerifyReleaseRecord`, `ReleasePolicy`, `NodeReleasePolicy`,
+  `ReleaseRecordError`, `ComposePolicy.AdmitRelease`, and `Releases` on `tee.BundleVerifier` and
+  `tee.DstackVerifier`. A verifier built by hand ignores records unless `Releases` is set, so a
+  caller who narrowed the lists is not widened. zs-proxy and the web app both build theirs by hand,
+  so each must set it when it moves to 9.17. TS mirrors each (`releases` on the verifier
+  options). `release_record_vectors.json` pins them, with new cases in `tee_verdict_vectors.json`
+  and `tee_bundle_vectors.json`. `@txnlab/zs-proto` gains a direct dependency on `@noble/curves`,
+  which it already had through others.
+
+---
+
 ## 9.16 — tickets a spending grant pays for (minor)
 
 Every payer needed an account of its own holding USDC and a prepaid pool, so giving a CI job or an

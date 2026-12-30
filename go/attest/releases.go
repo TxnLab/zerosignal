@@ -15,16 +15,21 @@ package attest
 // reads them. A copy in each consumer is how a payer ends up refusing a release
 // the others accept.
 //
+// THEY ARE NOT THE ONLY WAY A RELEASE IS RECOGNIZED. From MinSignedNodeVersion
+// on, a node carries a record our release workflow signed, which a payer checks
+// when its image is not listed here (VerifyReleaseRecord). Entries still matter
+// to a payer that accepts no records, and to nodes that carry none.
+//
 // THE SAME VALUES LIVE IN TWO REPOS, AND NOTHING EXECUTABLE SPANS THEM. The
 // skeleton digest is COMPUTED in zs-node's deploy/dstack package
 // (ReleaseComposeSkeletonDigest, bound to the embedded compose by
 // TestSkeletonDigestIsTheReleaseValue); this list is a COPY of it. Nothing
 // compares the two — the release workflow only ever appends, so a value that
 // drifts stays drifted, and between a compose edit in zs-node and the next tag
-// they are legitimately out of step. A compose edited without a release entry
-// here refuses every node running it, silently: the deploy succeeds, the quote
-// verifies, and payers route elsewhere with nothing logged on the operator's
-// side.
+// they are legitimately out of step. A compose edited with neither a release
+// entry here nor a signed record refuses every node running it, silently: the
+// deploy succeeds, the quote verifies, and payers route elsewhere with nothing
+// logged on the operator's side.
 //
 // proto/ts/src/attest/trust-lists.ts is not a third copy: it is GENERATED from
 // this file (TestTrustListTwinVectors), and that test fails while it is stale.

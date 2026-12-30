@@ -38,6 +38,7 @@ import {
     type TEEAdvertisement,
     type TEECollateral,
     type TEEEvidenceBundle,
+    decodeEvidenceBundle,
 } from '@txnlab/zs-proto/inject'
 
 import {
@@ -1024,6 +1025,38 @@ describe('defaultVerifier', () => {
         const { getCollateral } = mockLib(async () => ({}))
         await defaultVerifier({ now: () => T0, pccsUrl: 'https://mine.example' }).verify(advert(), bundleAt(T0), node())
         expect(getCollateral.mock.calls[0]![0]).toBe('https://mine.example')
+    })
+
+    // GitHub's own provenance record for zs-node v0.45.0, which is not a
+    // release record. Refused as signer_mismatch only once the pinned
+    // Sigstore's log, certificate and signature checks have passed, so the code
+    // shows the shipped release policy is the one in use.
+    it('judges an unlisted release by its record, under the shipped policy', async () => {
+        mockLib(async () => ({}))
+        const read = (name: string) => readFileSync(new URL(`../../testdata/${name}`, import.meta.url), 'utf8')
+        const file = JSON.parse(read('tee_verdict_vectors.json'))
+        const c = file.cases.find((x: { name: string }) => x.name === 'unlisted_release_with_no_record')
+        const bundle = decodeEvidenceBundle(
+            new TextEncoder().encode(
+                JSON.stringify({
+                    ...c.bundle,
+                    cpu_report: file.quotes[c.cpu_report_quote],
+                    event_log: file.event_logs[c.event_log],
+                    generated_at: new Date(T0).toISOString(),
+                    release_record: read('attest/zs_node_v0.45.0_provenance.json'),
+                }),
+            ),
+        )
+        const warn = vi.fn()
+        const log = { debug: vi.fn(), info: vi.fn(), warn, error: vi.fn() }
+        const v = await defaultVerifier({ now: () => T0, log }).verify(c.advertisement, bundle, {
+            operatorId: BigInt(c.node.operator_id),
+            nodeId: BigInt(c.node.node_id),
+            ephemeralRecipientPubkey: c.node.ephemeral_recipient_pubkey,
+        })
+        expect(v.failureTag).toBe('measurement_mismatch')
+        const refusal = warn.mock.calls.find(([msg]) => String(msg).includes('release record was refused'))
+        expect(refusal?.[1].err).toContain('signer_mismatch')
     })
 
     it('wires the carried rung for an outage', async () => {

@@ -370,6 +370,17 @@ type TEEEvidenceBundle struct {
 	// content-validated.
 	AppCompose string `json:"app_compose,omitempty"`
 
+	// ReleaseRecord is the Sigstore bundle zs-node's release workflow signed
+	// for the image this node runs, as JSON text exactly as Sigstore wrote it
+	// (since 9.17). It lets a payer recognize a release its SDK predates.
+	//
+	// The node fetches and forwards it and is not believed about it: the
+	// signature is our release workflow's, and it counts only for the image
+	// AppCompose names once that document has matched the quote. See
+	// attest.VerifyReleaseRecord. Absent is routine: a payer then has only
+	// its compiled-in release list.
+	ReleaseRecord string `json:"release_record,omitempty"`
+
 	// Posture is the node's description of where plaintext terminates.
 	// On dstack-tdx it is bound into report_data (see TEEPosture); on
 	// other modes it is unsigned. Absent on modes that have not defined

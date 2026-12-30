@@ -8,7 +8,7 @@
 // reasoning; the order below is Go's and is load-bearing. These run before any
 // platform verifier because no platform is trusted to do them for itself.
 
-import { type BootChain, type ComposePolicy, reportData } from '@txnlab/zs-proto/attest'
+import { type BootChain, type ComposePolicy, type ReleasePolicy, reportData } from '@txnlab/zs-proto/attest'
 import {
     type TEEAdvertisement,
     type TEEEvidenceBundle,
@@ -43,6 +43,8 @@ export interface BundleVerifierOptions {
     /** Absent means the built-in table; see DstackVerifierOptions. */
     trustedBootChains?: readonly BootChain[]
     composePolicy?: ComposePolicy
+    /** Absent ignores release records; see DstackVerifierOptions. */
+    releases?: ReleasePolicy
     verifyChain?: QuoteChainVerifier
     verifyChainCarried?: CarriedChainVerifier
     log?: Logger
@@ -69,6 +71,7 @@ export class BundleVerifier implements Verifier {
             ...(opts.trustedBootChains !== undefined && { trustedBootChains: opts.trustedBootChains }),
             trustedComposeHashes: opts.trustedComposeHashes ?? [],
             composePolicy: opts.composePolicy ?? {},
+            ...(opts.releases !== undefined && { releases: opts.releases }),
             ...(opts.verifyChain !== undefined && { verifyChain: opts.verifyChain }),
             ...(opts.verifyChainCarried !== undefined && { verifyChainCarried: opts.verifyChainCarried }),
             log: opts.log ?? discardLogger,
